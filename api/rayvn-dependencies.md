@@ -72,3 +72,25 @@ to, e.g. rayvn-central/tap/rayvn, unless nixPkgTapOverrides in rayvn.pkg names a
 | `projectRoot` *(string)* | Root path of the project; defaults to ${projectName}Home or PWD. |
 {: .args-table}
 
+### getLocalFlakeDependencies()
+
+Outputs, one per line, the names of the local packages in a project's flake.nix runtimeDeps: each XxxPkg variable,
+as Xxx, e.g. rayvn and valt. These are the other rayvn projects it depends on, and any package its flake builds
+itself (e.g. typst), which a caller can tell apart by looking for each as a rayvn project. Fails if the project
+has no flake.nix.
+
+
+*args*
+
+| | |
+|---|---|
+| `projectRoot` *(string)* | Root path of the project. |
+{: .args-table}
+
+*example*
+
+```bash
+local name
+for name in ${ getLocalFlakeDependencies "${projectRoot}"; }; do ...; done
+```
+

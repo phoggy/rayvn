@@ -16,7 +16,7 @@ Create and manage rayvn projects, shared libraries, scripts and tests.
 Usage: rayvn COMMAND [PROJECT] [PROJECT...] <options>
 
 Commands
-
+    new TYPE NAME    Create a new project, library, script or test, or a kind of file a dependency offers.
     new TYPE NAME    Create a new project, library script or test with the specified NAME.
     libraries        List libraries.
     functions        List functions.
@@ -90,10 +90,11 @@ completes `project/library` pairs on `/`.
 
 ### new
 
-Create a new project, script, library, or test file from a template.
+Create a new project, script, library, or test file from a template, or another kind of file that a project the
+current project depends on offers.
 
 ```
-rayvn new project|script|library|test NAME [--local]
+rayvn new project|script|library|test|KIND NAME [--local]
 ```
 
 `project`
@@ -109,10 +110,43 @@ rayvn new project|script|library|test NAME [--local]
 `test`
 : Adds a new test file to the current project's `tests/` directory, pre-populated from the test template.
 
+`KIND`
+: Adds a kind of file that a rayvn project in the current project's `flake.nix` runtimeDeps offers, from its
+  `etc/templates/KIND-template.sh`, with a test from its `KIND-test-template.sh` if it has one. A kind with the name
+  of one of rayvn's own, or that two of those projects offer, fails; an unknown TYPE lists the kinds there are.
+
 `--local`
 : Skip GitHub repo creation; initialize a local git repo only.
 
 All generated files are automatically staged in git.
+
+#### Offering a kind of file
+
+A project offers a kind by adding a template to its `etc/templates/`. Its Homebrew formula and Nix flake must
+install `etc/` too, as valt's do; those made by `rayvn new project` install only `bin/`, `lib/` and `rayvn.pkg`, so
+add it to them. The template says where to create the file, relative to the project root, in a `# rayvn:new PATH`
+line, which is left out of the file; PATH can use `${newName}`, and no other variable. In the rest of the template,
+these are replaced:
+
+| Variable | Is |
+|---|---|
+| `${newName}`, `${newNameInitialCap}` | NAME, e.g. `foo` and `Foo` |
+| `${projectName}`, `${quotedName}` | the project the file is created in, e.g. `myproj` and `'myproj'` |
+| `${libraryName}`, `${libraryNameInitialCap}` | the file's name without its extension, e.g. `widget-foo` |
+| `${qualifiedName}` | e.g. `'myproj/widget-foo'`, for `require` |
+
+In a test template, the library variables are those of the file it tests. For example, `widget-template.sh`:
+
+```bash
+#!/usr/bin/env bash
+# rayvn:new lib/widget-${newName}.sh
+
+# A widget. Use via: require ${qualifiedName}
+
+widget${newNameInitialCap}Open() { ...; }
+```
+
+A file created in `bin/` or `test/` is made executable.
 
 <!-- record id="new"
      prompt="[rayvn]$ "

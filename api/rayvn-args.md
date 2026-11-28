@@ -89,6 +89,7 @@ that of `tar` args with `-C dir` interspersed and requires the caller to validat
 
 ```
      type: str | int | +int | bool | file | dir | exe | version | a|b|c (inline enum: value must be one of the alternatives)
+           | a|b|c|... (suggested values: completion offers the alternatives, but any value is allowed)
    option: --name[|alias...]:type[=default]       e.g. --count|-c:+int=5
  variadic: --name[|alias...]:type*                e.g. --record:str* — see below
  repeated: --name[|alias...]:type+                e.g. --recipient|-r:str+ — see below
