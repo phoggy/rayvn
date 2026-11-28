@@ -95,6 +95,10 @@ rayvn new library my-lib      # adds lib/my-lib.sh
 rayvn new test my-test        # adds test/test-my-test.sh
 ```
 
+A rayvn project your project depends on (in its `flake.nix` runtimeDeps) can offer other kinds of file to create:
+each of its `etc/templates/KIND-template.sh` adds `rayvn new KIND NAME`, with a test from `KIND-test-template.sh`
+if there is one. See [new](https://rayvn.ink/rayvn/cli/#new) for how to write one.
+
 All generated files are automatically staged in git.
 
 A script made with `rayvn new script` also takes the standard options for help, version and debug output. Here is

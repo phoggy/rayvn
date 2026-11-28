@@ -13,6 +13,7 @@ main() {
     testGenParserTypeRejection
     testGenParserRequired
     testGenParserEnum
+    testGenParserSuggestedValues
     testGenParserCustomTypeMap
     testGenParserEndOfOptions
     testGenParserEqualsValue
@@ -183,6 +184,33 @@ testGenParserEnum() {
     parseArgs --mode slow
     assertExpectedParse expectedOptions expectedArgs
     assertGenParseFailsWith "must be one of: fast|slow" --mode medium
+}
+
+# Suggested values (a|b|...) allow any value, for positionals, options and defaults
+
+testGenParserSuggestedValues() {
+    local spec
+    spec=("project|script|..." "--kind:lib|bin|...=widget")
+    evalGeneratedParser spec
+    declare -A expectedOptions=(['kind']="widget")
+    declare -a expectedArgs=("backup-source")
+    parseArgs backup-source
+    assertExpectedParse expectedOptions expectedArgs
+
+    expectedOptions=(['kind']="gadget")
+    expectedArgs=("project")
+    parseArgs --kind gadget project
+    assertExpectedParse expectedOptions expectedArgs
+    parseArgs --kind=gadget project
+    assertExpectedParse expectedOptions expectedArgs
+
+    # Repeatable and variadic options too
+
+    spec=("--rep|-r:a|b|...+" "--var:x|y|...*")
+    evalGeneratedParser spec
+    parseArgs -r zz -r a --var m n
+    assertEqual "${_optListRep[*]}" "zz a" "repeatable suggested values"
+    assertEqual "${_optListVar[*]}" "m n" "variadic suggested values"
 }
 
 testGenParserCustomTypeMap() {
@@ -600,7 +628,8 @@ declare -gA usageSpec=(
     # Rank things.
     #   --level  How hard.
     #   --mode   Which way.
-    ['rank']='rank(--level:casual|motivated|professional|nation-state=casual --mode:up|down --help|-h)'
+    #   --shade  Which color.
+    ['rank']='rank(--level:casual|motivated|professional|nation-state=casual --mode:up|down --shade:light|dark|... --help|-h)'
 
     # Show a thing.
     ['show-thing']='showThing(--help|-h)'
@@ -643,6 +672,11 @@ EOF
     assertContains "--level LEVEL" "${out}"
     assertContains "How hard. One of: casual, motivated, professional, nation-state." "${out}"
     assertContains "--mode up|down" "${out}"
+
+    # Suggested values show a placeholder, and are given as examples, not as the only values allowed
+    assertContains "[--shade SHADE]" "${out}"
+    assertContains "Which color. For example: light, dark." "${out}"
+    [[ ${out} != *'...'* ]] || fail "suggested values must not show their '...': ${out}"
 
     # An exclusion group shows its options' short forms, and they are not repeated elsewhere
     out=${ ( talkCmdUsage ) 2>&1; }
@@ -959,6 +993,12 @@ declare -gA compprojSpec=(
     #   PROJECT...  Project names (default: current).
     #   --fix       Auto-fix problems.
     ['lint']='lint(--fix --help|-h *)'
+
+    # Make a thing.
+    #   TYPE    What to make.
+    #   --kind  Its kind.
+    #   --dir   A suggestion that is also a type's name.
+    ['make']='make(project|script|... --kind:lib|bin|... --dir:dir|... --help|-h)'
 )
 EOF
     updateParser "${script}" > /dev/null
@@ -970,6 +1010,19 @@ EOF
     assertContains "complete -F" "${ cat "${bashFile}"; }"
     assertContains "#compdef compproj" "${ cat "${zshFile}"; }"
     assertContains "Auto-fix problems." "${ cat "${zshFile}"; }"
+
+    # Suggested values complete as an enum's do, without their '...'
+    assertContains 'compgen -W "project script"' "${ cat "${bashFile}"; }"
+    assertContains 'compgen -W "lib bin"' "${ cat "${bashFile}"; }"
+    assertContains '(project script)' "${ cat "${zshFile}"; }"
+    assertContains '(lib bin)' "${ cat "${zshFile}"; }"
+
+    # A single suggestion completes as itself, not as the type it happens to name
+    assertContains '--dir) COMPREPLY=($(compgen -W "dir"' "${ cat "${bashFile}"; }"
+    assertContains ':dir:(dir)' "${ cat "${zshFile}"; }"
+    local completions; completions="${ cat "${bashFile}" "${zshFile}"; }"
+    [[ ${completions} != *'script ...'* && ${completions} != *'bin ...'* && ${completions} != *'|...'* ]] ||
+        fail "completions must not offer '...'"
 
     # Freshly generated completions are in sync
     ( updateParser --check "${script}" ) > /dev/null 2>&1 || fail "check should pass on fresh completions"

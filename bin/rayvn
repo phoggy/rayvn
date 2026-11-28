@@ -10,7 +10,7 @@ usage() {
     echo
     echo "Commands"
     echo
-    echo "    new TYPE NAME    Create a new project, library script or test with the specified NAME."
+    echo "    new TYPE NAME    Create a new project, library, script or test, or a kind of file a dependency offers."
     echo "    libraries        List libraries."
     echo "    functions        List functions."
     echo "    test             Run tests."
@@ -53,11 +53,11 @@ SECTION="--+-+-----+-++(-++(---++++(---+( ARGUMENT PARSING )+---)++++---)++-)++-
 
 # rayvn:cli cliSpec
 declare -gA cliSpec=(
-    # Create a new project, library, script or test from a template.
-    #   TYPE     What to create: a project, script, library or test.
+    # Create a new project, library, script or test, or a kind of file a project it depends on offers, from a template.
+    #   TYPE     What to create: a project, script, library or test, or a kind offered by a rayvn project in the current project's flake.nix runtimeDeps, from its etc/templates/TYPE-template.sh.
     #   NAME     The name to create.
     #   --local  Skip GitHub repo creation; initialize a local git repo only.
-    ['new | create']='new(project|script|library|test str --local --help|-h)'
+    ['new | create']='new(project|script|library|test|... str --local --help|-h)'
 
     # Regenerate the parser block in SCRIPT from its spec, or with --check report
     # whether the committed block is stale without modifying the file.
@@ -290,6 +290,7 @@ newCmd() {
         script)  newScript ;;
         library) newLibrary ;;
         test)    newTest ;;
+        *)       newFromDependency ;;
     esac
 }
 
@@ -779,6 +780,125 @@ newTest() {
     show "Created" blue "test/${testFileName}"
 }
 
+# Creates a file of a kind offered by a rayvn project the current project depends on: from its
+# etc/templates/TYPE-template.sh, and, if it has one, a test from TYPE-test-template.sh too.
+
+newFromDependency() {
+    [[ -n ${gitRoot} && -f ${gitRoot}/rayvn.pkg ]] ||
+        fail "unknown TYPE '${type}': it must be project, script, library or test, or, within a project, a kind" \
+            "that a project it depends on offers"
+    local projectRoot projectName
+    getProjectRoot projectRoot projectName
+    [[ ${name} =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || fail "NAME must be letters, digits, '-' and '_': ${name}"
+
+    local -A kindTemplates=() kindProjects=()
+    local -a notFound=()
+    dependencyTemplates "${projectRoot}" kindTemplates kindProjects notFound
+    if [[ ! -v kindTemplates[${type}] ]]; then
+        local kinds="project, script, library, test"
+        local kind
+        local -a sortedKinds=()
+        (( ${#kindTemplates[@]} )) && mapfile -t sortedKinds < <( printf '%s\n' "${!kindTemplates[@]}" | sort )
+        for kind in "${sortedKinds[@]}"; do kinds+=", ${kind} (from ${kindProjects[${kind}]})"; done
+        local missing=''
+        (( ${#notFound[@]} )) && missing=" (not found on PATH, so not looked in: ${notFound[*]})"
+        fail "unknown TYPE '${type}': ${projectName} can create ${kinds}${missing}"
+    fi
+
+    local template="${kindTemplates[${type}]}"
+    local testTemplate="${template%-template.sh}-test-template.sh"
+    local path testPath=''
+    templatePath "${template}" path
+    [[ -f ${testTemplate} ]] && templatePath "${testTemplate}" testPath
+    assertFileDoesNotExist "${projectRoot}/${path}" # both checked before either is made
+    [[ -n ${testPath} ]] && assertFileDoesNotExist "${projectRoot}/${testPath}"
+
+    # The test's variables are those of the file it tests, e.g. its qualifiedName
+
+    local libraryName; libraryName="${ baseName "${path}"; }"
+    libraryName="${libraryName%.*}"
+    newFromTemplate "${template}" "${projectRoot}" "${path}" "${projectName}" "${libraryName}"
+    show "Created" blue "${path}"
+    if [[ -n ${testPath} ]]; then
+        newFromTemplate "${testTemplate}" "${projectRoot}" "${testPath}" "${projectName}" "${libraryName}"
+        show "Created" blue "${testPath}"
+    fi
+}
+
+# Finds the kinds of file the rayvn projects in a project's flake.nix runtimeDeps offer: each
+# etc/templates/KIND-template.sh (other than a KIND-test-template.sh, which is KIND's test). A kind with the name of
+# one of rayvn's own, or that two projects offer, fails. A dependency with nothing of its name on PATH, so that it
+# cannot be looked in, is added to notFoundRef. Args: projectRoot kindTemplatesRef kindProjectsRef notFoundRef
+
+dependencyTemplates() {
+    local projectRoot="$1"
+    local -n _kindTemplatesRef=$2
+    local -n _kindProjectsRef=$3
+    local -n _notFoundRef=$4
+    [[ -f ${projectRoot}/flake.nix ]] || return 0
+    require 'rayvn/dependencies'
+
+    local -a dependencies=() found=()
+    mapfile -t dependencies < <( getLocalFlakeDependencies "${projectRoot}" ) # flake.nix exists, so it cannot fail
+    local dependency homeVar template kind
+    for dependency in "${dependencies[@]}"; do
+        [[ ${dependency} == rayvn ]] && continue # its templates are the built-in types
+        type -P -- "${dependency}" > /dev/null || { _notFoundRef+=("${dependency}"); continue; }
+        addIfRayvnExecutable "${dependency}" found || continue # not a rayvn project, e.g. typst
+        homeVar="${dependency//-/_}Home"
+        for template in "${!homeVar}/etc/templates/"*-template.sh; do
+            [[ -f ${template} && ${template} != *-test-template.sh ]] || continue
+            kind="${ baseName "${template}"; }"
+            kind="${kind%-template.sh}"
+            [[ "|project|script|library|test|" == *"|${kind}|"* ]] &&
+                fail "${dependency} offers a kind with the name of one of rayvn's own: ${kind}"
+            [[ -v _kindTemplatesRef[${kind}] ]] &&
+                fail "two projects offer the kind '${kind}': ${_kindProjectsRef[${kind}]} and ${dependency}"
+            _kindTemplatesRef[${kind}]="${template}"
+            _kindProjectsRef[${kind}]="${dependency}"
+        done
+    done
+}
+
+# Sets the path, relative to the project root, that a template from another project creates: from its
+# '# rayvn:new PATH' line, in which ${newName} is NAME. Args: templateFile pathRef
+
+templatePath() {
+    local templateFile="$1"
+    local -n _pathRef=$2
+    local directive; directive="${ grep -m1 '^# rayvn:new ' "${templateFile}"; }" ||
+        fail "${templateFile} has no '# rayvn:new PATH' line, saying where to create the file"
+    local _tpPath="${directive#\# rayvn:new }" # not path, which a caller may name as pathRef
+    _tpPath="${_tpPath//\$\{newName\}/${name}}"
+    [[ -n ${_tpPath} && ${_tpPath} != /* && ${_tpPath} != *..* ]] ||
+        fail "${templateFile}: the path in its '# rayvn:new' line must be within the project: ${_tpPath}"
+    [[ ${_tpPath} != *'${'* ]] ||
+        fail "${templateFile}: the path in its '# rayvn:new' line can only use \${newName}: ${_tpPath}"
+    _pathRef="${_tpPath}"
+}
+
+# Creates PATH in the project from a template from another project, leaving out its '# rayvn:new' line. The
+# template's variables are those of a library: projectName, quotedName, qualifiedName, libraryName and
+# libraryNameInitialCap; and newName (NAME) and newNameInitialCap. A file in bin/ or test/ is made executable, and the
+# file is staged. Args: templateFile projectRoot path projectName libraryName
+
+newFromTemplate() {
+    local templateFile="$1" projectRoot="$2" path="$3" projectName="$4" libraryName="$5"
+    local file="${projectRoot}/${path}"
+    local libraryNameInitialCap="${libraryName^}"
+    local quotedName="'${projectName}'"
+    local qualifiedName="'${projectName}/${libraryName}'"
+    local newName="${name}" newNameInitialCap="${name^}"
+
+    ensureDir "${ dirName "${file}"; }"
+    copyFileAndSubstituteVars "${templateFile}" "${file}" projectName quotedName qualifiedName libraryName \
+        libraryNameInitialCap newName newNameInitialCap || fail
+    gsed -i '0,/^# rayvn:new /{/^# rayvn:new /d}' "${file}" || fail
+
+    [[ ${path} == bin/* || ${path} == test/* ]] && { chmod +x "${file}" || fail; }
+    git -C "${projectRoot}" add "${path}" || fail
+}
+
 getProjectRoot() {
     local -n projectRootRef="$1"
     local -n projectNameRef="$2"
@@ -1233,13 +1353,9 @@ parseNewArgs() {
             --) shift
                 while (( $# > 0 )); do
                     (( _argIndex < 2 )) || unknownArg "$1"
-                    (( _argIndex == 0 )) && { [[ "|project|script|library|test|" == *"|$1|"* ]] || fail "$1 must be one of: project|script|library|test"; }
                     _args+=("$1"); (( _argIndex++ )); shift
                 done ;;
-            *)
-                (( _argIndex < 2 )) || unknownArg "$1"
-                (( _argIndex == 0 )) && { [[ "|project|script|library|test|" == *"|$1|"* ]] || fail "$1 must be one of: project|script|library|test"; }
-                _args+=("$1"); (( _argIndex++ )); shift ;;
+            *) (( _argIndex < 2 )) || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
         esac
     done
     (( _opts['help'] || _argIndex >= 2 )) || { local -a _missingArgs=("TYPE" "NAME"); _missingArgs=("${_missingArgs[@]:${_argIndex}}"); (( ${#_missingArgs[@]} == 1 )) && fail "missing required argument: ${_missingArgs[0]}" || fail "missing required arguments: ${_missingArgs[*]}"; }
@@ -1248,11 +1364,14 @@ parseNewArgs() {
 
 newCmdUsage() {
     echo
-    show bold "Create a new project, library, script or test from a template."
+    show bold "Create a new project, library, script or test, or a kind of file a project it depends on offers,"
+    show bold "from a template."
     echo
     show "Usage:" bold blue "rayvn new" "TYPE NAME [--local]"
     echo
-    option "TYPE" "What to create: a project, script, library or test." 16
+    option "TYPE" "What to create: a project, script, library or test, or a kind offered by a rayvn" 16
+    option "" "project in the current project's flake.nix runtimeDeps, from its" 16
+    option "" "etc/templates/TYPE-template.sh." 16
     option "NAME" "The name to create." 16
     option "--local" "Skip GitHub repo creation; initialize a local git repo only." 16
     option "-h, --help" "Print this help message." 16

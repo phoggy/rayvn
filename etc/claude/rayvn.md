@@ -219,6 +219,8 @@ $ my-rayvn-app --debug-tty .
     - New script in a project: `rayvn new script <name>`
     - New library in a project: `rayvn new library <name>`
     - New test in a project: `rayvn new test <name>`
+    - Other kinds, offered by a rayvn project the current one depends on (from its `etc/templates/`): `rayvn new
+      <kind> <name>`; an unknown kind lists those there are
     - These commands use the correct templates and structure, and stage the new files in git
   - Use rayvn shared libraries where appropriate (from rayvn or any of the projects above)
   - Call `source rayvn.up` before `main "$@"`

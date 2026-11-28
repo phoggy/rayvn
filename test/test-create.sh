@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2155
 
-# Tests for 'rayvn new project', 'rayvn new script', 'rayvn new library', 'rayvn new test', and 'rayvn -v'.
+# Tests for 'rayvn new project', 'rayvn new script', 'rayvn new library', 'rayvn new test', 'rayvn new KIND' (a kind
+# of file a dependency offers), and 'rayvn -v'.
 
 main() {
     init "$@"
@@ -11,6 +12,11 @@ main() {
     testNewScript
     testNewLibrary
     testNewTest
+    testNewFromDependency
+    testNewUnknownType
+    testNewKindNamedAsRayvnType
+    testNewKindFromTwoProjects
+    testNewBadTemplates
     testVersion
 
     return 0
@@ -236,6 +242,171 @@ testNewTest() {
         tracked=${ git ls-files "test/test-mytest.sh"; }
         [[ -n "${tracked}" ]] || fail "test-mytest.sh should be git tracked"
 
+    ) || exit 1
+}
+
+# Makes a rayvn project NAME in workDir that offers the kind widget, puts its bin on PATH, and adds it to testproj's
+# flake.nix runtimeDeps, with notaprojectPkg, a local package on PATH that is not a rayvn project, and missingprojPkg,
+# which is not on PATH. Call in a subshell.
+
+useDependency() {
+    local name="$1" kind="${2:-widget}"
+    local root="${workDir}/${name}"
+    mkdir -p "${root}/bin" "${root}/etc/templates" || fail
+    printf '#!/usr/bin/env bash\n' > "${root}/bin/${name}" && chmod +x "${root}/bin/${name}" || fail
+    printf "projectName='%s'\nprojectVersion='0.1.0'\n" "${name}" > "${root}/rayvn.pkg" || fail
+    cat > "${root}/etc/templates/${kind}-template.sh" <<'EOF' || fail
+#!/usr/bin/env bash
+# rayvn:new lib/widget-${newName}.sh
+
+# A widget. Use via: require ${qualifiedName}
+
+widget${newNameInitialCap}Open() {
+    local name="$1" # a variable of the same name as NAME's is left alone
+    echo "${name}"
+}
+
+_init_${projectName}_${libraryName}() { :; }
+EOF
+    cat > "${root}/etc/templates/${kind}-test-template.sh" <<'EOF' || fail
+#!/usr/bin/env bash
+# rayvn:new test/test-widget-${newName}.sh
+source rayvn.up 'rayvn/test' ${qualifiedName}
+EOF
+    local notProjectBin="${workDir}/notaproject/bin"
+    mkdir -p "${notProjectBin}" || fail
+    printf '#!/usr/bin/env bash\n' > "${notProjectBin}/notaproject" && chmod +x "${notProjectBin}/notaproject" || fail
+    PATH="${root}/bin:${notProjectBin}:${PATH}"
+    local flake="${workDir}/testproj/flake.nix"
+    grep -q "^          ${name}Pkg$" "${flake}" ||
+        gsed -i "s/^          rayvnPkg\$/          rayvnPkg\n          ${name}Pkg\n          notaprojectPkg\n          missingprojPkg/" \
+            "${flake}" || fail
+    grep -q "^          ${name}Pkg$" "${flake}" || fail "could not add ${name}Pkg to ${flake}"
+}
+
+# A kind of file a dependency offers is created from its template, with a test from its test template
+
+testNewFromDependency() {
+    (
+        cd "${workDir}/testproj" || exit 1
+        useDependency depproj
+
+        local output; output="${ rayvn new widget foo 2>&1; }" || fail "rayvn new widget failed: ${output}"
+        output="${ stripAnsi "${output}"; }"
+        assertContains "Created lib/widget-foo.sh" "${output}"
+        assertContains "Created test/test-widget-foo.sh" "${output}"
+
+        local libraryFile="lib/widget-foo.sh" testFile="test/test-widget-foo.sh"
+        assertFileExists "${libraryFile}"
+        assertInFile "require 'testproj/widget-foo'" "${libraryFile}"
+        assertInFile "widgetFooOpen()" "${libraryFile}"
+        assertInFile '    echo "${name}"' "${libraryFile}"
+        assertInFile "_init_testproj_widget-foo()" "${libraryFile}"
+        assertNotInFile "rayvn:new" "${libraryFile}"
+        [[ -x ${libraryFile} ]] && fail "${libraryFile} should not be executable"
+
+        assertFileExists "${testFile}"
+        [[ -x ${testFile} ]] || fail "${testFile} should be executable"
+        assertInFile "source rayvn.up 'rayvn/test' 'testproj/widget-foo'" "${testFile}"
+        assertNotInFile "rayvn:new" "${testFile}"
+
+        [[ -n ${ git ls-files "${libraryFile}"; } ]] || fail "${libraryFile} should be git tracked"
+        [[ -n ${ git ls-files "${testFile}"; } ]] || fail "${testFile} should be git tracked"
+
+        local before; before="${ cksum < "${libraryFile}"; }"
+        output="${ rayvn new widget foo 2>&1; }" && fail "rayvn new widget should fail when the file exists"
+        assertContains "already exists" "${ stripAnsi "${output}"; }"
+        assertEqual "${before}" "${ cksum < "${libraryFile}"; }" "an existing file is left alone"
+
+        # If its test exists, nothing is made
+
+        touch "test/test-widget-baz.sh" || fail
+        output="${ rayvn new widget baz 2>&1; }" && fail "rayvn new widget should fail when its test exists"
+        assertFileDoesNotExist "lib/widget-baz.sh"
+        return 0
+    ) || exit 1
+}
+
+# An unknown TYPE fails, listing the kinds there are
+
+testNewUnknownType() {
+    (
+        cd "${workDir}/testproj" || exit 1
+        useDependency depproj
+        local output; output="${ rayvn new gadget foo 2>&1; }" && fail "rayvn new gadget should fail"
+        output="${ stripAnsi "${output}"; }"
+        assertContains "unknown TYPE 'gadget'" "${output}"
+        assertContains "widget (from depproj)" "${output}"
+        assertContains "not found on PATH, so not looked in: missingproj)" "${output}"
+        [[ ${output} != *notaproject* ]] || fail "notaproject is on PATH, so should not be listed as not found: ${output}"
+        assertFileDoesNotExist "lib/gadget-foo.sh"
+
+        # Outside a project, it says what TYPE can be, not that the directory is not a project
+
+        cd "${workDir}" || exit 1
+        output="${ rayvn new projetc foo 2>&1; }" && fail "rayvn new projetc should fail"
+        assertContains "unknown TYPE 'projetc': it must be project, script, library or test" "${ stripAnsi "${output}"; }"
+    ) || exit 1
+}
+
+# Templates that say nothing or the wrong thing about where to create the file fail, as does a NAME that is not
+# a name, and nothing is created
+
+testNewBadTemplates() {
+    (
+        cd "${workDir}/testproj" || exit 1
+        useDependency depproj
+        local templates="${workDir}/depproj/etc/templates"
+        printf '#!/usr/bin/env bash\n' > "${templates}/nodirective-template.sh" || fail
+        printf '# rayvn:new ../escape-${newName}.sh\n' > "${templates}/escape-template.sh" || fail
+        printf '# rayvn:new lib/${projectName}-${newName}.sh\n' > "${templates}/othervar-template.sh" || fail
+
+        local output
+        output="${ rayvn new nodirective x 2>&1; }" && fail "a template with no rayvn:new line should fail"
+        assertContains "has no '# rayvn:new PATH' line" "${ stripAnsi "${output}"; }"
+        output="${ rayvn new escape x 2>&1; }" && fail "a template path out of the project should fail"
+        assertContains "must be within the project" "${ stripAnsi "${output}"; }"
+        assertFileDoesNotExist "${workDir}/escape-x.sh"
+        output="${ rayvn new othervar x 2>&1; }" && fail "a template path with another variable should fail"
+        assertContains "can only use \${newName}" "${ stripAnsi "${output}"; }"
+        output="${ rayvn new widget 'a b' 2>&1; }" && fail "an invalid NAME should fail"
+        assertContains "NAME must be letters, digits" "${ stripAnsi "${output}"; }"
+        assertFileDoesNotExist "lib/widget-a b.sh"
+
+        assertFileDoesNotExist 'lib/${projectName}-x.sh'
+        assertFileDoesNotExist "lib/testproj-x.sh"
+        rm "${templates}/nodirective-template.sh" "${templates}/escape-template.sh" "${templates}/othervar-template.sh" ||
+            fail
+    ) || exit 1
+}
+
+# A kind with the name of one of rayvn's own types fails
+
+testNewKindNamedAsRayvnType() {
+    (
+        cd "${workDir}/testproj" || exit 1
+        useDependency depproj
+        cp "${workDir}/depproj/etc/templates/widget-template.sh" "${workDir}/depproj/etc/templates/library-template.sh" ||
+            fail
+        local output; output="${ rayvn new widget bar 2>&1; }"
+        local exitCode=$?
+        rm "${workDir}/depproj/etc/templates/library-template.sh" || fail
+        (( exitCode )) || fail "rayvn new should fail when a dependency offers the kind library"
+        assertContains "depproj offers a kind with the name of one of rayvn's own: library" "${ stripAnsi "${output}"; }"
+        assertFileDoesNotExist "lib/widget-bar.sh"
+    ) || exit 1
+}
+
+# A kind that two dependencies offer fails
+
+testNewKindFromTwoProjects() {
+    (
+        cd "${workDir}/testproj" || exit 1
+        useDependency depproj
+        useDependency otherproj
+        local output; output="${ rayvn new widget bar 2>&1; }" && fail "rayvn new should fail for a kind two offer"
+        assertContains "two projects offer the kind 'widget'" "${ stripAnsi "${output}"; }"
+        assertFileDoesNotExist "lib/widget-bar.sh"
     ) || exit 1
 }
 

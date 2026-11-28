@@ -174,6 +174,34 @@ getBrewDependencies() {
     done < <( _extractFlakeDeps "${projectRoot}" )
 }
 
+# ◇ Outputs, one per line, the names of the local packages in a project's flake.nix runtimeDeps: each XxxPkg variable,
+#   as Xxx, e.g. rayvn and valt. These are the other rayvn projects it depends on, and any package its flake builds
+#   itself (e.g. typst), which a caller can tell apart by looking for each as a rayvn project. Fails if the project
+#   has no flake.nix.
+#
+# · ARGS
+#
+#   projectRoot (string)  Root path of the project.
+#
+# · EXAMPLE
+#
+#   local name
+#   for name in ${ getLocalFlakeDependencies "${projectRoot}"; }; do ...; done
+
+getLocalFlakeDependencies() {
+    local projectRoot="$1"
+    assertFileExists "${projectRoot}/flake.nix" # here: a failure in the process substitution below would go unseen
+    local -A seen=()
+    local type name
+    while IFS=: read -r type name; do
+        [[ ${type} == local ]] || continue
+        name="${name%Pkg}"
+        [[ -v seen[${name}] ]] && continue
+        seen[${name}]=1
+        echo "${name}"
+    done < <( _extractFlakeDeps "${projectRoot}" )
+}
+
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/dependencies' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_dependencies() {

@@ -19,6 +19,7 @@
 #
 # ```
 #      type: str | int | +int | bool | file | dir | exe | version | a|b|c (inline enum: value must be one of the alternatives)
+#            | a|b|c|... (suggested values: completion offers the alternatives, but any value is allowed)
 #    option: --name[|alias...]:type[=default]       e.g. --count|-c:+int=5
 #  variadic: --name[|alias...]:type*                e.g. --record:str* — see below
 #  repeated: --name[|alias...]:type+                e.g. --recipient|-r:str+ — see below
@@ -859,13 +860,14 @@ _genCompletionArm() {
     for canonical in "${_canonicals[@]}"; do
         [[ -n "${_argsOptionVariadic[${canonical}]+x}" ]] && continue
         type="${_argsOptionTypes[${canonical}]}"
+        local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
         local -a _aliasesFor=()
         for alias in "${_sortedAliases[@]}"; do
             [[ "${_argsOptionNames[${alias}]}" == "${canonical}" ]] && _aliasesFor+=("${alias}")
         done
         pattern="${_aliasesFor[*]}"; pattern="${pattern// /|}"
         case "${type}" in
-            *'|'*) _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -W \"${type//|/ }\" -- \"\${cur}\")); return ;;") ;;
+            *'|'*) _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -W \"${values}\" -- \"\${cur}\")); return ;;") ;;
             bool)  _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -W \"true false\" -- \"\${cur}\")); return ;;") ;;
             file)  _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -f -- \"\${cur}\")); return ;;") ;;
             dir)   _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -d -- \"\${cur}\")); return ;;") ;;
@@ -894,9 +896,10 @@ _genCompletionArm() {
     local posName
     for (( i = 0; i < nTyped; i++ )); do
         type="${_argsArgumentTypes[i]}"
+        local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
         posName="${_docPosNames[i]:-}"
         case "${type}" in
-            *'|'*) echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -W \"${type//|/ }\" -- \"\${cur}\")); return; }" ;;
+            *'|'*) echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -W \"${values}\" -- \"\${cur}\")); return; }" ;;
             bool)  echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -W \"true false\" -- \"\${cur}\")); return; }" ;;
             file)  echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -f -- \"\${cur}\")); return; }" ;;
             dir)   echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -d -- \"\${cur}\")); return; }" ;;
@@ -1150,6 +1153,7 @@ _genZshCompletionArm() {
     local -a _aliasArr
     for canonical in "${_canonicals[@]}"; do
         type="${_argsOptionTypes[${canonical}]:-}"
+        local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
         desc="${_optDesc[${canonical}]:-}"
         [[ -z "${desc}" && "${canonical}" == '--help' ]] && desc="Print this help message."
         mutexStr="${_mutexOf[${canonical}]:-${_aliasesOfCanonical[${canonical}]}}"
@@ -1168,7 +1172,7 @@ _genZshCompletionArm() {
             action=":${ _argsOptKey "${canonical}"; }:"
         elif [[ -n "${type}" ]]; then
             case "${type}" in
-                *'|'*) action=":${ _argsOptKey "${canonical}"; }:(${type//|/ })" ;;
+                *'|'*) action=":${ _argsOptKey "${canonical}"; }:(${values})" ;;
                 bool)  action=":${ _argsOptKey "${canonical}"; }:(true false)" ;;
                 file)  action=":${ _argsOptKey "${canonical}"; }:_files" ;;
                 dir)   action=":${ _argsOptKey "${canonical}"; }:_files -/" ;;
@@ -1196,10 +1200,11 @@ _genZshCompletionArm() {
     local posName
     for (( i = 0; i < nTyped; i++ )); do
         type="${_argsArgumentTypes[i]}"
+        local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
         posName="${_docPosNames[i]:-arg$((i+1))}"
         action=''
         case "${type}" in
-            *'|'*) action="(${type//|/ })" ;;
+            *'|'*) action="(${values})" ;;
             bool)  action="(true false)" ;;
             file)  action="_files" ;;
             dir)   action="_files -/" ;;
@@ -1312,11 +1317,25 @@ _genUsageFunction() {
         elif [[ -n "${_type}" ]]; then
             case "${_type}" in
                 bool)  _label+=" true|false" ;;
+                *'|...') _label+=" ${_shortName^^}" ;; # suggested values, not a constraint
                 *'|'*) if _isLongEnum "${_type}"; then _label+=" ${_shortName^^}"; else _label+=" ${_type}"; fi ;;
                 *)     _label+=" ${_shortName^^}" ;;
             esac
         fi
         echo "${_label}"
+    }
+
+    # Appends to descRef what an enum or suggested-values type allows, when the label does not show it
+
+    _typeValuesDesc() {
+        local _type="$1"
+        local -n _descRef=$2
+        if [[ ${_type} == *'|...' ]]; then
+            _type="${_type%|...}"
+            _descRef+=" For example: ${_type//|/, }."
+        elif _isLongEnum "${_type}"; then
+            _descRef+=" One of: ${_type//|/, }."
+        fi
     }
 
     # Classify doc entries: options by alias, positionals by order
@@ -1330,7 +1349,7 @@ _genUsageFunction() {
         [[ -z "${_argsOptionNames[${key}]+x}" && ${key} == -*'|'* ]] && key="${key%%|*}"   # allow alias-list keys, e.g. --repo|-r
         if [[ -n "${_argsOptionNames[${key}]+x}" ]]; then
             canonical="${_argsOptionNames[${key}]}"
-            _isLongEnum "${_argsOptionTypes[${canonical}]:-}" && desc+=" One of: ${_argsOptionTypes[${canonical}]//|/, }."
+            _typeValuesDesc "${_argsOptionTypes[${canonical}]:-}" desc
             [[ -n "${_argsOptionDefaults[${canonical}]+x}" ]] && desc+=" (default: ${_argsOptionDefaults[${canonical}]})"
             _labels+=("${ _optionLabel "${canonical}"; }")
             _descs+=("${desc}")
@@ -1403,6 +1422,7 @@ _genUsageFunction() {
             local placeholder
             case "${_type}" in
                 bool)  placeholder='true|false' ;;
+                *'|...') placeholder="${shortName^^}" ;; # suggested values, not a constraint
                 *'|'*) if _isLongEnum "${_type}"; then placeholder="${shortName^^}"; else placeholder="${_type}"; fi ;;
                 *)     placeholder="${shortName^^}" ;;
             esac
@@ -1704,6 +1724,7 @@ _genParseFunction() {
         _defVal="${_argsOptionDefaults[${canonical}]}"
         _defType="${_argsOptionTypes[${canonical}]}"
         case "${_defType}" in
+            *'|...') ;; # suggested values: any value is allowed
             *'|'*) [[ "|${_defType}|" == *"|${_defVal}|"* ]] || invalidArgs "${canonical} default '${_defVal}' must be one of: ${_defType}" ;;
             bool)  assertBool "${_defVal}"; booleanAsInteger "${_defVal}" _defVal ;;
             int)   assertInt "${_defVal}" ;;
@@ -1743,7 +1764,9 @@ _genParseFunction() {
         for (( i = 0; i < nTyped; i++ )); do
             argType="${_argsArgumentTypes[i]}"
             local argCheck=""
-            if [[ ${argType} == *'|'* ]]; then
+            if [[ ${argType} == *'|...' ]]; then
+                : # suggested values: any value is allowed
+            elif [[ ${argType} == *'|'* ]]; then
                 argCheck="[[ \"|${argType}|\" == *\"|\$1|\"* ]] || fail \"\$1 must be one of: ${argType}\""
             elif [[ ${argType} == 'bool' ]]; then
                 argCheck="assertBool \"\${_value}\"; booleanAsInteger \"\${_value}\" _value"
@@ -1828,7 +1851,9 @@ _genParseFunction() {
             shortName="${ _argsOptKey "${canonical}"; }"
             if [[ -n "${type}" ]]; then
                 local check="" eqCheck="" listCheck=""
-                if [[ ${type} == *'|'* ]]; then
+                if [[ ${type} == *'|...' ]]; then
+                    : # suggested values: any value is allowed
+                elif [[ ${type} == *'|'* ]]; then
                     check="[[ \"|${type}|\" == *\"|\$2|\"* ]] || fail \"\$2 must be one of: ${type}\"; "
                     eqCheck="[[ \"|${type}|\" == *\"|\${_value}|\"* ]] || fail \"\${_value} must be one of: ${type}\"; "
                     listCheck="[[ \"|${type}|\" == *\"|\$1|\"* ]] || fail \"\$1 must be one of: ${type}\"; "
