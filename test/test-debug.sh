@@ -15,6 +15,7 @@ main() {
     testDebugBinaryOutput
     testDebugVarIsSetOutput
     testDebugStackOutput
+    testDebugFromExitHandler
 }
 
 init() {
@@ -80,6 +81,21 @@ testDebugMessageOutput() {
     "
 
     assertInFile "hello from debug" "${tmpOut}"
+    rm -f "${tmpOut}"
+}
+
+# An exit handler added after debug was enabled can still log: debug's own handler (which closes its output) runs last
+
+testDebugFromExitHandler() {
+    local tmpOut; tmpOut=${ makeTempFile debug-out-XXXXXX; }
+    local output
+    output=${ executeClean bash -c "
+        source rayvn.up 'rayvn/debug'
+        _setDebug --tty '${tmpOut}' --noStatus
+        addExitHandler \"debug 'logged on exit'\"
+    " 2>&1; }
+    assertInFile "logged on exit" "${tmpOut}"
+    [[ ${output} != *"Bad file descriptor"* ]] || fail "debug must not write to a closed fd: ${output}"
     rm -f "${tmpOut}"
 }
 

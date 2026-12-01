@@ -27,6 +27,7 @@ main() {
     testGenParserVersionType
     testGenCliParser
     testGenCliTwoWordCommands
+    testGenCliCommonOptions
     testGenCliUsage
     testGenCliUsageExtraSection
     testGenCliNamedMissingArgMessages
@@ -603,6 +604,38 @@ testGenCliTwoWordCommands() {
     out=${ ( parseCommand bogus ) 2>&1; }
     assertContains "unknown command: bogus" "${out}"
     unset -f usage
+}
+
+# The debug options are taken anywhere before a '--', not only before the command; help and version only first
+
+testGenCliCommonOptions() {
+    declare -A cliSpec=(['list']='list(--verbose|-v --help|-h *)')
+    local parser; parser="${ generateParser rayvn cliSpec; }"
+    eval "${parser}"
+    listCmd() { echo "ARGS: ${_args[*]} VERBOSE: ${_opts['verbose']:-0}"; }
+    listCmdUsage() { echo "LIST_USAGE"; }
+    usage() { echo "USAGE: $*"; bye; }
+    local tty; tty="${ makeTempFile; }"
+    local out
+
+    out=${ ( parseCommand list a --debug-tty "${tty}" b -v; echo "DEBUG: ${debugArgs[*]}" ) 2>&1; }
+    assertContains "ARGS: a b VERBOSE: 1" "${out}" "debug options at the end, with a command option after them"
+    assertContains "DEBUG: --debug-tty ${tty}" "${out}"
+    out=${ ( parseCommand --debug-tty "${tty}" list a; echo "DEBUG: ${debugArgs[*]}" ) 2>&1; }
+    assertContains "ARGS: a VERBOSE: 0" "${out}" "debug options first"
+    assertContains "DEBUG: --debug-tty ${tty}" "${out}"
+    out=${ ( parseCommand list a -- --debug-tty x; echo "DEBUG: ${debugArgs[*]:-none}" ) 2>&1; }
+    assertContains "ARGS: a --debug-tty x" "${out}" "nothing after '--' is taken"
+    assertContains "DEBUG: none" "${out}"
+    out=${ ( parseCommand list a --debug-tty ) 2>&1; }
+    assertContains "USAGE: missing value for --debug-tty" "${out}"
+    out=${ ( parseCommand --debug-tty "${tty}" ) 2>&1; }
+    assertContains "USAGE:" "${out}" "a command is required"
+    out=${ ( parseCommand -v ) 2>&1; }
+    assertContains "rayvn" "${out}" "version first"
+    out=${ ( parseCommand list -h ) 2>&1; }
+    assertContains "LIST_USAGE" "${out}" "help after the command is the command's"
+    unset -f usage listCmd listCmdUsage
 }
 
 testGenCliUsage() {

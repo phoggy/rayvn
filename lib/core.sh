@@ -156,34 +156,6 @@ header() {
     echo
 }
 
-# ◇ Parse and handle common CLI options: help, version and debug. Help and version will not return. Calls your usage() function
-#   for help (which is assumed to exit). Returns the number of remaining args, so call shift $? immediately on return
-#
-# · ARGS
-#
-#   projectName (string)  The project name, used to show version.
-#
-# · EXAMPLE
-#
-#   parseCommonOptions myProject "$@; shift $?
-
-parseCommonOptions() {
-    local projectName=$1; shift
-    (( $# )) || usage
-    local _argCount=$#
-    while (( $# > 0 )); do
-        case "$1" in
-            -h | --help) usage ;;
-            -v) projectVersion "${projectName}"; exit 0 ;;
-            --version) projectVersion "${projectName}" true; exit 0 ;;
-            --debug*) setDebug "$@"; shift $(( $? + 1 ));;
-            *) break ;;
-        esac
-    done
-    (( $# )) || usage
-    return $(( _argCount - $# ))
-}
-
 # ◇ Prints the common CLI options (version and help), then the debug options and environment variables sections.
 #   The older positional form, showCommonOptions [col] [includeDebug] [includeEnvVars] [envMap], still works.
 #
@@ -1534,10 +1506,22 @@ popIFS() {
     [[ "${saved}" == "${_ifsUnset}" ]] && unset IFS || IFS="${saved}"
 }
 
-# ◇ Register a shell command to be executed at exit, in registration order.
+# ◇ Register a shell command to be executed at exit, in registration order; with --last, after all the others (in
+#   registration order among those), e.g. to close a log that the others may still write to.
+#
+# · USAGE
+#
+#   addExitHandler [--last] command
+#
+#   --last              Run it after the handlers registered without --last.
+#   command (string)    The command to run.
 
 addExitHandler() {
-    _rayvnExitTasks+=("$1")
+    if [[ $1 == --last ]]; then
+        _rayvnLastExitTasks+=("$2")
+    else
+        _rayvnExitTasks+=("$1")
+    fi
 }
 
 # ◇ Outputs the version string for a rayvn project, reading its rayvn.pkg file.
@@ -1565,6 +1549,72 @@ projectVersion() {
         fi
         show bold "${projectName}" "${projectVersion}${description}"
     )
+}
+
+# ◇ Set the named associative array to the rayvn projects found from the PATH, as each project's name to the directory
+#   holding its rayvn.pkg and lib. A project is found from a PATH directory DIR as a checkout (DIR/../rayvn.pkg) or as
+#   installed by Homebrew or Nix (DIR/../share/NAME/rayvn.pkg). One found more than once keeps the first, as the PATH
+#   would find its command.
+#
+# · USAGE
+#
+#   listRayvnProjects [-c] projectsRef
+#
+#   -c                    Only checkouts, not installed projects.
+#   projectsRef (mapRef)  The associative array to set.
+#
+# · EXAMPLE
+#
+#   local -A projects=()
+#   listRayvnProjects projects
+#   for name in "${!projects[@]}"; do echo "${name}: ${projects[${name}]}"; done
+
+listRayvnProjects() {
+    local _lrpCheckouts=0 # locals prefixed: plain names could shadow the caller's array
+    [[ $1 == -c ]] && { _lrpCheckouts=1; shift; }
+    local -n _lrpProjectsRef=$1
+    _lrpProjectsRef=()
+    local _lrpDir _lrpPkg _lrpRoot _lrpName _lrpLine
+    local -a _lrpDirs _lrpPkgs; IFS=':' read -ra _lrpDirs <<< "${PATH}"
+    for _lrpDir in "${_lrpDirs[@]}"; do # in bash alone, as PATH may be any directories
+        [[ -n ${_lrpDir} && -d ${_lrpDir} ]] || continue
+        _lrpPkgs=("${_lrpDir}/../rayvn.pkg")
+        (( _lrpCheckouts )) || _lrpPkgs+=("${_lrpDir}/../share/"*/rayvn.pkg)
+        for _lrpPkg in "${_lrpPkgs[@]}"; do
+            [[ -f ${_lrpPkg} ]] || continue
+            _lrpRoot="${ ( cd "${_lrpPkg%/*}" && pwd -P ); }" || continue # a subshell, so the cd stays there
+            _lrpName=''
+            while IFS= read -r _lrpLine; do
+                [[ ${_lrpLine} =~ ^projectName=[\'\"]?([^\'\"]*) ]] && { _lrpName="${BASH_REMATCH[1]}"; break; }
+            done < "${_lrpPkg}"
+            [[ -n ${_lrpName} ]] || _lrpName="${_lrpRoot##*/}"
+            [[ ${_lrpName} =~ ^[a-z][a-z0-9-]*$ ]] || continue
+            [[ -v _lrpProjectsRef[${_lrpName}] ]] || _lrpProjectsRef[${_lrpName}]="${_lrpRoot}"
+        done
+    done
+    return 0
+}
+
+# ◇ Outputs your downloads directory, where browsers and file transfers put files (it may not exist): on macOS,
+#   ~/Downloads; on Linux, XDG_DOWNLOAD_DIR, from the environment or else from ~/.config/user-dirs.dirs, where desktops
+#   set it (e.g. with a name in your language), and otherwise ~/Downloads. The file is read, never run.
+
+downloadsDir() {
+    local dir=''
+    if [[ ${OSTYPE} != darwin* ]]; then
+        dir="${XDG_DOWNLOAD_DIR:-}"
+        local file="${XDG_CONFIG_HOME:-${HOME}/.config}/user-dirs.dirs" line
+        if [[ -z ${dir} && -f ${file} ]]; then
+            while IFS= read -r line; do
+                [[ ${line} =~ ^[[:space:]]*XDG_DOWNLOAD_DIR=\"(.*)\"[[:space:]]*$ ]] && { dir="${BASH_REMATCH[1]}"; break; }
+            done < "${file}"
+        fi
+        dir="${dir/#\$\{HOME\}/${HOME}}"
+        dir="${dir/#\$HOME/${HOME}}"
+        dir="${dir%/}"
+        [[ ${dir} == /* && ${dir} != "${HOME%/}" ]] || dir='' # not a path, or the home directory, which turns it off
+    fi
+    echo "${dir:-${HOME}/Downloads}"
 }
 
 # ◇ Succeeds if a URL or file can be opened for the user to see (see openUrl): not in an SSH session, where it would
@@ -1689,6 +1739,7 @@ _init_rayvn_core() {
     # Setup exit handling
 
     declare -g _rayvnExitTasks=()
+    declare -g _rayvnLastExitTasks=() # run after those (see addExitHandler --last)
     trap '_onRayvnExit' EXIT
     trap '_onRayvnTerm' TERM
     trap '_onRayvnHup' HUP
@@ -2155,7 +2206,7 @@ _onRayvnExit() {
 
     # Run any added tasks first (they may reposition the cursor and need the temp dir)
 
-    for task in "${_rayvnExitTasks[@]}"; do
+    for task in "${_rayvnExitTasks[@]}" "${_rayvnLastExitTasks[@]}"; do
         eval "${task}"
     done
 

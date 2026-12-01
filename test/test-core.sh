@@ -104,6 +104,8 @@ main() {
     testShowEscapeCodesComplexPatterns
     testSecureTempDirIsRamBackedOnMacOS
     testSecureTempDirNoRamTemp
+    testListRayvnProjects
+    testDownloadsDir
 
 }
 
@@ -1627,6 +1629,60 @@ testSecureTempDirNoRamTemp() {
     makeSecureTempDir dir isRamBacked 16
     assertEqual 0 "${isRamBacked}" "rayvnTest_NoRamTemp must give disk-backed storage"
     [[ -d ${dir} && ${dir} != /Volumes/* ]] || fail "expected an ordinary temp dir: ${dir}"
+}
+
+# Finds checkouts and installed projects from the PATH, the first of a name winning; -c finds only checkouts
+
+testListRayvnProjects() {
+    local root; root="${ realpath "${ makeTempDir; }"; }"
+    mkdir -p "${root}/alpha/bin" "${root}/beta/bin" "${root}/prefix/bin" "${root}/prefix/share/gamma" \
+        "${root}/prefix/share/alpha" "${root}/prefix/share/nopkg" "${root}/empty" || fail
+    printf "projectName='alpha'\n" > "${root}/alpha/rayvn.pkg" || fail
+    printf "projectName='Bad Name'\n" > "${root}/beta/rayvn.pkg" || fail
+    printf "projectName='gamma'\n" > "${root}/prefix/share/gamma/rayvn.pkg" || fail
+    printf "projectName='alpha'\n" > "${root}/prefix/share/alpha/rayvn.pkg" || fail
+    local searchPath="${root}/empty:${root}/alpha/bin:${root}/beta/bin:${root}/missing:${root}/prefix/bin:${root}/alpha/bin"
+
+    local -A projects=()
+    PATH="${searchPath}" listRayvnProjects projects
+    local -a names; mapfile -t names < <(printf '%s\n' "${!projects[@]}" | sort)
+    assertEqual "alpha gamma" "${names[*]}" "names"
+    assertEqual "${root}/alpha" "${projects[alpha]}" "the checkout is first on the PATH"
+    assertEqual "${root}/prefix/share/gamma" "${projects[gamma]}"
+
+    PATH="${searchPath}" listRayvnProjects -c projects
+    assertEqual "alpha" "${!projects[*]}" "-c finds only checkouts"
+
+    PATH="${root}/empty" listRayvnProjects projects
+    assertEqual 0 "${#projects[@]}" "none found"
+}
+
+# ~/Downloads on macOS; on Linux XDG_DOWNLOAD_DIR, from the environment or user-dirs.dirs, else ~/Downloads
+
+testDownloadsDir() {
+    local HOME; HOME="${ makeTempDir; }"
+    local XDG_CONFIG_HOME="${HOME}/.config" XDG_DOWNLOAD_DIR=''
+    mkdir -p "${XDG_CONFIG_HOME}" || fail
+    local dirsFile="${XDG_CONFIG_HOME}/user-dirs.dirs"
+    printf '# a comment\nXDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_DOWNLOAD_DIR="$HOME/Téléchargements"\n' > "${dirsFile}" || fail
+
+    local OSTYPE=darwin24
+    assertEqual "${HOME}/Downloads" "${ downloadsDir; }" "macOS"
+
+    OSTYPE=linux-gnu
+    assertEqual "${HOME}/Téléchargements" "${ downloadsDir; }" "from user-dirs.dirs"
+    printf 'XDG_DOWNLOAD_DIR="${HOME}/dl/"\n' > "${dirsFile}" || fail
+    assertEqual "${HOME}/dl" "${ downloadsDir; }" "\${HOME} and a trailing slash"
+    XDG_DOWNLOAD_DIR=/data/incoming
+    assertEqual "/data/incoming" "${ downloadsDir; }" "from the environment"
+    XDG_DOWNLOAD_DIR=''
+    printf 'XDG_DOWNLOAD_DIR="$HOME/"\n' > "${dirsFile}" || fail
+    assertEqual "${HOME}/Downloads" "${ downloadsDir; }" "\$HOME/ turns it off"
+    printf 'XDG_DOWNLOAD_DIR="$(touch %s/ran)"\n' "${HOME}" > "${dirsFile}" || fail
+    assertEqual "${HOME}/Downloads" "${ downloadsDir; }" "not a path"
+    assertFileDoesNotExist "${HOME}/ran"
+    rm "${dirsFile}" || fail
+    assertEqual "${HOME}/Downloads" "${ downloadsDir; }" "no user-dirs.dirs"
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/test'

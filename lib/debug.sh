@@ -341,7 +341,7 @@ _setDebug() {
         _prepareLogFile ${clearLog}
     fi
 
-    addExitHandler _debugExit
+    addExitHandler --last _debugExit # after any other exit handler, which may still log
 
     (( status )) && _debugStatus
 }
@@ -395,6 +395,7 @@ _debugExit() {
         show - -e bold green "\r\nEND" primary "  debug output from ${currentProjectName}, pid ${BASHPID} ----------------------------------\r\n" >&${_debugFd}
     fi
     exec {_debugFd}>&- # close it
+    _debug=0           # so that anything logged after this is ignored, rather than written to a closed fd
 }
 
 _printDebugLog() {

@@ -938,7 +938,22 @@ ARGS_PARSER_BEGIN="━━━━━━━━━━━━━━━━━━━━�
 parseCommand() {
     _opts=()
     _args=()
-    parseCommonOptions rayvn "$@"; shift $?
+    case "${1:-}" in
+        -h | --help) usage ;;
+        -v) projectVersion rayvn; exit 0 ;;
+        --version) projectVersion rayvn true; exit 0 ;;
+    esac
+    local -a _parseCommandArgs=() # not args: the command handlers run inside parseCommand
+    while (( $# )); do # the debug options, anywhere before a '--'
+        case "$1" in
+            --) _parseCommandArgs+=("$@"); break ;;
+            --debug-tty) (( $# > 1 )) || usage "missing value for --debug-tty"; setDebug "$1" "$2"; shift 2 ;;
+            --debug*) setDebug "$1"; shift ;;
+            *) _parseCommandArgs+=("$1"); shift ;;
+        esac
+    done
+    set -- "${_parseCommandArgs[@]}"
+    (( $# )) || usage
     case "$1 ${2:-}" in
         "docs audit") shift 2; parseDocsAuditArgs "$@"; (( _opts['help'] )) && docsAuditCmdUsage || docsAuditCmd ;;
         "docs update") shift 2; parseDocsUpdateArgs "$@"; (( _opts['help'] )) && docsUpdateCmdUsage || docsUpdateCmd ;;
