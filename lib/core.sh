@@ -857,6 +857,31 @@ padString() {
     esac
 }
 
+# ◇ Outputs a count and a noun, singular only if the count is 1, e.g. '1 item', '3 items', '0 items'.
+#
+# · USAGE
+#
+#   plural [-n] count noun [pluralNoun]
+#
+#   -n                     Output only the noun, e.g. when the count is shown formatted.
+#   count (int)            How many.
+#   noun (string)          The singular noun.
+#   pluralNoun (string)    The plural, if not the noun with an 's' added, e.g. 'entries'.
+#
+# · EXAMPLE
+#
+#   echo "Uploaded ${ plural "${count}" attachment; }"   # Uploaded 1 attachment
+#   echo "${ plural 2 entry entries; }"                    # 2 entries
+#   echo "${ printf "%'d" 1200; } ${ plural -n 1200 breach breaches; }"  # 1,200 breaches
+
+plural() {
+    local nounOnly=0
+    [[ $1 == -n ]] && { nounOnly=1; shift; }
+    local count=$1 noun="$2"
+    (( count == 1 )) || noun="${3:-${noun}s}"
+    (( nounOnly )) && echo "${noun}" || echo "${count} ${noun}"
+}
+
 # ◇ Outputs a string with any ANSI escape sequences removed.
 
 stripAnsi() {

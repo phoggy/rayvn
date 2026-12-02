@@ -61,7 +61,7 @@ auditDocs() {
         local blocked=0
         if (( missingCount > 0 )); then
             echo
-            show error "Release blocked: ${missingCount} public function(s) are missing ◇ doc comments."
+            show error "Release blocked: ${ plural "${missingCount}" 'public function'; } ${ plural -n "${missingCount}" is are; } missing ◇ doc comments."
             blocked=1
         fi
         if (( ${#invalidEntries[@]} )); then
@@ -185,7 +185,7 @@ updateDocs() {
             (( ts < cutoff )) && filteredTargets+=("${k}")
         done
         local skipped=$(( ${#targets[@]} - ${#filteredTargets[@]} ))
-        (( skipped > 0 )) && show nl "Skipping ${skipped} function(s) updated within ${since}"
+        (( skipped > 0 )) && show nl "Skipping ${ plural "${skipped}" function; } updated within ${since}"
         targets=("${filteredTargets[@]}")
     fi
 
@@ -197,7 +197,7 @@ updateDocs() {
 
     local dryRunLabel=''
     (( doDryRun )) && dryRunLabel=' (dry run)'
-    show nl "Processing ${#targets[@]} function(s)${dryRunLabel}"
+    show nl "Processing ${ plural ${#targets[@]} function; }${dryRunLabel}"
     local review=0
     (( ! doDryRun && ! doYes )) && [[ -t 0 && -t 1 ]] && review=1
 

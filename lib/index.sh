@@ -2117,7 +2117,7 @@ _checkAndUpdateHashes() {
         if (( showProgress )); then
             local newIssues=$(( (${#_idxMissingDocs[@]} - prevMissing) + (${#_idxStaleDocs[@]} - prevStale) ))
             if (( newIssues > 0 )); then
-                show bold "  ${projectName}/${libraryName}" "${errorCrossMark}" error "${newIssues} issue(s)"
+                show bold "  ${projectName}/${libraryName}" "${errorCrossMark}" error "${ plural "${newIssues}" issue; }"
             else
                 show bold "  ${projectName}/${libraryName}" "${successCheckMark}"
             fi
@@ -2129,7 +2129,7 @@ _checkAndUpdateHashes() {
 
     if (( ${#_idxChangedFunctions[@]} > 0 )); then
         echo
-        show warning "${#_idxChangedFunctions[@]} function(s) changed since last index:"
+        show warning "${ plural ${#_idxChangedFunctions[@]} function; } changed since last index:"
         local key
         for key in "${_idxChangedFunctions[@]}"; do
             show "  " bold "${key}"
@@ -2141,7 +2141,7 @@ _checkAndUpdateHashes() {
 
     if (( ${#_idxMissingDocs[@]} > 0 )); then
         echo
-        show warning "${#_idxMissingDocs[@]} public function(s) missing ◇ doc comment:"
+        show warning "${ plural ${#_idxMissingDocs[@]} 'public function'; } missing ◇ doc comment:"
         local key
         for key in "${_idxMissingDocs[@]}"; do
             show "  " bold "${key}"
@@ -2150,7 +2150,7 @@ _checkAndUpdateHashes() {
 
     if (( ${#_idxStaleDocs[@]} > 0 )); then
         echo
-        show warning "${#_idxStaleDocs[@]} public function(s) may have stale docs (body changed, doc unchanged):"
+        show warning "${ plural ${#_idxStaleDocs[@]} 'public function'; } may have stale docs (body changed, doc unchanged):"
         local key
         for key in "${_idxStaleDocs[@]}"; do
             show "  " bold "${key}"

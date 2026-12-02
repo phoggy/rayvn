@@ -47,13 +47,47 @@ startSpinner() {
     (( isInteractive )) || return 0  # No-op when not interactive
 
     local resultVarName=$1; shift
+    local labelWidth=0
     if (( $# )); then
         echo -n "$1 " # Add space, will remove in stopSpinner
+        local plain; plain="${ stripAnsi "$1"; }"
+        labelWidth=$(( ${#plain} + 1 ))
         shift
     fi
     local type=${1:-'star'} color=${2:-'secondary'} row col
     cursorPosition row col
-    addSpinner ${resultVarName} ${type} ${row} ${col} ${color}
+    local labelCol=0
+    (( labelWidth )) && labelCol=$(( col > labelWidth ? col - labelWidth : 1 )) # 1 if it wrapped
+    addSpinner ${resultVarName} ${type} ${row} ${col} ${color} ${labelCol}
+}
+
+# ◇ Replace the label of a spinner started with one (see startSpinner), in place: the new label is drawn where the old
+#   one began, with the spinner after it, and the rest of the line erased. Unlike stopping a spinner and starting
+#   another, the cursor stays hidden, so nothing flashes. The label must fit on the line.
+#
+# · ARGS
+#
+#   idVarName (stringRef)  Name of var holding the spinner ID (from startSpinner).
+#   label (string)         The new label.
+#
+# · EXAMPLE
+#
+#   startSpinner spinnerId "Uploading"
+#   for (( i = 1; i <= total; i++ )); do
+#       updateSpinner spinnerId "Uploading ${i} of ${total}"
+#       upload "${i}"
+#   done
+#   stopSpinner spinnerId "Uploaded ${total}"
+
+updateSpinner() {
+    (( isInteractive )) || return 0  # No-op when not interactive
+
+    (( $# == 2 )) || invalidArgs "id varName and label required"
+    local -n _usIdRef=$1
+    local label="$2" response=()
+    [[ ${_usIdRef} =~ ^[0-9]+$ ]] || invalidArgs "invalid id: must be a positive integer"
+    _assertSpinnerServer
+    _spinnerRequest update "${_usIdRef}" "${label}" > /dev/null
 }
 
 # ◇ Stop a spinner, optionally replacing it with the given text.
@@ -95,6 +129,7 @@ stopSpinner() {
 #   row (int)          Terminal row (1-based).
 #   col (int)          Terminal column (1-based).
 #   color (string)     Color name for the spinner (default: 'secondary').
+#   labelCol (int)     Column its label starts at, so that updateSpinner can replace it (default: 0, no label).
 
 addSpinner() {
     (( isInteractive )) || return 0  # No-op when not interactive
@@ -102,14 +137,14 @@ addSpinner() {
     (( $# )) || invalidArgs "result id varName required"
 
     local -n idRef=$1
-    local type=$2 row=$3 col=$4 color=${5:-'secondary'} response=()
+    local type=$2 row=$3 col=$4 color=${5:-'secondary'} labelCol=${6:-0} response=()
     [[ -n ${type} ]] || invalidArgs "type required"
     [[ -n ${row} ]] || invalidArgs "row required"
     [[ -n ${col} ]] || invalidArgs "col required"
     [[ -v _spinnerTypesMap[${type}] ]] || invalidArgs "unknown type: ${type}"
     [[ -v _textFormats[${color}] ]] || invalidArgs "unknown color: ${color}"
 
-    if _spinnerRequest add "${type}" "${color}" "${row}" "${col}"; then
+    if _spinnerRequest add "${type}" "${color}" "${row}" "${col}" "${labelCol}"; then
         idRef=${response[1]}
     fi
 }
@@ -237,6 +272,7 @@ _initSpinnerServer() {
     declare -ga _spinnerColors=()
     declare -ga _spinnerRows=()
     declare -ga _spinnerCols=()
+    declare -ga _spinnerLabelCols=() # where each one's label starts, or 0 if it has none (see updateSpinner)
 
     # Spinners
 
@@ -344,7 +380,8 @@ _spinnerServerMain() {
         request=()
         if _readSpinnerRequest; then
             case "${request[0]}" in
-                add) _addSpinner "${request[1]}" "${request[2]}" "${request[3]}" "${request[4]}" ;;
+                add) _addSpinner "${request[1]}" "${request[2]}" "${request[3]}" "${request[4]}" "${request[5]:-0}" ;;
+                update) _updateSpinner "${request[1]}" "${request[2]}" ;;
                 remove) _removeSpinner "${request[1]}" "${request[2]}" "${request[3]}" "${request[4]}";;
                 stop) _stopSpinnerServer ;;
             esac
@@ -388,7 +425,7 @@ _readSpinnerRequest() {
 }
 
 _addSpinner() {
-    local type=$1 color=$2 row=$3 col=$4
+    local type=$1 color=$2 row=$3 col=$4 labelCol=$5
     local id
 
     _newSpinnerId id
@@ -398,6 +435,7 @@ _addSpinner() {
     _spinnerColors[id]="${_textFormats[${color}]}"
     _spinnerRows[id]="${row}"
     _spinnerCols[id]="${col}"
+    _spinnerLabelCols[id]="${labelCol}"
     _spinnerResponse 'ok' "${id}"
 
     # hide cursor of this is our first active spinner then increment
@@ -430,6 +468,22 @@ _removeSpinner() {
 
     else
         _spinnerResponse "inactive id: ${id}"
+    fi
+}
+
+_updateSpinner() {
+    local id=$1 label="$2" plain
+    if (( ! _spinnerActive[id] )); then
+        _spinnerResponse "inactive id: ${id}"
+    elif (( ! _spinnerLabelCols[id] )); then
+        _spinnerResponse "spinner ${id} has no label to update"
+    else
+        plain="${ stripAnsi "${label}"; }"
+        cursorTo ${_spinnerRows[id]} ${_spinnerLabelCols[id]}
+        eraseToEndOfLine
+        builtin echo -n "${label} " >&${ttyFd}
+        _spinnerCols[id]=$(( _spinnerLabelCols[id] + ${#plain} + 1 ))
+        _spinnerResponse 'ok'
     fi
 }
 

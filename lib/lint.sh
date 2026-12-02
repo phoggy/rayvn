@@ -27,8 +27,7 @@ runLint() {
 
     echo
     if (( totalIssues > 0 )); then
-        local pluralize=''; (( totalIssues> 1 )) && pluralize='s'
-        show error "${totalIssues} issue${pluralize} found"
+        show error "${ plural "${totalIssues}" issue; } found"
         if [[ -z "${fixMode}" ]]; then
             if (( totalFixable > 0 )); then
                 show primary "Run with --fix to automatically correct fixable issues."
@@ -131,9 +130,8 @@ _lintFile() {
     fi
 
     local -i count=${#findings[@]}
-    local pluralize=''; (( count > 1 )) && pluralize='s'
     if [[ "${fixMode}" == ask ]]; then
-        show bold "  ${relPath}" "${errorCrossMark}" error "${count} error${pluralize}" nl
+        show bold "  ${relPath}" "${errorCrossMark}" error "${ plural "${count}" error; }" nl
         local finding
         for finding in "${findings[@]}"; do
             echo "${finding}"
@@ -146,7 +144,7 @@ _lintFile() {
 
         require 'rayvn/prompt'
         local choice=1
-        confirm "  Fix ${count} issue${pluralize} in ${relPath}?" "Fix" "Skip" choice || choice=1
+        confirm "  Fix ${ plural "${count}" issue; } in ${relPath}?" "Fix" "Skip" choice || choice=1
         echo
         if (( choice == 0 )); then
             if _fixFile "${file}" fixes; then
@@ -183,7 +181,7 @@ _lintFile() {
         if [[ "${fixMode}" == fix || "${fixMode}" == ask ]]; then
             show bold "  ${relPath}" "${errorCrossMark}" error "${count} remaining" nl
         else
-            show bold "  ${relPath}" "${errorCrossMark}" error "${count} error${pluralize}" nl
+            show bold "  ${relPath}" "${errorCrossMark}" error "${ plural "${count}" error; }" nl
         fi
         local finding
         for finding in "${findings[@]}"; do

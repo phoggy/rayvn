@@ -106,6 +106,7 @@ main() {
     testSecureTempDirNoRamTemp
     testListRayvnProjects
     testDownloadsDir
+    testPlural
 
 }
 
@@ -1658,6 +1659,17 @@ testListRayvnProjects() {
 }
 
 # ~/Downloads on macOS; on Linux XDG_DOWNLOAD_DIR, from the environment or user-dirs.dirs, else ~/Downloads
+
+testPlural() {
+    assertEqual '1 item' "${ plural 1 item; }"
+    assertEqual '3 items' "${ plural 3 item; }"
+    assertEqual '0 items' "${ plural 0 item; }"
+    assertEqual '1 entry' "${ plural 1 entry entries; }"
+    assertEqual '2 entries' "${ plural 2 entry entries; }"
+    assertEqual 'breaches' "${ plural -n 1200 breach breaches; }"
+    assertEqual 'breach' "${ plural -n 1 breach breaches; }"
+    assertEqual 'days' "${ plural -n 7 day; }"
+}
 
 testDownloadsDir() {
     local HOME; HOME="${ makeTempDir; }"
