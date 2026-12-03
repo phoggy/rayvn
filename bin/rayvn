@@ -508,13 +508,15 @@ registerCmd() {
 
 shellCmd() {
     [[ -n ${RAYVN_SHELL:-} ]] && fail "Already in a rayvn shell: use exit to return to your own."
-    local library loaded='rayvn/core' sourceLine='source rayvn.up'
+    local library loaded='rayvn/core' sourceLine='source rayvn.up' title='🪶 rayvn shell' libraries=''
     for library in "${_args[@]}"; do
         [[ ${library} == ?*/?* ]] ||
             fail "Not a library name:" literal "${library}" error "(use PROJECT/LIBRARY, e.g. valt/keys)"
         loaded+=", ${library}"
+        libraries+="${libraries:+, }${library}"
         sourceLine+=" ${ printf '%q' "${library}"; }"
     done
+    [[ -n ${libraries} ]] && title+=": ${libraries}"
     local dir; dir="${ makeTempDir; }"
     local rcFile="${dir}/rc" exitFile="${dir}/exited"
 
@@ -528,6 +530,11 @@ shellCmd() {
         styled="${styled#*"${BASH_REMATCH[0]}"}"
     done
     prompt+="${styled} "
+
+    # The terminal's title too, set by the prompt so that it replaces one your .bashrc sets (bash shows PS1 after
+    # running PROMPT_COMMAND)
+
+    prompt="\\[\e]0;${title}\a\\]${prompt}"
 
     # The exit handler records the functions that were running, if any: in FUNCNAME, after the handler itself and the
     # exit trap that runs it, e.g. fail and the command that called it; none for exit (or ctrl-d) at the prompt
@@ -549,11 +556,17 @@ EOF
         echo "${ttyPath}" > "${HOME}/.debug.tty" || fail "could not write" path "${HOME}/.debug.tty"
         show "This is now the debug terminal: run a script with" bold "--debug-tty ." "to see its debug output here."
     fi
+    echo
+
+    # Keep the terminal's title, to restore it afterwards: pushed on, then popped off, the title stack that most
+    # terminals keep (xterm's; those without it ignore both)
 
     local status=0
+    [[ -t 1 ]] && printf '\e[22;0t'
     trap '' INT # ctrl-c is the child's, to cancel its command line
     RAYVN_SHELL=1 RAYVN_SHELL_EXIT_FILE="${exitFile}" "${BASH}" --rcfile "${rcFile}" -i || status=$?
     trap '_onRayvnInt' INT
+    [[ -t 1 ]] && printf '\e[23;0t'
 
     local -a frames=()
     [[ -f ${exitFile} ]] && mapfile -t frames < <(grep -v '^$' "${exitFile}")
