@@ -1792,9 +1792,12 @@ _init_rayvn_core() {
     declare -g _rayvnExitTasks=()
     declare -g _rayvnLastExitTasks=() # run after those (see addExitHandler --last)
     trap '_onRayvnExit' EXIT
-    trap '_onRayvnTerm' TERM
-    trap '_onRayvnHup' HUP
-    trap '_onRayvnInt' INT
+    if [[ $- != *i* ]]; then # a script; in a shell rayvn was sourced into, signals do what the shell does (ctrl-c
+                             # cancels the command line, rather than exiting the shell)
+        trap '_onRayvnTerm' TERM
+        trap '_onRayvnHup' HUP
+        trap '_onRayvnInt' INT
+    fi
 
     # Try to ensure UTF-8
 
@@ -2275,7 +2278,6 @@ _onRayvnHup() {
 _onRayvnInt() {
     printf '\n' >&${ttyFd}
     _restoreTerminal
-    [[ -v rayvnNoExitOnCtrlC ]] && return
     _rayvnExitMessage="${ show italic red "🔺 exiting (ctrl-c)" ;}"
     exit 1
 }

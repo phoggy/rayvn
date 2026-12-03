@@ -92,6 +92,7 @@ main() {
     testShowThemeColors
     testShowPathAndUrl
     testShowLiteral
+    testSignalTraps
     testTildePath
     testShow256Colors
     testShowRGBColors
@@ -655,6 +656,16 @@ testShowPathAndUrl() {
     assertEqualStripped "🔺 could not keep ~/a.key as ~/b.key" "${result}" "in error, then continuing in its color"
     result=${ show path "bold" url "error"; }
     assertEqualStripped "bold error" "${result}" "the arg after path or url is text, even a format name"
+}
+
+testSignalTraps() {
+    local traps
+    traps="${ bash --norc -ic 'source rayvn.up > /dev/null 2>&1; trap -p INT TERM HUP' 2> /dev/null < /dev/null; }"
+    [[ ${traps} == *_onRayvn* ]] && # not empty: signals ignored by the test harness stay ignored
+        fail "in an interactive shell, ctrl-c (and TERM, HUP) must do what the shell does, not: ${traps}"
+    traps="${ bash -c 'source rayvn.up > /dev/null 2>&1; trap -p TERM' 2> /dev/null < /dev/null; }"
+    assertContains "_onRayvnTerm" "${traps}" "a script must still handle signals" # not INT: the harness ignores it,
+                                                                                    # and a script cannot trap it then
 }
 
 testShowLiteral() {

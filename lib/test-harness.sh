@@ -84,7 +84,6 @@ _init_rayvn_test-harness() {
 _executeTests() {
     rayvnTest_TraceFail=1
     require 'rayvn/spinner' 'rayvn/prompt'
-    unset rayvnNoExitOnCtrlC
 
     # Clear task state and directories
 

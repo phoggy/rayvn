@@ -47,6 +47,7 @@ _rayvn() {
                 'register:Stake a claim on a project name on rayvn central.'
                 'release:Create a versioned GitHub release for the current directory'\''s project. The GitHub repository is derived from'
                 'screenshots:Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands'\'' output, with the'
+                'shell:Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail (or exit)'
                 'test:Run tests for one or more projects.'
                 'theme:Interactively select a color theme for rayvn output or show the current theme.'
                 'docs:'
@@ -180,6 +181,12 @@ _rayvn() {
                     _arguments \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
                     '*:PROJECT...:_rayvn_projects'
+                    ;;
+                shell)
+                    _arguments \
+                    '(--help -h)'{--help,-h}'[Print this help message.]' \
+                    '(--tty -t)'{--tty,-t}'[Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the debug output of a script run with '\''--debug-tty .'\'' appears here.]' \
+                    '*:LIBRARY...:'
                     ;;
                 test)
                     _arguments \

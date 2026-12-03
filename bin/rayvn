@@ -14,6 +14,7 @@ usage() {
     echo "    libraries        List libraries."
     echo "    functions        List functions."
     echo "    test             Run tests."
+    echo "    shell            Start a shell with rayvn and any specified libraries loaded."
     echo "    theme            Select theme."
     echo "    args             Regenerate the argument parser in a script from its spec."
     echo "    lint             Scan source files for requirement violations."
@@ -184,6 +185,12 @@ declare -gA cliSpec=(
     #   VERSION  The version to release, e.g. '1.2.3'; must be greater than the current version.
     #   --yes    Answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version is then not deleted, but stops the release.
     ['release']='release(version --yes|-y --help|-h)'
+
+    # Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail (or exit)
+    # returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt starts with rayvn.
+    #   LIBRARY...  Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded.
+    #   --tty       Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the debug output of a script run with '--debug-tty .' appears here.
+    ['shell']='shell(--tty|-t --help|-h *)'
 
     # Stake a claim on a project name on rayvn central.
     #   NAME  The project name to register.
@@ -494,6 +501,77 @@ releaseCmd() {
 registerCmd() {
     require 'rayvn/central'
     registerProjectOnRayvnCentral "${_args[0]}" || fail
+}
+
+# Runs a child bash, with an rc file that sources your ~/.bashrc and then rayvn and the libraries, and says how it
+# ended: by exit (or ctrl-d), or by a function that exited, e.g. fail, which the child's exit handler records.
+
+shellCmd() {
+    [[ -n ${RAYVN_SHELL:-} ]] && fail "Already in a rayvn shell: use exit to return to your own."
+    local library loaded='rayvn/core' sourceLine='source rayvn.up'
+    for library in "${_args[@]}"; do
+        [[ ${library} == ?*/?* ]] ||
+            fail "Not a library name:" literal "${library}" error "(use PROJECT/LIBRARY, e.g. valt/keys)"
+        loaded+=", ${library}"
+        sourceLine+=" ${ printf '%q' "${library}"; }"
+    done
+    local dir; dir="${ makeTempDir; }"
+    local rcFile="${dir}/rc" exitFile="${dir}/exited"
+
+    # The prompt starts with 'rayvn' in italic blue (plain without color), each escape sequence in \[ \] so that bash
+    # does not count it in the prompt's width
+
+    local styled prompt='' pattern=$'\e\\[[0-9;]*m'
+    styled="${ show italic blue "rayvn"; }"
+    while [[ ${styled} =~ ${pattern} ]]; do
+        prompt+="${styled%%"${BASH_REMATCH[0]}"*}\\[${BASH_REMATCH[0]}\\]"
+        styled="${styled#*"${BASH_REMATCH[0]}"}"
+    done
+    prompt+="${styled} "
+
+    # The exit handler records the functions that were running, if any: in FUNCNAME, after the handler itself and the
+    # exit trap that runs it, e.g. fail and the command that called it; none for exit (or ctrl-d) at the prompt
+
+    # lint-skip-start (a script)
+    cat > "${rcFile}" << EOF || fail
+[[ -f ~/.bashrc ]] && source ~/.bashrc
+${sourceLine} || exit
+_rayvnShellExited() { local frames=("\${FUNCNAME[@]:2}"); printf '%s\n' "\${frames[@]}" > "\${RAYVN_SHELL_EXIT_FILE}"; }
+addExitHandler _rayvnShellExited
+PS1=${ printf '%q' "${prompt}"; }"\${PS1}"
+EOF
+    # lint-skip-end
+
+    show "Starting a rayvn shell, with" bold literal "${loaded}" glue "; use" bold "exit" "or" bold "ctrl-d" \
+         "to return to your own."
+    if (( _opts['tty'] )); then
+        local ttyPath; ttyPath="${ tty; }" || fail "--tty needs a terminal"
+        echo "${ttyPath}" > "${HOME}/.debug.tty" || fail "could not write" path "${HOME}/.debug.tty"
+        show "This is now the debug terminal: run a script with" bold "--debug-tty ." "to see its debug output here."
+    fi
+
+    local status=0
+    trap '' INT # ctrl-c is the child's, to cancel its command line
+    RAYVN_SHELL=1 RAYVN_SHELL_EXIT_FILE="${exitFile}" "${BASH}" --rcfile "${rcFile}" -i || status=$?
+    trap '_onRayvnInt' INT
+
+    local -a frames=()
+    [[ -f ${exitFile} ]] && mapfile -t frames < <(grep -v '^$' "${exitFile}")
+    if [[ -f ${exitFile} ]] && (( ! ${#frames[@]} )); then
+        show "Left the rayvn shell; back in your own."
+    elif (( ${#frames[@]} )); then
+        local by="${frames[0]}" from="${frames[-1]}"
+        if [[ ${from} == "${by}" ]]; then
+            show warning "The rayvn shell was ended by" bold literal "${by}" warning "(status ${status}); back in your own."
+        else
+            show warning "The rayvn shell was ended by" bold literal "${by}" warning "in" bold literal "${from}" \
+                 warning "(status ${status}); back in your own."
+        fi
+    else
+        show warning "The rayvn shell ended (status ${status}) before it started; back in your own."
+    fi
+    (( ${#frames[@]} )) || [[ ! -f ${exitFile} ]] && return ${status} # else exit at the prompt: its status is not ours
+    return 0
 }
 
 SECTION="--+-+-----+-++(-++(---++++(---+( IMPLEMENTATION )+---)++++---)++-)++-+------+-+--"
@@ -973,6 +1051,7 @@ parseCommand() {
                 register) shift; parseRegisterArgs "$@"; (( _opts['help'] )) && registerCmdUsage || registerCmd ;;
                 release) shift; parseReleaseArgs "$@"; (( _opts['help'] )) && releaseCmdUsage || releaseCmd ;;
                 screenshots) shift; parseScreenshotsArgs "$@"; (( _opts['help'] )) && screenshotsCmdUsage || screenshotsCmd ;;
+                shell) shift; parseShellArgs "$@"; (( _opts['help'] )) && shellCmdUsage || shellCmd ;;
                 test) shift; parseTestArgs "$@"; (( _opts['help'] )) && testCmdUsage || testCmd ;;
                 theme) shift; parseThemeArgs "$@"; (( _opts['help'] )) && themeCmdUsage || themeCmd ;;
                 docs)
@@ -1595,6 +1674,38 @@ screenshotsCmdUsage() {
     option "PROJECT..." "Project names (default: current project)." 16
     option "-h, --help" "Print this help message." 16
     declare -F screenshotsCmdUsageExtra > /dev/null && screenshotsCmdUsageExtra
+    bye "$@"
+}
+
+parseShellArgs() {
+    local _prevFailHandler="${_failHandler}"
+    declare -g _failHandler=shellCmdUsage
+    while (( $# > 0 )); do
+        case "$1" in
+            --help | -h) _opts+=(['help']="1"); shift ;;
+            --help=*) fail "--help does not accept a value" ;;
+            --tty | -t) _opts+=(['tty']="1"); shift ;;
+            --tty=*) fail "--tty does not accept a value" ;;
+            --) shift; _args+=("$@"); break ;;
+            *) _args+=("$1"); shift ;;
+        esac
+    done
+    declare -g _failHandler="${_prevFailHandler}"
+}
+
+shellCmdUsage() {
+    echo
+    show bold "Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail"
+    show bold "(or exit) returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt"
+    show bold "starts with rayvn."
+    echo
+    show "Usage:" bold blue "rayvn shell" "[LIBRARY...] [-t]"
+    echo
+    option "LIBRARY..." "Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded." 16
+    option "-t, --tty" "Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the" 16
+    option "" "debug output of a script run with '--debug-tty .' appears here." 16
+    option "-h, --help" "Print this help message." 16
+    declare -F shellCmdUsageExtra > /dev/null && shellCmdUsageExtra
     bye "$@"
 }
 
