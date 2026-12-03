@@ -353,11 +353,11 @@ _debugStatus() {
     if [[ -n ${_debugLogFile} ]]; then
         local show=
         [[ -n ${_debugShowLogOnExit} ]] && show=" ${ show dim "[show on exit]"; }"
-        suffix="${ show bold blue "${_debugLogFile}" ;}${show}"
+        suffix="${ show path "${_debugLogFile}" ;}${show}"
     elif [[ ${_debugOut} == "${terminal}" ]]; then
         suffix="${ show bold blue "terminal"; }"
     else
-        suffix="${ show bold blue "${_debugOut}"; }"
+        suffix="${ show path "${_debugOut}"; }"
     fi
     { echo "${prefix} ${suffix}"; echo; } >&${ttyFd}
 }

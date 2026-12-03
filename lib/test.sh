@@ -19,7 +19,7 @@
 assertNotInFile() {
     local match="$1"
     local file="$2"
-    ! grep -qe "${match}" "${file}" || fail "'${match}' found in file ${file}."
+    ! grep -qe "${match}" "${file}" || fail "'${match}' found in file" path "${file}"
 }
 
 # ◇ Fail if a grep pattern is not found in a file.
@@ -32,7 +32,7 @@ assertNotInFile() {
 assertInFile() {
     local match="$1"
     local file="$2"
-    grep -e "${match}" "${file}" > /dev/null 2>&1  || fail "'${match}' not found in file ${file}."
+    grep -e "${match}" "${file}" > /dev/null 2>&1  || fail "'${match}' not found in file" path "${file}"
 }
 
 # ◇ Fails with a message if two strings are not equal.
@@ -165,7 +165,7 @@ assertEqualIgnoreCase() {
 assertNotInPath() {
     local executable="$1"
     local path; path=${ command -v ${executable}; }
-    [[ ${path} == '' ]] || fail "${executable} was found in PATH at ${path}"
+    [[ ${path} == '' ]] || fail "${executable} was found in PATH at" path "${path}"
 }
 
 # ◇ Fail if an executable is not found in PATH, or optionally at an unexpected path.
@@ -187,10 +187,10 @@ assertInPath() {
     if [[ -n ${expectedPath} ]]; then
         if [[ ${realPath} == "${foundPath}" ]]; then
             if [[ ${foundPath} != "${expectedPath}" ]]; then
-                fail "${executable} found at ${foundPath}, expected ${expectedPath}"
+                fail "${executable} found at" path "${foundPath}" glue error ", expected" path "${expectedPath}"
             fi
         elif ! [[ ${foundPath} == "${expectedPath}" || ${realPath} == "${expectedPath}" ]]; then
-            fail "${executable} found at ${foundPath} --> ${realPath}, expected ${expectedPath}"
+            fail "${executable} found at" path "${foundPath}" error "-->" path "${realPath}" glue error ", expected" path "${expectedPath}"
         fi
     fi
 }
@@ -487,13 +487,13 @@ addRayvnProject() {
     local projectName="$1"
     local projectRoot="$2"
     assertDirectory "${projectRoot}"
-    projectRoot="${ realpath "${projectRoot}"; }" || fail "Could not resolve real path of: ${projectRoot}"
+    projectRoot="${ realpath "${projectRoot}"; }" || fail "Could not resolve real path of:" path "${projectRoot}"
     local existing="${_rayvnProjects["${projectName}::project"]}"
     if [[ -n "${existing}" ]]; then
         if [[ ${existing} == "${projectRoot}" ]]; then \
             return 1 # already present
         else
-          fail "project '${projectName}' present with root=${existing}, cannot reset root to ${projectRoot}"
+          fail "cannot change the root of project '${projectName}' from" path "${existing}" error "to" path "${projectRoot}"
         fi
     else
 

@@ -31,7 +31,7 @@ ansiToSvg() {
     local ansiFile="$1" svgFile="$2" label="${3:-Terminal output}"
     assertFile "${ansiFile}"
     gawk -v label="${label}" -f <(_ansiToSvgProgram) "${ansiFile}" > "${svgFile}" ||
-        fail "could not convert ${ansiFile} to SVG"
+        fail "could not convert to SVG:" path "${ansiFile}"
 }
 
 # ◇ Run a command, and write its output, as a terminal shows it, as an SVG image (see ansiToSvg). The command runs
@@ -70,7 +70,7 @@ terminalScreenshot() {
     local wrote=0
     if ! cmp -s "${newFile}" "${svgFile}"; then
         ensureDir "${ dirName "${svgFile}"; }"
-        cat "${newFile}" > "${svgFile}" || fail "could not write ${svgFile}"
+        cat "${newFile}" > "${svgFile}" || fail "could not write" path "${svgFile}"
         wrote=1
     fi
     rm -f "${ansiFile}" "${newFile}"

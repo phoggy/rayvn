@@ -90,6 +90,9 @@ main() {
     testShowColorReplacement
     testShowCommandSubstitution
     testShowThemeColors
+    testShowPathAndUrl
+    testShowLiteral
+    testTildePath
     testShow256Colors
     testShowRGBColors
     testShowOptions
@@ -638,6 +641,54 @@ testShowCommandSubstitution() {
 
     result="${ show green "success" ;}"
     assertEqualStripped "" "${result}" "Assignment from substitution"
+}
+
+testShowPathAndUrl() {
+    local result
+    result=${ show "Wrote" path "${HOME}/notes/today.md" "and" url "${HOME}/page.html"; }
+    assertEqualStripped "Wrote ~/notes/today.md and ${HOME}/page.html" "${result}" "path shows ~ for your home; url does not"
+    assertEqual "${ show bright-blue "x"; }" "${ show path "x"; }" "path is bright blue"
+    assertEqual "${ show bright-blue "x"; }" "${ show url "x"; }" "url is bright blue"
+    result=${ show path "/tmp/a" "${HOME}/plain"; }
+    assertEqualStripped "/tmp/a ${HOME}/plain" "${result}" "only the next text gets ~"
+    result=${ error "could not keep" path "${HOME}/a.key" error "as" path "${HOME}/b.key" 2>&1; }
+    assertEqualStripped "🔺 could not keep ~/a.key as ~/b.key" "${result}" "in error, then continuing in its color"
+    result=${ show path "bold" url "error"; }
+    assertEqualStripped "bold error" "${result}" "the arg after path or url is text, even a format name"
+}
+
+testShowLiteral() {
+    local result
+    result=${ show bright-blue literal "error" "writes to stderr"; }
+    assertEqualStripped "error writes to stderr" "${result}" "a format name after literal is text"
+    assertEqual "${ show bright-blue "word"; }" "${ show bright-blue literal "word"; }" "formats before literal apply to it"
+    result=${ show "Item:" literal "${ echo bold; }" "done"; }
+    assertEqualStripped "Item: bold done" "${result}" "literal on a variable holding a format name"
+    result=${ show literal literal; }
+    assertEqualStripped "literal" "${result}" "literal escapes itself"
+    result=${ show literal "-n"; }
+    assertEqualStripped "-n" "${result}" "literal makes a leading '-' text, not an option"
+    result=${ show "" "-e" "x"; }
+    assertEqualStripped "-e x" "${result}" "output starting with '-' is not taken as an echo option"
+    result=${ show -n literal "-1"; echo "|"; }
+    assertEqualStripped "-1|" "${result}" "show -n still applies when the output starts with '-'"
+    result=${ show "a" literal "" "b"; }
+    assertEqualStripped "a b" "${result}" "literal on an empty arg prints nothing"
+    result=${ show "the" literal; }
+    assertEqualStripped "the literal" "${result}" "a trailing literal is text"
+    result=${ header "path" 2>&1; }
+    assertContains "path" "${ stripAnsi "${result}"; }" "header text is literal"
+}
+
+testTildePath() {
+    assertEqual '~' "${ tildePath "${HOME}"; }"
+    assertEqual '~/a/b' "${ tildePath "${HOME}/a/b"; }"
+    assertEqual "${HOME}2/x" "${ tildePath "${HOME}2/x"; }" "a sibling of home is not under it"
+    assertEqual '/etc/hosts' "${ tildePath /etc/hosts; }"
+    assertEqual 'lib/a.sh' "${ tildePath lib/a.sh; }"
+    local HOME='/Users/a*b'
+    assertEqual '/Users/axyzb/c' "${ tildePath '/Users/axyzb/c'; }" "a pattern character in home is literal"
+    assertEqual '~/c' "${ tildePath '/Users/a*b/c'; }"
 }
 
 testShowThemeColors() {

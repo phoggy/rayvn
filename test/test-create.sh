@@ -363,7 +363,7 @@ testNewBadTemplates() {
 
         local output
         output="${ rayvn new nodirective x 2>&1; }" && fail "a template with no rayvn:new line should fail"
-        assertContains "has no '# rayvn:new PATH' line" "${ stripAnsi "${output}"; }"
+        assertContains "no '# rayvn:new PATH' line" "${ stripAnsi "${output}"; }"
         output="${ rayvn new escape x 2>&1; }" && fail "a template path out of the project should fail"
         assertContains "must be within the project" "${ stripAnsi "${output}"; }"
         assertFileDoesNotExist "${workDir}/escape-x.sh"

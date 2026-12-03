@@ -218,11 +218,11 @@ updateParser() {
 
     # Find annotation (either rayvn:args or rayvn:cli)
     local annotation; annotation=${ gawk '/^#[[:space:]]*(rayvn:args|rayvn:cli)[[:space:]]/{print; exit}' "${scriptFile}"; }
-    [[ -n "${annotation}" ]] || fail "${scriptFile}: no '# rayvn:args specVar [funcName]' or '# rayvn:cli specVar' annotation found"
+    [[ -n "${annotation}" ]] || fail "no '# rayvn:args specVar [funcName]' or '# rayvn:cli specVar' annotation found in" path "${scriptFile}"
 
     local annotationType specVar funcName
     read -r _ annotationType specVar funcName <<< "${annotation}"
-    [[ -n "${specVar}" ]] || fail "${scriptFile}: specVar missing from ${annotationType} annotation"
+    [[ -n "${specVar}" ]] || fail "specVar missing from the ${annotationType} annotation in" path "${scriptFile}"
     [[ "${annotationType}" == 'rayvn:cli' ]] && funcName=
 
     # Detect project from rayvn.pkg
@@ -237,10 +237,10 @@ updateParser() {
         in_spec { print }
         in_spec && !/^[[:space:]]*#/ && /\)[[:space:]]*$/ { in_spec=0; exit }
     ' "${scriptFile}"; }
-    [[ -n "${specDef}" ]] || fail "${scriptFile}: spec array '${specVar}' not found at global scope"
+    [[ -n "${specDef}" ]] || fail "spec array '${specVar}' not found at global scope in" path "${scriptFile}"
 
     # Load spec into current shell
-    eval "${specDef}" || fail "${scriptFile}: failed to eval spec '${specVar}'"
+    eval "${specDef}" || fail "failed to eval spec '${specVar}' in" path "${scriptFile}"
 
     # For CLI specs, collect doc comment blocks above each entry (used to generate usage functions)
 
@@ -318,41 +318,41 @@ updateParser() {
     if (( checkOnly )); then
         local ok=1
         if ! grep -q '^ARGS_PARSER_BEGIN=' "${scriptFile}"; then
-            show warning "no generated parser block" "in" blue "${ tildePath "${scriptFile}"; }" "— run" bold "rayvn args ${scriptFile}"
+            show warning "no generated parser block" "in" path "${scriptFile}" "— run" bold "rayvn args ${scriptFile}"
             ok=0
         else
             local blockFile; blockFile=${ makeTempFile; }
             gawk '/^ARGS_PARSER_BEGIN=/{f=1} f{print} /^ARGS_PARSER_END=/{f=0}' "${scriptFile}" > "${blockFile}"
             if ! diff -q "${contentFile}" "${blockFile}" > /dev/null; then
-                show warning "generated parser block is stale" "in" blue "${ tildePath "${scriptFile}"; }" "— run" bold "rayvn args ${scriptFile}"
+                show warning "generated parser block is stale" "in" path "${scriptFile}" "— run" bold "rayvn args ${scriptFile}"
                 ok=0
             fi
         fi
         if [[ -n "${completionsFile}" ]]; then
             if [[ ! -f "${completionsFile}" ]]; then
-                show warning "no generated completions file" "at" blue "${ tildePath "${completionsFile}"; }" "— run" bold "rayvn args ${scriptFile}"
+                show warning "no generated completions file" "at" path "${completionsFile}" "— run" bold "rayvn args ${scriptFile}"
                 ok=0
             elif ! diff -q "${newCompletionsFile}" "${completionsFile}" > /dev/null; then
-                show warning "generated completions file is stale" "at" blue "${ tildePath "${completionsFile}"; }" "— run" bold "rayvn args ${scriptFile}"
+                show warning "generated completions file is stale" "at" path "${completionsFile}" "— run" bold "rayvn args ${scriptFile}"
                 ok=0
             fi
         fi
         if [[ -n "${zshCompletionsFile}" ]]; then
             if [[ ! -f "${zshCompletionsFile}" ]]; then
-                show warning "no generated zsh completions file" "at" blue "${ tildePath "${zshCompletionsFile}"; }" "— run" bold "rayvn args ${scriptFile}"
+                show warning "no generated zsh completions file" "at" path "${zshCompletionsFile}" "— run" bold "rayvn args ${scriptFile}"
                 ok=0
             elif ! diff -q "${newZshCompletionsFile}" "${zshCompletionsFile}" > /dev/null; then
-                show warning "generated zsh completions file is stale" "at" blue "${ tildePath "${zshCompletionsFile}"; }" "— run" bold "rayvn args ${scriptFile}"
+                show warning "generated zsh completions file is stale" "at" path "${zshCompletionsFile}" "— run" bold "rayvn args ${scriptFile}"
                 ok=0
             fi
         fi
-        (( ok )) && { show success "${ tildePath "${scriptFile}"; }" "is up-to-date"; return 0; } || return 1
+        (( ok )) && { show path "${scriptFile}" success "is up-to-date"; return 0; } || return 1
     fi
 
     # Replace block in-place using temp file
     local tmpFile; tmpFile=${ makeTempFile; }
     if grep -q '^ARGS_PARSER_BEGIN=' "${scriptFile}"; then
-        grep -q '^ARGS_PARSER_END=' "${scriptFile}" || fail "${scriptFile}: ARGS_PARSER_BEGIN found but no ARGS_PARSER_END marker"
+        grep -q '^ARGS_PARSER_END=' "${scriptFile}" || fail "ARGS_PARSER_BEGIN found but no ARGS_PARSER_END marker in" path "${scriptFile}"
         gawk -v contentFile="${contentFile}" '
             /^ARGS_PARSER_BEGIN=/ {
                 while ((getline line < contentFile) > 0) print line
@@ -361,38 +361,38 @@ updateParser() {
             }
             /^ARGS_PARSER_END=/ { skip=0; next }
             !skip { print }
-        ' "${scriptFile}" > "${tmpFile}" || fail "failed to rewrite ${scriptFile}"
+        ' "${scriptFile}" > "${tmpFile}" || fail "failed to rewrite" path "${scriptFile}"
     else
         local insertAfter; insertAfter=${ gawk -v spec="${specVar}" '
             BEGIN { pattern = "^(declare[^=]* )?" spec "=" }
             $0 ~ pattern { in_spec=1 }
             in_spec && !/^[[:space:]]*#/ && /\)[[:space:]]*$/ { print NR; exit }
         ' "${scriptFile}"; }
-        [[ -n "${insertAfter}" ]] || fail "${scriptFile}: could not locate end of spec '${specVar}'"
+        [[ -n "${insertAfter}" ]] || fail "could not locate the end of spec '${specVar}' in" path "${scriptFile}"
         gawk -v n="${insertAfter}" -v contentFile="${contentFile}" '
             NR == n { print; print ""; while ((getline line < contentFile) > 0) print line; close(contentFile); next }
             { print }
-        ' "${scriptFile}" > "${tmpFile}" || fail "failed to rewrite ${scriptFile}"
+        ' "${scriptFile}" > "${tmpFile}" || fail "failed to rewrite" path "${scriptFile}"
     fi
 
     # Replace via a new inode (not in-place) so a currently executing script
     # (e.g. 'rayvn args bin/rayvn') keeps reading its original content
 
     local newFile="${scriptFile}.new.$$"
-    cp -p "${scriptFile}" "${newFile}" || fail "failed to create ${newFile}"
-    cat "${tmpFile}" > "${newFile}" || fail "failed to write ${newFile}"
-    mv "${newFile}" "${scriptFile}" || fail "failed to replace ${scriptFile}"
-    show "Updated parser in" blue "${ tildePath "${scriptFile}"; }"
+    cp -p "${scriptFile}" "${newFile}" || fail "failed to create" path "${newFile}"
+    cat "${tmpFile}" > "${newFile}" || fail "failed to write" path "${newFile}"
+    mv "${newFile}" "${scriptFile}" || fail "failed to replace" path "${scriptFile}"
+    show "Updated parser in" path "${scriptFile}"
 
     # Write the completions file, if one was generated above
 
     if [[ -n "${completionsFile}" ]]; then
         ensureDir "${completionsFile%/*}"
         local newCompFile="${completionsFile}.new.$$"
-        cp "${newCompletionsFile}" "${newCompFile}" || fail "failed to create ${newCompFile}"
-        chmod 644 "${newCompFile}" || fail "failed to set permissions on ${newCompFile}"
-        mv "${newCompFile}" "${completionsFile}" || fail "failed to replace ${completionsFile}"
-        show "Updated completions in" blue "${ tildePath "${completionsFile}"; }"
+        cp "${newCompletionsFile}" "${newCompFile}" || fail "failed to create" path "${newCompFile}"
+        chmod 644 "${newCompFile}" || fail "failed to set permissions on" path "${newCompFile}"
+        mv "${newCompFile}" "${completionsFile}" || fail "failed to replace" path "${completionsFile}"
+        show "Updated completions in" path "${completionsFile}"
 
         # Symlink into bash-completion's dynamic-load directory (XDG_DATA_HOME-aware, bare
         # project name per its v2 lazy-loading convention) so its own loader discovers this
@@ -418,10 +418,10 @@ updateParser() {
     if [[ -n "${zshCompletionsFile}" ]]; then
         ensureDir "${zshCompletionsFile%/*}"
         local newZshCompFile="${zshCompletionsFile}.new.$$"
-        cp "${newZshCompletionsFile}" "${newZshCompFile}" || fail "failed to create ${newZshCompFile}"
-        chmod 644 "${newZshCompFile}" || fail "failed to set permissions on ${newZshCompFile}"
-        mv "${newZshCompFile}" "${zshCompletionsFile}" || fail "failed to replace ${zshCompletionsFile}"
-        show "Updated zsh completions in" blue "${ tildePath "${zshCompletionsFile}"; }"
+        cp "${newZshCompletionsFile}" "${newZshCompFile}" || fail "failed to create" path "${newZshCompFile}"
+        chmod 644 "${newZshCompFile}" || fail "failed to set permissions on" path "${newZshCompFile}"
+        mv "${newZshCompFile}" "${zshCompletionsFile}" || fail "failed to replace" path "${zshCompletionsFile}"
+        show "Updated zsh completions in" path "${zshCompletionsFile}"
 
         local zshDynamicDir="${XDG_DATA_HOME:-${HOME}/.local/share}/rayvn/zsh-completions"
         ensureDir "${zshDynamicDir}"

@@ -502,7 +502,7 @@ _fixFile() {
     local -n _fixFileActionsRef=$2
     local backup="${file}.lint-bak"
 
-    cp "${file}" "${backup}" || fail "could not create backup of ${file}"
+    cp "${file}" "${backup}" || fail "could not create backup of" path "${file}"
 
     local action lineNum fixType
     local -a toDelete=()

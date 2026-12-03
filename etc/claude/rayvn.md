@@ -153,6 +153,20 @@ $ my-rayvn-app --debug-tty .
 - **Redirects**: Always include a space before the file when redirecting
   - Correct: `<cmd> > /dev/null`, `<cmd> 2>&1`, `<cmd> &> /dev/null`
   - Incorrect: `<cmd> >/dev/null`, `<cmd>>/dev/null`
+- **Paths and URLs in output**: Show a file system path as its own argument with the `path` format, which colors it
+  (bright blue) and shows your home as `~`: `show "Wrote" path "${file}"`. Use `url` for a URL, or for a
+  path that must be shown in full (one to add to PATH, or to open in a browser). This applies in `fail`, `warn` and
+  `error` too: only their first argument gets their color, so put the path after it, rewording if needed, and give any
+  text that follows the `error` (or `warning`) format to continue in that color
+  - Correct: `fail "could not write" path "${file}"`
+  - Correct: `fail "could not keep" path "${a}" error "as" path "${b}"`
+  - Incorrect: `fail "could not write ${file}"`, `show "Wrote" bold "${file}"`, `show "Wrote" blue "${ tildePath "${file}"; }"`
+- **Data in output**: `show` (and `fail`, `warn`, `error`) takes any argument that is a format name as a format, so put
+  `literal` before an argument whose value is not fixed by your code and could be a single word: a name the user typed,
+  an item, project or command name, a line read from a file, a message from another program. Do the same for a literal
+  word that is a format name. The argument after `path` or `url` is always text, so it needs no `literal`
+  - Correct: `fail "Unknown project:" bold literal "${project}"`, `show bright-blue literal "error" "is the format"`
+  - Incorrect: `fail "Unknown project:" bold "${project}"` (a project named `info` would vanish, and color what follows)
 - **Subcommand help text**: When printing usage for a command with subcommands, use spaces around `|` and align descriptions to a common column
   - Correct:
     ```bash

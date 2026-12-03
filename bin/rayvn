@@ -272,7 +272,7 @@ assertProjectsSpecified() {
     (( ${#_projectsRef[@]} > 0 )) && return 0
     local candidate="${_extraArgsRef[0]:-}"
     if [[ -n "${candidate}" && "${candidate}" != -* ]]; then
-        fail "Unknown project:" blue "${candidate}" "— is its bin directory in PATH?"
+        fail "Unknown project:" blue literal "${candidate}" "— is its bin directory in PATH?"
     else
         fail "A project name is required (e.g. rayvn, valt, wardn)"
     fi
@@ -515,7 +515,7 @@ getLibraries() {
     local file fileName
     _librariesRef=()
     for file in "${libraryRoot}"/*.sh; do
-        [[ -e ${file} ]] || fail "no libraries found for '${project}' at ${libraryRoot}"
+        [[ -e ${file} ]] || fail "no libraries found for '${project}' at" path "${libraryRoot}"
         fileName="${file##*/}"
         _librariesRef+=("${fileName%.sh}")
     done
@@ -602,7 +602,7 @@ newProject() {
     local claudeTemplate="${templateDir}/claude-template.md"
 
     echo
-    show bold "Creating project '${projectName}' in" blue "'${PWD}'"
+    show bold "Creating project '${projectName}' in" path "${PWD}"
     echo
 
     declare -i createdRepo=0
@@ -690,10 +690,10 @@ newProject() {
         echo
     fi
 
-    show "Please update the" primary "projectDescription" "property in the" blue "rayvn.pkg" "file."
+    show "Please update the" primary "projectDescription" "property in the" path "rayvn.pkg" "file."
     [[ ${githubOwner} == "${githubOwnerPlaceholder}" ]] &&
-        show "Replace" primary "${githubOwnerPlaceholder}" "with your GitHub account in" blue "README.md" glue "," \
-             blue "flake.nix" "and" blue "formula/${projectName}.rb" glue "."
+        show "Replace" primary "${githubOwnerPlaceholder}" "with your GitHub account in" path "README.md" glue "," \
+             path "flake.nix" "and" path "formula/${projectName}.rb" glue "."
     remindIfNotInPath "${binDir}"
 }
 
@@ -713,7 +713,7 @@ _githubOwner() {
 remindIfNotInPath() {
     local binDir="$1"
     if [[ ! ":${PATH}:" == *":${binDir}:"* ]]; then
-        show "Remember to add" blue "${binDir}" "to your PATH, then run" blue "rayvn index --claude" \
+        show "Remember to add" url "${binDir}" "to your PATH, then run" blue "rayvn index --claude" \
              "to add the project to the rayvn guide for Claude Code."
     fi
 }
@@ -736,7 +736,7 @@ newScript() {
     chmod +x "${scriptFile}" || fail
     git add "${scriptFile}" || fail
 
-    show "Created" blue "bin/${name}"
+    show "Created" path "bin/${name}"
     remindIfNotInPath "${binDir}"
 }
 
@@ -759,7 +759,7 @@ newLibrary() {
 
     git add "${libraryFile}" || fail
 
-    show "Created" blue "lib/${name}.sh"
+    show "Created" path "lib/${name}.sh"
 }
 
 newTest() {
@@ -777,7 +777,7 @@ newTest() {
     chmod +x "${testFile}" || fail
     git add "${testFile}" || fail
 
-    show "Created" blue "test/${testFileName}"
+    show "Created" path "test/${testFileName}"
 }
 
 # Creates a file of a kind offered by a rayvn project the current project depends on: from its
@@ -818,10 +818,10 @@ newFromDependency() {
     local libraryName; libraryName="${ baseName "${path}"; }"
     libraryName="${libraryName%.*}"
     newFromTemplate "${template}" "${projectRoot}" "${path}" "${projectName}" "${libraryName}"
-    show "Created" blue "${path}"
+    show "Created" path "${path}"
     if [[ -n ${testPath} ]]; then
         newFromTemplate "${testTemplate}" "${projectRoot}" "${testPath}" "${projectName}" "${libraryName}"
-        show "Created" blue "${testPath}"
+        show "Created" path "${testPath}"
     fi
 }
 
@@ -867,13 +867,13 @@ templatePath() {
     local templateFile="$1"
     local -n _pathRef=$2
     local directive; directive="${ grep -m1 '^# rayvn:new ' "${templateFile}"; }" ||
-        fail "${templateFile} has no '# rayvn:new PATH' line, saying where to create the file"
+        fail "no '# rayvn:new PATH' line, saying where to create the file, in" path "${templateFile}"
     local _tpPath="${directive#\# rayvn:new }" # not path, which a caller may name as pathRef
     _tpPath="${_tpPath//\$\{newName\}/${name}}"
     [[ -n ${_tpPath} && ${_tpPath} != /* && ${_tpPath} != *..* ]] ||
-        fail "${templateFile}: the path in its '# rayvn:new' line must be within the project: ${_tpPath}"
+        fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "must be within the project:" path "${_tpPath}"
     [[ ${_tpPath} != *'${'* ]] ||
-        fail "${templateFile}: the path in its '# rayvn:new' line can only use \${newName}: ${_tpPath}"
+        fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "can only use \${newName}:" path "${_tpPath}"
     _pathRef="${_tpPath}"
 }
 

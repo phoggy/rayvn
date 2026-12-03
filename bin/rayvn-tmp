@@ -76,7 +76,7 @@ status() {
                         sudo /sbin/mount_tmpfs -s "${tmpSize}" "${tmpPath}" || fail
                         sudo chmod 1777 "${tmpPath}" || fail
                         mkdir -p "${tmpPath}/${UID}" && chmod 700 "${tmpPath}/${UID}" || fail
-                        show success "Done. tmpfs at" blue "${tmpPath}" muted "(${tmpSize} capacity)"
+                        show success "Done. tmpfs at" path "${tmpPath}" muted "(${tmpSize} capacity)"
                     else
                         echo
                         show "Ok. If you would like to do it yourself, run the following commands:"
@@ -135,7 +135,7 @@ EOF
         echo
         sudo cp "${plistFile}" "${plistDest}" || fail "failed to install plist"
         sudo launchctl load "${plistDest}" || fail "failed to load LaunchDaemon"
-        show success "Installed." "tmpfs will be mounted at" bold "${tmpPath}" "on every boot" muted "(${tmpSize} capacity)"
+        show success "Installed." "tmpfs will be mounted at" path "${tmpPath}" "on every boot" muted "(${tmpSize} capacity)"
     else
         show muted "LaunchDaemon already installed."
     fi
@@ -143,11 +143,11 @@ EOF
     if ! mount | grep -q " on ${tmpPath} (tmpfs"; then
         show "Mounting now..."
         sudo mkdir -p "${tmpPath}" && sudo /sbin/mount_tmpfs -s "${tmpSize}" "${tmpPath}" && sudo chmod 1777 "${tmpPath}" || fail "failed to mount tmpfs"
-        show success "Mounted at" bold "${tmpPath}"
+        show success "Mounted at" path "${tmpPath}"
     fi
 
     mkdir -p "${userDir}" && chown "${realUid}" "${userDir}" && chmod 700 "${userDir}" || fail "failed to create user temp dir"
-    show success "User temp dir ready:" bold "${userDir}"
+    show success "User temp dir ready:" path "${userDir}"
     echo
 }
 

@@ -23,14 +23,14 @@ updateClaudeGuide() {
     local current=''
     [[ -f "${guideFile}" ]] && readFile -p "${guideFile}" current
     if [[ "${guide}" == "${current}" ]]; then
-        (( quiet )) || show "Claude guide is current:" blue "${ tildePath "${guideFile}"; }"
+        (( quiet )) || show "Claude guide is current:" path "${guideFile}"
         return 0
     fi
 
     local tempFile="${guideFile}.tmp"
-    printf '%s' "${guide}" > "${tempFile}" || fail "could not write ${tempFile}"
-    mv -f "${tempFile}" "${guideFile}" || fail "could not write ${guideFile}"
-    (( quiet )) || show "Updated Claude guide:" blue "${ tildePath "${guideFile}"; }"
+    printf '%s' "${guide}" > "${tempFile}" || fail "could not write" path "${tempFile}"
+    mv -f "${tempFile}" "${guideFile}" || fail "could not write" path "${guideFile}"
+    (( quiet )) || show "Updated Claude guide:" path "${guideFile}"
     return 0
 }
 

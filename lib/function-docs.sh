@@ -50,10 +50,10 @@ auditDocs() {
     if (( ${#invalidEntries[@]} )); then
         local entry location
         echo
-        show warning "Doc comment entries that break the spec (see" blue "${ tildePath "${rayvnHome}/etc/function-doc-spec.md"; }" glue "):"
+        show warning "Doc comment entries that break the spec (see" path "${rayvnHome}/etc/function-doc-spec.md" glue "):"
         for entry in "${invalidEntries[@]}"; do
             location="${entry%%:[a-z]* (*}"
-            show "  ${ tildePath "${location%:*}"; }:${location##*:}" bold "${entry#"${location}":}"
+            show "  " glue path "${location%:*}" glue ":${location##*:}" bold "${entry#"${location}":}"
         done
     fi
 
@@ -133,7 +133,7 @@ updateDocs() {
     apiKey=${ _loadApiKey; } || return 1
 
     local specFile="${rayvnHome}/etc/function-doc-spec.md"
-    [[ -f "${specFile}" ]] || fail "Doc spec not found: ${specFile}"
+    [[ -f "${specFile}" ]] || fail "Doc spec not found:" path "${specFile}"
     local spec; spec=${ cat "${specFile}"; }
 
     header "Updating documentation"
@@ -210,7 +210,7 @@ updateDocs() {
         local funcLibName="${funcLib##*/}"
 
         local funcLibFile="${_rayvnProjects[${funcProject}::library]}/${funcLibName}.sh"
-        [[ -f "${funcLibFile}" ]] || { warn "Library file not found: ${funcLibFile}"; continue; }
+        [[ -f "${funcLibFile}" ]] || { warn "Library file not found:" path "${funcLibFile}"; continue; }
 
         echo
         show bold "${key}"
@@ -313,7 +313,7 @@ _collectLibFilesByName() {
             libraryRoot="${_rayvnProjects[${project}::library]:-}"
             file="${libraryRoot}/${libName}.sh"
             if [[ -f "${file}" ]]; then
-                show "Scanning" bold "${ tildePath "${file}"; }"
+                show "Scanning" path "${file}"
                 _clbnRef+=("${file}")
             fi
         done
@@ -323,7 +323,7 @@ _collectLibFilesByName() {
             [[ -n "${libraryRoot}" ]] || { warn "Unknown project: ${project}"; continue; }
             file="${libraryRoot}/${libName}.sh"
             if [[ -f "${file}" ]]; then
-                show "Scanning" bold "${ tildePath "${file}"; }"
+                show "Scanning" path "${file}"
                 _clbnRef+=("${file}")
             fi
         done
@@ -953,7 +953,7 @@ _loadApiKey() {
     error "  1. Create a developer account at https://console.anthropic.com/login"
     error "  2. Add a credit card and purchase at least \$5 of credit"
     error "  3. Get your API key at https://platform.claude.com/dashboard"
-    error "Preferred: create ${keyFile} (plain text, single line)"
+    error "Preferred: create" path "${keyFile}" error "(plain text, single line)"
     error "Alternative: set the ANTHROPIC_API_KEY environment variable"
     return 1
 }

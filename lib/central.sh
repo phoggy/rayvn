@@ -90,7 +90,7 @@ registerProjectOnRayvnCentral() {
         cd "${_rayvnCentralRegistryRepoDir}" || fail
         title="REGISTRATION REQUEST: project '${projectName}'"
         issueUrl=${ gh issue create --title "${title}" --body-file "${entryFile}" | grep github.com; } || fail
-        show bold "Track your registration request here:" blue "${issueUrl}"
+        show bold "Track your registration request here:" url "${issueUrl}"
     )
 }
 

@@ -27,12 +27,19 @@
 #   Available formats:
 #
 #   - **Theme** `primary` `secondary` `accent` `success` `error` `warning` `info` `muted`
+#   - **Semantic** `path` (a file system path: bright blue, with your home shown as ~, see tildePath),
+#     `url` (a URL, or a path that must be shown in full, e.g. to open in a browser: bright blue)
 #   - **Style** `bold` `dim` `italic` `underline` `blink` `reverse` `strikethrough`
 #   - **Foreground** `black` `red` `green` `yellow` `blue` `magenta` `cyan` `white` (and `bright-*` variants)
 #   - **Background** `bg-black` `bg-red` `bg-green` `bg-yellow` `bg-blue` `bg-magenta` `bg-cyan` `bg-white` (and `bg-bright-*` variants)
 #   - **256-color** `IDX` \<0-255\>
 #   - **true-color** `RGB` \<R:G:B\>
-#   - **Special** `nl` (insert newline), `glue` (suppress space before next arg)
+#   - **Special** `nl` (insert newline), `glue` (suppress space before next arg), `literal` (the next arg is text,
+#     even if it is a format name or, as the first arg, starts with '-')
+#
+#   Any arg that is a format name is taken as a format, so put `literal` before a value that could be one: a
+#   variable holding a name, a message or other data from outside your code, or a literal word such as "error".
+#   The arg after `path` or `url` is always text, so it needs no `literal`.
 #
 #   While most modern terminals support 256-color or true-color (24 bit), stick to theme colors if
 #   compatibility is a concern — they automatically fall back to 16-color. Also be aware that some terminals
@@ -52,7 +59,9 @@
 #   show "Line 1" nl "Line 2"                                 # newline between args
 #   show bg-blue white "white on blue"
 #   show IDX 42 "256-color #42" RGB 52:208:88 "truecolor"
-#   show "(default:" blue "${configDir}" glue ")."            # suppress space before closing paren
+#   show "Wrote" path "${file}"                               # e.g. Wrote ~/notes/today.md
+#   show "(default:" path "${configDir}" glue ")."            # suppress space before closing paren
+#   show "Restored" bold literal "${itemName}"                # even if the name is, say, "error"
 #   result="${ show bold green "ok"; }"                       # in command substitution
 
 show() {
@@ -69,12 +78,19 @@ show() {
         done
     fi
 
-    local output='' currentFormat='' addSpace=0
+    local output='' currentFormat='' addSpace=0 tilde=0 literal=0 nextLiteral=0 text
     while (( $# )); do
+
+        # The arg after 'literal', path or url is always text, even if it is a format name
+
+        literal=${nextLiteral}; nextLiteral=0
+        [[ $1 == literal ]] && (( $# >= 2 )) && { literal=1; shift; }
         if [[ -n $1 ]]; then
-            if [[ -v _textFormats[$1] ]]; then
+            if (( ! literal )) && [[ -v _textFormats[$1] ]]; then
                 currentFormat+=${_textFormats[$1]}
-            elif [[ $1 == IDX ]] && (( $# >= 2 )) && (( terminalColorBits >= 8 )); then
+                [[ $1 == path ]] && tilde=1
+                [[ $1 == path || $1 == url ]] && nextLiteral=1
+            elif (( ! literal )) && [[ $1 == IDX ]] && (( $# >= 2 )) && (( terminalColorBits >= 8 )); then
                 shift
                 if [[ -z "${1//[0-9]/}" ]] && (( $1 <= 255 )); then
                     currentFormat+=$'\033[38;5;'"$1m"    # 256 color
@@ -86,13 +102,15 @@ show() {
                     currentFormat=''
                     addSpace=1
                 fi
-            elif [[ $1 == RGB ]] && (( $# >= 2 )) && (( terminalColorBits >= 24 )); then
+            elif (( ! literal )) && [[ $1 == RGB ]] && (( $# >= 2 )) && (( terminalColorBits >= 24 )); then
                 shift; currentFormat+=$'\e[38;2;'"${1//:/;}m" # truecolor
-            elif [[ $1 == 'glue' ]]; then
+            elif (( ! literal )) && [[ $1 == 'glue' ]]; then
                 addSpace=0
             else
+                text=$1
+                (( tilde )) && { text="${ tildePath "${text}"; }"; tilde=0; }
                 (( addSpace )) && output+=' '
-                output+=${currentFormat}$1
+                output+=${currentFormat}${text}
                 [[ -n ${currentFormat} ]] && output+=$'\e[0m'
                 currentFormat=''
                 addSpace=1
@@ -101,7 +119,11 @@ show() {
         shift
     done
     [[ -n ${currentFormat} ]] && output+=${currentFormat}$'\e[0m'
-    echo "${options[@]}" "${output}"
+    if [[ ${output} == -* ]]; then
+        _showDashed "${output}" "${options[@]}"
+    else
+        echo "${options[@]}" "${output}"
+    fi
 }
 
 # ◇ Shadows the bash builtin echo. Routes to the terminal device when stdout is a TTY and rayvn is interactive,
@@ -149,7 +171,7 @@ header() {
 
     local header="$1"
     (( toUpper )) && header="${header^^}"
-    show nl dim ${_headerBlock} ${_headerColors[${colorIndex}]} "${header[@]}"
+    show nl dim ${_headerBlock} ${_headerColors[${colorIndex}]} literal "${header}"
     if (( $# > 1 )); then
         show dim ${_headerBlock} "${@:2}"
     fi
@@ -394,7 +416,7 @@ unknownArg() {
 bye() {
     local status=0
     if (( $# )); then
-        show error "$1" "${@:2}"
+        show error literal "$1" "${@:2}"
         status=1
     fi
     debugStack
@@ -443,7 +465,7 @@ stackTrace() {
 errorStream() {
     local error
     while read error; do
-        local msg; msg=${ show red "${error}"; }
+        local msg; msg=${ show red literal "${error}"; }
         builtin echo "${msg}"
     done
 } >&${terminalErrFd}
@@ -695,7 +717,7 @@ assertPathWithinDirectory() {
     local absoluteFile absoluteDir
     absoluteFile=${ realpath "${filePath}" 2> /dev/null;} || fail
     absoluteDir=${ realpath "${dirPath}" 2> /dev/null;} || fail
-    [[ "${absoluteFile}" == ${absoluteDir}/* ]] || fail "${filePath} is not within ${dirPath}"
+    [[ "${absoluteFile}" == ${absoluteDir}/* ]] || fail "not within" path "${dirPath}" glue error ":" path "${filePath}"
 }
 
 # ◇ Fail if name is not a valid cross-platform filename component.
@@ -738,7 +760,7 @@ assertValidFileName() {
 
 assertGitRepo() {
     local dir="${1:-${PWD}}"
-    git -C "${dir}" rev-parse --git-dir &> /dev/null || fail "${dir} is not a git repository"
+    git -C "${dir}" rev-parse --git-dir &> /dev/null || fail "not a git repository:" path "${dir}"
 }
 
 # ◇ Run a command and fail if it exits non-zero or produces any stderr output.
@@ -894,7 +916,7 @@ stripAnsi() {
     while [[ ${text} =~ ${pattern} ]]; do
         text="${text//"${BASH_REMATCH[0]}"/}"
     done
-    echo -n "${text}"
+    printf '%s' "${text}" # not echo, which would take text such as -n as an option
 }
 
 # ◇ Return 0 if a string contains ANSI escape sequences, 1 otherwise.
@@ -1272,7 +1294,7 @@ makeTempFile() {
 
 makeTempFifo() {
     local fifoPath; fifoPath=${ tempDirPath -r "$1"; }
-    mkfifo -m 600 "${fifoPath}" || fail "could not create fifo: ${fifoPath}"
+    mkfifo -m 600 "${fifoPath}" || fail "could not create fifo:" path "${fifoPath}"
     echo "${fifoPath}"
 }
 
@@ -1284,7 +1306,7 @@ makeTempFifo() {
 
 makeTempDir() {
     local dirPath; dirPath=${ tempDirPath -r "$1"; }
-    mkdir "${dirPath}" || fail "could not create directory: ${dirPath}"
+    mkdir "${dirPath}" || fail "could not create directory:" path "${dirPath}"
     chmod 700 "${dirPath}"
     echo "${dirPath}"
 }
@@ -1421,7 +1443,7 @@ makeDir() {
     local dir="$1"
     local subDir="${2:-}"
     [[ -z ${subDir} ]] || dir="${dir}/${subDir}"
-    mkdir -p "${dir}" || fail "could not create directory ${dir}"
+    mkdir -p "${dir}" || fail "could not create directory" path "${dir}"
     echo "${dir}"
 }
 
@@ -1442,7 +1464,11 @@ baseName() {
 # ◇ Outputs a path with the home directory prefix replaced by '~'.
 
 tildePath() {
-    echo "${1/#${HOME}/\~}"
+    if [[ ${HOME} != / && ( $1 == "${HOME}" || $1 == "${HOME}"/* ) ]]; then
+        echo "~${1#"${HOME}"}"
+    else
+        echo "$1"
+    fi
 }
 
 # ◇ Read the entire contents of a file into a variable, without forking a subprocess.
@@ -1986,6 +2012,9 @@ _init_theme() {
 _init_colors() {
     _init_theme
     declare -gr _textReset=$'\e[0m'
+    # Paths and URLs: bright blue, not a theme color, since paths are common and the theme's info color is often too bright
+    # for them; as a terminal palette color, its shade suits the terminal's own background
+    local pathColor=$'\e[94m'
     declare -grA _textFormats=(
 
        # Styles
@@ -2037,8 +2066,8 @@ _init_colors() {
         ['bg-bright-white']=$'\e[107m'
 
         # Theme colors
-
         # The saved theme's colors, in the order _setTheme saves them (see _themeSavedColors in rayvn/theme)
+
         ['success']=${theme[2]}
         ['error']=${theme[3]}
         ['warning']=${theme[4]}
@@ -2047,6 +2076,11 @@ _init_colors() {
         ['accent']=${theme[7]}
         ['primary']=${theme[8]}
         ['secondary']=${theme[9]}
+
+        # Semantic formats
+
+        ['path']=${pathColor}
+        ['url']=${pathColor}
 
         # Special formats
 
@@ -2111,6 +2145,11 @@ _init_noColors() {
         ['bg-bright-cyan']=''
         ['bg-bright-white']=''
 
+        # Semantic colors
+
+        ['path']=''
+        ['url']=''
+
         # Theme colors
 
         ['success']=''
@@ -2128,6 +2167,21 @@ _init_noColors() {
     )
 }
 
+# Print show output that starts with '-', which echo would take as an option, honoring show's echo options.
+
+_showDashed() {
+    local output="$1" option newline=$'\n'
+    for option in "${@:2}"; do
+        [[ ${option} == -*n* ]] && newline=''
+        [[ ${option} == -*e* ]] && printf -v output '%b' "${output}"
+    done
+    if [[ -t 1 ]] && (( isInteractive )); then
+        printf '%s' "${output}${newline}" >&${ttyFd}
+    else
+        printf '%s' "${output}${newline}"
+    fi
+}
+
 _setFileSystemVar() {
     local -n resultVarRef="$1"
     local file="$2"
@@ -2135,11 +2189,11 @@ _setFileSystemVar() {
     local isDir="$4"
 
     [[ -n ${file} ]] || fail "${description} path is required"
-    [[ -e ${file} ]] || fail "${file} not found"
+    [[ -e ${file} ]] || fail "not found:" path "${file}"
     if [[ ${isDir} == true ]]; then
-        [[ -d ${file} ]] || fail "${file} is not a directory"
+        [[ -d ${file} ]] || fail "not a directory:" path "${file}"
     else
-        [[ -f ${file} ]] || fail "${file} is not a file"
+        [[ -f ${file} ]] || fail "not a file:" path "${file}"
     fi
     local realFile; realFile="${ realpath "${file}" 2>/dev/null || fail; }"
     resultVarRef="${realFile}"

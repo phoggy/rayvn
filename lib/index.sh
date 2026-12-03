@@ -31,12 +31,12 @@ runIndex() {
 
     # Generate verbose index
     _generateIndex "${libFiles[@]}" > "${_idxOutputFile}"
-    show success "Verbose index written to ${ tildePath "${_idxOutputFile}"; }"
+    show success "Verbose index written to" path "${_idxOutputFile}"
 
     # Generate compact index if enabled
     if (( _idxGenerateCompact )); then
         _generateCompactIndex "${libFiles[@]}" > "${_idxCompactFile}"
-        show success "Compact index written to ${ tildePath "${_idxCompactFile}"; }"
+        show success "Compact index written to" path "${_idxCompactFile}"
     fi
 
     # Check for changed functions and update hashes
@@ -120,10 +120,10 @@ runPages() {
     if [[ ! -d "${dir}" ]]; then
         if (( ! _userSpecifiedDir )); then
             fail "Pages not set up for ${projectName}." "Run:" blue "rayvn pages ${projectName} --setup" nl \
-                 "   Default worktree:" blue "${dir}" "— use --dir DIR for a different location."
+                 "   Default worktree:" path "${dir}" "— use --dir DIR for a different location."
         else
             fail "Pages not set up for ${projectName}." "Run:" blue "rayvn pages ${projectName} --setup" nl \
-                 "   Worktree location:" blue "${dir}"
+                 "   Worktree location:" path "${dir}"
         fi
     fi
 
@@ -183,8 +183,8 @@ runPages() {
         fi
 
     elif (( view )); then
-        show bold "Starting Jekyll server in ${ tildePath "${dir}"; }"
-        cd "${dir}" || fail "could not cd to ${dir}"
+        show bold "Starting Jekyll server in" path "${dir}"
+        cd "${dir}" || fail "could not cd to" path "${dir}"
         require 'rayvn/dependencies'
         checkGemDependencies 'rayvn'
         bundle check 2> /dev/null || bundle install || fail "bundle install failed"
@@ -227,10 +227,10 @@ _recordCasts() {
 
         clear
         local c
-        [[ -n "${pre}" ]] && show "Pre-run" bold "${pre}"
-        for c in "${cmds[@]}"; do show "Recording" bold "${c}"; done
-        show "→" bold "${ tildePath "${castFile}"; }"
-        [[ -n "${post}" ]] && show "Post-run" bold "${post}"
+        [[ -n "${pre}" ]] && show "Pre-run" bold literal "${pre}"
+        for c in "${cmds[@]}"; do show "Recording" bold literal "${c}"; done
+        show "→" path "${castFile}"
+        [[ -n "${post}" ]] && show "Post-run" bold literal "${post}"
         echo
         local -a recordArgs=()
         for c in "${cmds[@]}"; do recordArgs+=(--cmd "${c}"); done
@@ -265,9 +265,9 @@ _recordCasts() {
 
     if (( ! found )); then
         if (( ${#filterIds[@]} )); then
-            show muted "No record comments matching" bold "${filterIds[*]}" muted "found in ${ tildePath "${pagesDir}"; }"
+            show muted "No record comments matching" bold "${filterIds[*]}" muted "found in" path "${pagesDir}"
         else
-            show muted "No <!-- record --> comments with cmd= found in ${ tildePath "${pagesDir}"; }"
+            show muted "No <!-- record --> comments with cmd= found in" path "${pagesDir}"
         fi
     fi
 }
@@ -290,11 +290,11 @@ _ensurePagesWorktree() {
     local worktreePath="$3"
 
     if [[ -d "${worktreePath}" ]]; then
-        show success "Worktree already exists: ${ tildePath "${worktreePath}"; }"
+        show success "Worktree already exists:" path "${worktreePath}"
         return 0
     fi
 
-    show "Creating gh-pages worktree at ${ tildePath "${worktreePath}"; }..."
+    show "Creating gh-pages worktree at" path "${worktreePath}" glue "..."
 
     local hasRemoteBranch; hasRemoteBranch=${ git -C "${projectRoot}" ls-remote --heads origin gh-pages; }
     if [[ -z "${hasRemoteBranch}" ]]; then
@@ -306,7 +306,7 @@ _ensurePagesWorktree() {
         git -C "${projectRoot}" worktree add "${worktreePath}" gh-pages || fail "could not create worktree"
     fi
 
-    show success "Worktree created: ${ tildePath "${worktreePath}"; }"
+    show success "Worktree created:" path "${worktreePath}"
 }
 
 _ensurePagesFiles() {
@@ -372,7 +372,7 @@ _syncSharedPagesFiles() {
         # is writable; removing it first replaces any read-only copy an earlier version made
 
         rm -f "${targetFile}"
-        cat "${sourceFile}" > "${targetFile}" || fail "could not write ${targetFile}"
+        cat "${sourceFile}" > "${targetFile}" || fail "could not write" path "${targetFile}"
         show "${action} ${relPath}"
     done < <(find "${sharedDir}" -type f | sort)
 }
@@ -387,7 +387,7 @@ _showPagesSetupInstructions() {
     echo
     show bold "One manual step required in GitHub:"
     echo
-    show "  1. Go to:" blue "${repoUrl}/settings/pages"
+    show "  1. Go to:" url "${repoUrl}/settings/pages"
     show "  2. Under" bold "Source" "select" bold "GitHub Actions"
     echo
     show "Then run:" bold "rayvn pages ${projectName} --publish"
@@ -423,7 +423,7 @@ findDependencies() {
     for f in "${projectRoot}/bin"/* "${projectRoot}/lib"/*.sh "${projectRoot}/plugins"/*.sh; do
         [[ -f "${f}" ]] && sourceFiles+=("${f}")
     done
-    (( ${#sourceFiles[@]} )) || fail "no source files found in ${projectRoot}"
+    (( ${#sourceFiles[@]} )) || fail "no source files found in" path "${projectRoot}"
     show "Scanning ${#sourceFiles[@]} source files"
 
     # Extract candidate command words from source files (with file:line context)
@@ -754,7 +754,7 @@ _collectLibFiles() {
         libraryRoot="${_rayvnProjects[${project}::library]}"
         [[ -n "${libraryRoot}" ]] || continue
 
-        show "Scanning" bold "${ tildePath "${libraryRoot}"; }"
+        show "Scanning" path "${libraryRoot}"
         for file in "${libraryRoot}"/*.sh; do
             [[ -e "${file}" ]] || continue
             _libFilesRef+=("${file}")
@@ -780,7 +780,7 @@ _excludePagesLibraries() {
             page="${pagesDir}/api/${projectName}-${library}.md"
             if [[ -f ${page} ]]; then
                 rm -f "${page}" || fail "could not remove ${page}"
-                show "Removed" bold "${ tildePath "${page}"; }" glue ", since ${projectName}/${library} is in pagesExclude"
+                show "Removed" path "${page}" glue ", since ${projectName}/${library} is in pagesExclude"
             fi
             continue
         fi
@@ -799,8 +799,8 @@ _runPagesHook() {
     local hook; hook=${ ( local pagesHook=''; source "${pkgFile}" 2> /dev/null; echo "${pagesHook}" ); }
     [[ -n ${hook} ]] || return 0
     [[ ${hook} == /* ]] || hook="${projectRoot}/${hook}"
-    [[ -x ${hook} ]] || fail "the pagesHook in ${ tildePath "${pkgFile}"; } is not an executable: ${ tildePath "${hook}"; }"
-    show "Running" bold "${projectName}" "pages hook" blue "${ tildePath "${hook}"; }"
+    [[ -x ${hook} ]] || fail "the pagesHook in" path "${pkgFile}" error "is not an executable:" path "${hook}"
+    show "Running" bold "${projectName}" "pages hook" path "${hook}"
     ( cd "${projectRoot}" && "${hook}" "${pagesDir}" ) || fail "the ${projectName} pages hook failed"
 }
 
@@ -1391,7 +1391,7 @@ _updateHomePageLibraryTable() {
     done < "${indexFile}"
 
     if (( lastTableLine < 0 )); then
-        warn "No library table found in ${indexFile}; skipping table update"
+        warn "No library table found in" path "${indexFile}" glue warning "; skipping table update"
         return 0
     fi
 
@@ -1552,7 +1552,7 @@ _generateDocs() {
         _refreshProjectCliPage "${filterProject}" "${_idxDocsDir}/cli/index.md"
     fi
 
-    show success "Docs written to ${ tildePath "${_idxDocsDir}"; }"
+    show success "Docs written to" path "${_idxDocsDir}"
 }
 
 # Refreshes the help on another project's CLI page (cli/index.md, written by hand) from its current --help output,
@@ -1564,7 +1564,7 @@ _generateDocs() {
 _refreshProjectCliPage() {
     local project="$1" pageFile="$2"
     local binary="${_rayvnProjects[${project}::project]:-}/bin/${project}"
-    [[ -x "${binary}" ]] || { warn "No ${project} binary at ${ tildePath "${binary}"; }; the CLI page was not refreshed"; return 0; }
+    [[ -x "${binary}" ]] || { warn "No ${project} binary at" path "${binary}" glue warning "; the CLI page was not refreshed"; return 0; }
     local -a lines=() refreshed=()
     mapfile -t lines < "${pageFile}"
     _addMissingCliCommands "${project}" "${binary}" lines
@@ -1588,8 +1588,8 @@ _refreshProjectCliPage() {
             command='' # another heading before a code block: nothing to refresh
         fi
     done
-    printf '%s\n' "${refreshed[@]}" > "${pageFile}" || fail "could not write ${pageFile}"
-    show "Refreshed the help on" bold "${ tildePath "${pageFile}"; }"
+    printf '%s\n' "${refreshed[@]}" > "${pageFile}" || fail "could not write" path "${pageFile}"
+    show "Refreshed the help on" path "${pageFile}"
 }
 
 # Adds a section, with an empty code block for _refreshProjectCliPage to fill, for each command in the binary's cliSpec
@@ -1754,7 +1754,7 @@ _generateLibraryPage() {
         fi
     } > "${outFile}"
 
-    show "Generated" bold "${ tildePath "${outFile}"; }"
+    show "Generated" path "${outFile}"
 }
 
 # Extract the library description from the file preamble (before the first # ◇ or function).
@@ -1834,12 +1834,12 @@ _generateCliPage() {
 
     if [[ ! -f "${outFile}" ]]; then
         _initCliPage "${outFile}"
-        show "Generated" bold "${ tildePath "${outFile}"; }"
+        show "Generated" path "${outFile}"
         return 0
     fi
 
     _updateCliPageCommands "${outFile}"
-    show "Generated" bold "${ tildePath "${outFile}"; }"
+    show "Generated" path "${outFile}"
 }
 
 # Write the initial CLI page with frontmatter, overview, and a section per command.

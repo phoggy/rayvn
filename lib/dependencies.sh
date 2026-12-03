@@ -58,9 +58,9 @@ checkProjectDependencies() {
             binN="${entry##*:}"
             formula="${nixBrewMap[${nixN}]:-${nixN}}"
             if [[ ${binN} == "${nixN}" ]]; then
-                show bold "${projectName}" "missing required dependency:" primary "${binN}" >&2
+                show bold literal "${projectName}" "missing required dependency:" primary literal "${binN}" >&2
             else
-                show bold "${projectName}" "missing required dependency:" primary "${binN}" "(${nixN} for nix)" >&2
+                show bold literal "${projectName}" "missing required dependency:" primary literal "${binN}" "(${nixN} for nix)" >&2
             fi
             echo
             show "  brew envs:" primary "brew install ${formula}" >&2
@@ -254,7 +254,7 @@ _extractFlakeDeps() {
     local projectRoot="$1"
     local flakeFile="${projectRoot}/flake.nix"
 
-    [[ -f "${flakeFile}" ]] || fail "flake.nix not found at ${flakeFile}"
+    [[ -f "${flakeFile}" ]] || fail "flake.nix not found at" path "${flakeFile}"
 
     gawk '
         /runtimeDeps[[:space:]]*=/ { inDeps=1; depth=0 }

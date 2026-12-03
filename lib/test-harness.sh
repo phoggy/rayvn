@@ -145,7 +145,7 @@ _collectLocalTasks() {
     for project in "${_testProjects[@]}"; do
         projectRoot="${_rayvnProjects[${project}::project]}"
         if [[ -z ${projectRoot} ]]; then
-            show warning "unknown project:" bold "${project}"
+            show warning "unknown project:" bold literal "${project}"
         elif [[ ! -d "${projectRoot}/test" ]]; then
             _taskTypes+=('local')
             _taskNames+=('')
@@ -587,8 +587,8 @@ _promptMissingTools() {
         if (( choiceIndex == 0 )); then
             mkdir -p "${HOME}/.config/${project}"
             echo "${testName}" >> "${filterFile}"
-            show success "Added '${testName}' to ${ tildePath "${filterFile}"; }"
-            show nl "To re-enable, remove that line from ${ tildePath "${filterFile}"; }"
+            show success "Added '${testName}' to" path "${filterFile}"
+            show nl "To re-enable, remove that line from" path "${filterFile}"
         fi
     done
 }
@@ -714,13 +714,13 @@ _displayPendingTask() {
             _setPadding _testResultColumn $(( -${#taskName} - 4 ))
             local testLogFile="${_testLogDir}/${_taskLogFileNames[${i}]}"
             local displayLogFile; displayLogFile=${ tildePath "${testLogFile}"; }
-            show bold "${project}" "test" primary "${taskName}" "${_testPadding}" dim "log at ${displayLogFile}"
+            show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" dim "log at ${displayLogFile}"
             ;;
         nix)
             _setPadding _testResultColumn $(( -${#taskName} - 8 ))
             local testLogFile="${_testLogDir}/${_taskLogFileNames[${i}]}"
             local displayLogFile; displayLogFile=${ tildePath "${testLogFile}"; }
-            show bold "${project}" "test" primary "${taskName}" muted "nix" "${_testPadding}" dim "log at ${displayLogFile}"
+            show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" dim "log at ${displayLogFile}"
             ;;
         build)
             local projectPad rightPad
@@ -729,7 +729,7 @@ _displayPendingTask() {
             local displayLogFile; displayLogFile=${ tildePath "${logFile}"; }
             local rightCount=$(( _testResultColumn - _maxProjectNameLength - 10 ))
             (( rightCount > 0 )) && printf -v rightPad '\e[0m%*s' "${rightCount}" '' || rightPad=$'\e[0m'
-            show bold "${project}" "${projectPad}nix" "build" "${rightPad}" dim " log at ${displayLogFile}"
+            show bold literal "${project}" "${projectPad}nix" "build" "${rightPad}" dim " log at ${displayLogFile}"
             ;;
     esac
 }
@@ -748,9 +748,9 @@ _displayTaskResult() {
             local logFile="${_testLogDir}/${_taskLogFileNames[${i}]}"
             local displayLogFile; displayLogFile=${ tildePath "${logFile}"; }
             if (( result == 0 )); then
-                show bold "${project}" "test" primary "${taskName}" "${_testPadding}" " ${mark}" dim "log at ${displayLogFile}"
+                show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" " ${mark}" dim "log at ${displayLogFile}"
             else
-                show bold "${project}" "test" primary "${taskName}" "${_testPadding}" " ${mark}" "log at ${displayLogFile}"
+                show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" " ${mark}" "log at ${displayLogFile}"
             fi
             ;;
         nix)
@@ -758,9 +758,9 @@ _displayTaskResult() {
             local logFile="${_testLogDir}/${_taskLogFileNames[${i}]}"
             local displayLogFile; displayLogFile=${ tildePath "${logFile}"; }
             if (( result == 0 )); then
-                show bold "${project}" "test" primary "${taskName}" muted "nix" "${_testPadding}" " ${mark}" dim "log at ${displayLogFile}"
+                show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" " ${mark}" dim "log at ${displayLogFile}"
             else
-                show bold "${project}" "test" primary "${taskName}" muted "nix" "${_testPadding}" " ${mark}" "log at ${displayLogFile}"
+                show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" " ${mark}" "log at ${displayLogFile}"
             fi
             ;;
         build)
@@ -771,9 +771,9 @@ _displayTaskResult() {
             local rightCount=$(( _testResultColumn - _maxProjectNameLength - 10 ))
             (( rightCount > 0 )) && printf -v rightPad '\e[0m%*s' "${rightCount}" '' || rightPad=$'\e[0m'
             if (( result == 0 )); then
-                show bold "${project}" "${projectPad}nix" "build" "${rightPad}" " ${mark}" dim "log at ${displayLogFile}"
+                show bold literal "${project}" "${projectPad}nix" "build" "${rightPad}" " ${mark}" dim "log at ${displayLogFile}"
             else
-                show bold "${project}" "${projectPad}nix" "build" "${rightPad}" " ${mark}" "log at ${displayLogFile}"
+                show bold literal "${project}" "${projectPad}nix" "build" "${rightPad}" " ${mark}" "log at ${displayLogFile}"
             fi
             ;;
     esac
@@ -788,11 +788,11 @@ _displaySkippedTask() {
     case ${taskType} in
         local)
             _setPadding _testResultColumn $(( -${#taskName} - 6 ))
-            show bold "${project}" "test" primary "${taskName}" "${_testPadding}" dim warning '⨯' dim "${message}"
+            show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" dim warning '⨯' dim "${message}"
             ;;
         nix)
             _setPadding _testResultColumn $(( -${#taskName} - 10 ))
-            show bold "${project}" "test" primary "${taskName}" muted "nix" "${_testPadding}" dim warning '⨯' dim "${message}"
+            show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" dim warning '⨯' dim "${message}"
             ;;
     esac
 }

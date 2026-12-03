@@ -379,7 +379,7 @@ _preparePrompt() {
     # Initialize/show hint and prompt
 
     _promptHint="${_promptHintSpace}${ show -n muted italic "[${_promptPlainHint}]" ;}"
-    _promptText="${ show -n bold success "?" bold "${_promptPlain}" ;}${_promptHint} "
+    _promptText="${ show -n bold success "?" bold literal "${_promptPlain}" ;}${_promptHint} "
     echo -n "${_promptText}" >&${ttyFd}
 
     # Reserve rows below prompt and set prompt row/col
@@ -649,7 +649,7 @@ _finalizePrompt() {
     cursorRestore
     if (( _promptShowResult )); then
         if (( ! isSecure )); then
-            show ${_promptFinalizeArg} "${formats[@]}" "${resultMessageRef}" >&${ttyFd}
+            show ${_promptFinalizeArg} "${formats[@]}" literal "${resultMessageRef}" >&${ttyFd}
         elif [[ ! -n ${_promptFinalizeArg} ]]; then
             echo ${_promptFinalizeArg} >&${ttyFd}
         fi
@@ -677,8 +677,8 @@ _arrowPromptSuccess() {
 SECTION="--+-+-----+-++(-++(---++++(---+( confirm() support )+---)++++---)++-)++-+------+-+--"
 
 _confirmInit() {
-    display[0]="${ show -n success "${_promptDisplayChoices[0]}"; } ${_promptDisplayChoices[1]}${_promptHint}"
-    display[1]="${_promptDisplayChoices[0]} ${ show -n success "${_promptDisplayChoices[1]}"; }${_promptHint}"
+    display[0]="${ show -n success literal "${_promptDisplayChoices[0]}"; } ${_promptDisplayChoices[1]}${_promptHint}"
+    display[1]="${_promptDisplayChoices[0]} ${ show -n success literal "${_promptDisplayChoices[1]}"; }${_promptHint}"
     _promptClearHint=0
 }
 

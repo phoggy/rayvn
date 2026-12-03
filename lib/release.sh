@@ -319,7 +319,7 @@ _ownFlakeInputs() {
         | $nodes[.value].original as $original
         | select($original.type == "github" and ($original.owner | ascii_downcase) == ($owner | ascii_downcase))
         | "\(.key) \($original.repo)"
-    ' "${lockFile}" || fail "could not read ${lockFile}"
+    ' "${lockFile}" || fail "could not read" path "${lockFile}"
     # lint-skip-end
 }
 
@@ -511,7 +511,7 @@ _updateBrewFormula() {
 
     # Verify formula template exists
     local templateFile="formula/${project}.rb"
-    [[ -f "${templateFile}" ]] || fail "Formula template not found: ${templateFile}"
+    [[ -f "${templateFile}" ]] || fail "Formula template not found:" path "${templateFile}"
 
     # Build tarball URL for the release tag
     local url="https://github.com/${ghRepo}/archive/refs/tags/v${version}.tar.gz"
@@ -536,7 +536,7 @@ _updateBrewFormula() {
 
     # Read formula template and substitute markers
     local formulaContent
-    formulaContent="${ cat "${templateFile}"; }" || fail "Failed to read template file ${templateFile}"
+    formulaContent="${ cat "${templateFile}"; }" || fail "Failed to read template file" path "${templateFile}"
     formulaContent="${formulaContent//\{URL\}/${url}}"
     formulaContent="${formulaContent//\{SHA256\}/${sha256}}"
     formulaContent="${formulaContent//\{DEPENDS_ON\}/${depsBlock}}"
