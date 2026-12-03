@@ -1326,7 +1326,7 @@ makeTempDir() {
 #     1. Existing tmpfs/shm (set by rayvn-tmp or Linux /dev/shm): zero overhead.
 #     2. hdiutil RAM disk (macOS only, no sudo required): ~1–2s overhead to format and mount. It is APFS, which keeps
 #        file names as given, and at least 8 MB. It is detached automatically when the process (or subshell) that made
-#        it exits.
+#        it exits. Making it is given 30 seconds a step; if a step takes longer, the disk is detached and 3. is used.
 #     3. Regular mktemp: no overhead, but not RAM-backed; isRamBackedRef receives 0.
 #
 #   Callers that require RAM-backing (e.g. to ensure sensitive data never touches disk) should
@@ -1353,35 +1353,33 @@ makeSecureTempDir() {
 
     elif (( onMacOS )); then
         # hdiutil RAM disk — ~1–2s overhead to format and mount; no sudo required. At least 8 MB, the least APFS takes.
+        # Each step has a time limit, since diskutil has been seen to hang (once, on a CI runner): past it, the disk is
+        # detached and a regular temp directory is used instead
         (( _dirSizeMb < 8 )) && _dirSizeMb=8
         local _diskSectors=$(( _dirSizeMb * 2048 ))
         local _diskDevice
-        _diskDevice=${ hdiutil attach -nomount "ram://${_diskSectors}" 2> /dev/null; }
+        _diskDevice=${ _withTimeLimit 30 hdiutil attach -nomount "ram://${_diskSectors}" 2> /dev/null; }
         _diskDevice="${_diskDevice%%[[:space:]]*}" # hdiutil pads the device name with spaces and tabs
-        if [[ -n ${_diskDevice} ]]; then
+        if [[ ${_diskDevice} == /dev/disk* ]]; then
             # Named for this process (BASHPID: a subshell shares $$) and made unique, so that it cannot be mistaken for
             # another process's disk under /Volumes
             local _diskLabel="rayvn-s-${BASHPID}-${SRANDOM}"
+            local _diskMount="/Volumes/${_diskLabel}"
             # APFS keeps file names as given; HFS+ would decompose accented letters (e.g. ñ into n and a combining ~),
             # so a file copied through it would come back with a different name
-            if diskutil erasevolume APFS "${_diskLabel}" "${_diskDevice}" > /dev/null 2>&1; then
-                local _diskMount="/Volumes/${_diskLabel}"
-                if [[ -d ${_diskMount} ]]; then
-                    _resultDir=${ withUmask 0077 mktemp -d "${_diskMount}/tmp.XXXXXX"; }
-                    if [[ -n ${_resultDir} && -d ${_resultDir} ]]; then
-                        chmod 700 "${_resultDir}"
-                        _registerHdiutilCleanup
-                        _hdiutilSecureDevices+=("${BASHPID}:${_diskDevice}")
-                        _isRamBacked=1
-                    else
-                        hdiutil detach "${_diskDevice}" -force > /dev/null 2>&1 || true
-                        _resultDir=''
-                    fi
-                else
-                    hdiutil detach "${_diskDevice}" -force > /dev/null 2>&1 || true
-                fi
+            if _withTimeLimit 30 diskutil erasevolume APFS "${_diskLabel}" "${_diskDevice}" > /dev/null 2>&1 &&
+               [[ -d ${_diskMount} ]]; then
+                _resultDir=${ withUmask 0077 mktemp -d "${_diskMount}/tmp.XXXXXX"; }
+            fi
+            if [[ -n ${_resultDir} && -d ${_resultDir} ]]; then
+                chmod 700 "${_resultDir}"
+                _registerHdiutilCleanup
+                _hdiutilSecureDevices+=("${BASHPID}:${_diskDevice}")
+                _isRamBacked=1
             else
-                hdiutil detach "${_diskDevice}" -force > /dev/null 2>&1 || true
+                debug "could not make a RAM disk on ${_diskDevice}; using a regular temp directory"
+                _withTimeLimit 30 hdiutil detach "${_diskDevice}" -force > /dev/null 2>&1 || true
+                _resultDir=''
             fi
         fi
     fi
@@ -2187,6 +2185,25 @@ _showDashed() {
     else
         printf '%s' "${output}${newline}"
     fi
+}
+
+# Runs a command, killing it if it has not finished in the given seconds. Returns its status, or 143 (TERM) if it was
+# killed. Polls rather than starting a timer process, so that nothing is left running. Args: seconds command [arg...]
+
+_withTimeLimit() {
+    local limit=$(( $1 * 10 )) ticks=0 pid status=0
+    shift
+    "$@" &
+    pid=$!
+    while kill -0 "${pid}" 2> /dev/null; do
+        if (( ticks++ >= limit )); then
+            kill -TERM "${pid}" 2> /dev/null
+            break
+        fi
+        sleep 0.1
+    done
+    { wait "${pid}"; } 2> /dev/null || status=$?
+    return ${status}
 }
 
 _setFileSystemVar() {

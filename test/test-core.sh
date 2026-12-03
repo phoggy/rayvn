@@ -107,6 +107,7 @@ main() {
     testShowEscapeCodesStyleCombinations
     testShowEscapeCodesComplexPatterns
     testSecureTempDirIsRamBackedOnMacOS
+    testWithTimeLimit
     testSecureTempDirNoRamTemp
     testListRayvnProjects
     testDownloadsDir
@@ -1694,6 +1695,21 @@ testSecureTempDirIsRamBackedOnMacOS() {
     assertEqual 1 "${isRamBacked}" "a small secure temp dir must be RAM backed: ${output}"
     assertEqual "${name}" "${listed}" "a file name on the RAM disk must be kept as given"
     return 0
+}
+
+# _withTimeLimit (used for the RAM disk's hdiutil and diskutil, which have hung) stops a command that runs too long,
+# quietly, and otherwise passes on its output and status
+
+testWithTimeLimit() {
+    local start=${EPOCHREALTIME} messages status=0
+    messages="${ { _withTimeLimit 1 sleep 10; } 2>&1; }" || status=$?
+    (( status )) || fail "a command stopped by the time limit must fail"
+    assertEqual "" "${messages}" "stopping it must not print anything (e.g. bash's 'Terminated')"
+    gawk -v s="${start}" -v e="${EPOCHREALTIME}" 'BEGIN { exit !(e - s < 3) }' ||
+        fail "the command must be stopped at its time limit, not run on"
+    assertEqual "hi" "${ _withTimeLimit 5 echo hi; }" "the command's output must be passed on"
+    status=0; _withTimeLimit 5 bash -c 'exit 3' || status=$?
+    assertEqual 3 "${status}" "the command's status must be passed on"
 }
 
 # rayvnTest_NoRamTemp makes a secure temp dir an ordinary (disk-backed) one, as when no RAM-backed storage is available
