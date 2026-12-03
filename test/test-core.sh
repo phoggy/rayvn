@@ -1682,6 +1682,17 @@ testSecureTempDirIsRamBackedOnMacOS() {
     for volume in "${subDir%/*}" "${mainDir%/*}"; do
         [[ -d ${volume} ]] && fail "the RAM disk volume ${volume} must be detached on exit: ${output}"
     done
+
+    # File names are kept as given (APFS, unlike HFS+, does not decompose accented letters, e.g. ñ into n and a
+    # combining ~), and a size too small for APFS (under 8 MB) still gives a RAM disk
+    local name=$'ñandú.txt' listed
+    output="${ env RAYVN_TMP_PATH=/nonexistent-rayvn-tmp NAME="${name}" bash -c '
+        source rayvn.up
+        makeSecureTempDir dir isRamBacked 1
+        touch "${dir}/${NAME}" && echo "${isRamBacked}" && ls "${dir}"' 2>&1; }"
+    { read -r isRamBacked; read -r listed; } <<< "${output}"
+    assertEqual 1 "${isRamBacked}" "a small secure temp dir must be RAM backed: ${output}"
+    assertEqual "${name}" "${listed}" "a file name on the RAM disk must be kept as given"
     return 0
 }
 

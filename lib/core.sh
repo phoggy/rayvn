@@ -1324,8 +1324,9 @@ makeTempDir() {
 #
 #   Strategy, in order of preference:
 #     1. Existing tmpfs/shm (set by rayvn-tmp or Linux /dev/shm): zero overhead.
-#     2. hdiutil RAM disk (macOS only, no sudo required): ~1–2s overhead to format and mount.
-#        It is detached automatically when the process (or subshell) that made it exits.
+#     2. hdiutil RAM disk (macOS only, no sudo required): ~1–2s overhead to format and mount. It is APFS, which keeps
+#        file names as given, and at least 8 MB. It is detached automatically when the process (or subshell) that made
+#        it exits.
 #     3. Regular mktemp: no overhead, but not RAM-backed; isRamBackedRef receives 0.
 #
 #   Callers that require RAM-backing (e.g. to ensure sensitive data never touches disk) should
@@ -1351,7 +1352,8 @@ makeSecureTempDir() {
         # else fall through to hdiutil or disk
 
     elif (( onMacOS )); then
-        # hdiutil RAM disk — ~1–2s overhead to format and mount; no sudo required
+        # hdiutil RAM disk — ~1–2s overhead to format and mount; no sudo required. At least 8 MB, the least APFS takes.
+        (( _dirSizeMb < 8 )) && _dirSizeMb=8
         local _diskSectors=$(( _dirSizeMb * 2048 ))
         local _diskDevice
         _diskDevice=${ hdiutil attach -nomount "ram://${_diskSectors}" 2> /dev/null; }
@@ -1360,7 +1362,9 @@ makeSecureTempDir() {
             # Named for this process (BASHPID: a subshell shares $$) and made unique, so that it cannot be mistaken for
             # another process's disk under /Volumes
             local _diskLabel="rayvn-s-${BASHPID}-${SRANDOM}"
-            if diskutil erasevolume HFS+ "${_diskLabel}" "${_diskDevice}" > /dev/null 2>&1; then
+            # APFS keeps file names as given; HFS+ would decompose accented letters (e.g. ñ into n and a combining ~),
+            # so a file copied through it would come back with a different name
+            if diskutil erasevolume APFS "${_diskLabel}" "${_diskDevice}" > /dev/null 2>&1; then
                 local _diskMount="/Volumes/${_diskLabel}"
                 if [[ -d ${_diskMount} ]]; then
                     _resultDir=${ withUmask 0077 mktemp -d "${_diskMount}/tmp.XXXXXX"; }
