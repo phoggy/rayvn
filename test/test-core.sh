@@ -92,6 +92,7 @@ main() {
     testShowThemeColors
     testShowPathAndUrl
     testShowLiteral
+    testParseCommonOptions
     testSignalTraps
     testTildePath
     testShow256Colors
@@ -667,6 +668,18 @@ testSignalTraps() {
     traps="${ bash -c 'source rayvn.up > /dev/null 2>&1; trap -p TERM' 2> /dev/null < /dev/null; }"
     assertContains "_onRayvnTerm" "${traps}" "a script must still handle signals" # not INT: the harness ignores it,
                                                                                     # and a script cannot trap it then
+}
+
+# parseCommonOptions must stay: the argument parsers rayvn generated before 0.6 call it, so scripts released with them
+# (e.g. valt 0.3.6) break without it. It handles -v and --version, and returns how many args it handled.
+
+testParseCommonOptions() {
+    assertEqual "${ projectVersion rayvn; }" "${ ( parseCommonOptions rayvn -v ) 2>&1; }" "-v must show the version"
+    assertEqual "${ projectVersion rayvn true; }" "${ ( parseCommonOptions rayvn --version ) 2>&1; }" \
+        "--version must show the version and date"
+    local handled=0
+    parseCommonOptions rayvn list all || handled=$?
+    assertEqual 0 "${handled}" "with no common options, no args are handled"
 }
 
 testShowLiteral() {

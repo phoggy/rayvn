@@ -475,6 +475,36 @@ errorStream() {
 # ARGUMENT & VARIABLE FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
+# ◇ Parse and handle the common CLI options, help, version and debug, for scripts whose argument parsers were generated
+#   by rayvn before 0.6, which call it; parsers generated since handle them themselves, so new code should not. Help
+#   and version do not return: help calls your usage() function, which is assumed to exit, as it is when no args
+#   remain. Returns the number of args it handled, so call shift $? immediately on return.
+#
+# · ARGS
+#
+#   projectName (string)  The project name, used to show the version.
+#
+# · EXAMPLE
+#
+#   parseCommonOptions myProject "$@"; shift $?
+
+parseCommonOptions() {
+    local projectName=$1; shift
+    (( $# )) || usage
+    local _argCount=$#
+    while (( $# > 0 )); do
+        case "$1" in
+            -h | --help) usage ;;
+            -v) projectVersion "${projectName}"; exit 0 ;;
+            --version) projectVersion "${projectName}" true; exit 0 ;;
+            --debug*) setDebug "$@"; shift $(( $? + 1 )) ;;
+            *) break ;;
+        esac
+    done
+    (( $# )) || usage
+    return $(( _argCount - $# ))
+}
+
 # ◇ Check if an argument matches an expected value, setting a result var via nameref.
 #
 # · ARGS
