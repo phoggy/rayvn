@@ -2187,16 +2187,17 @@ _showDashed() {
     fi
 }
 
-# Runs a command, killing it if it has not finished in the given seconds. Returns its status, or 143 (TERM) if it was
-# killed. Polls rather than starting a timer process, so that nothing is left running. Args: seconds command [arg...]
+# Runs a command, killing it if it has not finished in the given seconds (by the clock, so a busy machine does not
+# stretch it). Returns its status, or 143 (TERM) if it was killed. Polls rather than starting a timer process, so that
+# nothing is left running. Args: seconds command [arg...]
 
 _withTimeLimit() {
-    local limit=$(( $1 * 10 )) ticks=0 pid status=0
+    local deadline=$(( EPOCHSECONDS + $1 )) pid status=0
     shift
     "$@" &
     pid=$!
     while kill -0 "${pid}" 2> /dev/null; do
-        if (( ticks++ >= limit )); then
+        if (( EPOCHSECONDS >= deadline )); then
             kill -TERM "${pid}" 2> /dev/null
             break
         fi

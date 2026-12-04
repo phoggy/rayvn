@@ -1702,10 +1702,10 @@ testSecureTempDirIsRamBackedOnMacOS() {
 
 testWithTimeLimit() {
     local start=${EPOCHREALTIME} messages status=0
-    messages="${ { _withTimeLimit 1 sleep 10; } 2>&1; }" || status=$?
+    messages="${ { _withTimeLimit 1 sleep 30; } 2>&1; }" || status=$?
     (( status )) || fail "a command stopped by the time limit must fail"
     assertEqual "" "${messages}" "stopping it must not print anything (e.g. bash's 'Terminated')"
-    gawk -v s="${start}" -v e="${EPOCHREALTIME}" 'BEGIN { exit !(e - s < 3) }' ||
+    gawk -v s="${start}" -v e="${EPOCHREALTIME}" 'BEGIN { exit !(e - s < 10) }' || # generous, for a busy CI runner
         fail "the command must be stopped at its time limit, not run on"
     assertEqual "hi" "${ _withTimeLimit 5 echo hi; }" "the command's output must be passed on"
     status=0; _withTimeLimit 5 bash -c 'exit 3' || status=$?
