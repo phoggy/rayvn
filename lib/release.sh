@@ -187,6 +187,22 @@ _noteSkippedLinuxTest() {
     show warning "The local Linux test was skipped (${skipped#Skipping: }); the tests workflow covers Linux."
 }
 
+# Sets runIdRef to the id of the tests workflow run for a commit, or to nothing if none appears within a minute. A
+# failed lookup (e.g. HTTP 502 from GitHub's API) is tried again. Args: ghRepo commit runIdRef
+
+_findTestsRun() {
+    local ghRepo="$1" commit="$2"
+    local -n _ftrRunIdRef=$3
+    local _ftrI
+    _ftrRunIdRef=''
+    for (( _ftrI=0; _ftrI < 30; _ftrI++ )); do
+        _ftrRunIdRef="${ gh run list --repo "${ghRepo}" --workflow tests.yml --commit "${commit}" --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty' 2> /dev/null; }"
+        [[ -n ${_ftrRunIdRef} ]] && return 0
+        sleep 2
+    done
+}
+
 # Waits for the GitHub Actions run of the project's tests workflow (.github/workflows/tests.yml) for the commit being
 # released, which was pushed by now, and fails unless it passed: the tests of rayvn, valt and wardn on x86_64 and arm64
 # Linux and macOS runners. Skipped for a project without that workflow.
@@ -197,15 +213,20 @@ _checkTestsWorkflow() {
     local commit; commit="${ git rev-parse HEAD; }" || fail
     header "Checking the tests workflow run for ${commit:0:7}"
 
-    # A run can take a few seconds to appear after a push
-    local runId='' i
-    for (( i=0; i < 30; i++ )); do
-        runId="${ gh run list --repo "${ghRepo}" --workflow tests.yml --commit "${commit}" --limit 1 \
-            --json databaseId --jq '.[0].databaseId // empty'; }" || fail
-        [[ -n ${runId} ]] && break
-        sleep 2
-    done
-    [[ -n ${runId} ]] || fail "no tests workflow run found for ${commit:0:7}"
+    # A run can take a few seconds to appear after a push. GitHub has also failed to start one for a push, so if none
+    # appears, it is started by hand on the branch, once GitHub's copy of the branch is at the commit
+    local runId=''
+    _findTestsRun "${ghRepo}" "${commit}" runId
+    if [[ -z ${runId} ]]; then
+        local branch; branch="${ git rev-parse --abbrev-ref HEAD; }" || fail
+        local remoteCommit; remoteCommit="${ git ls-remote origin "refs/heads/${branch}"; }"
+        [[ ${remoteCommit%%[[:space:]]*} == "${commit}" ]] ||
+            fail "no tests workflow run found for ${commit:0:7}, which is not yet on GitHub's ${branch}"
+        show "No tests workflow run started for ${commit:0:7}, so starting one on" bold literal "${branch}"
+        gh workflow run tests.yml --repo "${ghRepo}" --ref "${branch}" > /dev/null || fail "could not start the tests workflow"
+        _findTestsRun "${ghRepo}" "${commit}" runId
+        [[ -n ${runId} ]] || fail "no tests workflow run found for ${commit:0:7}, even after starting one"
+    fi
 
     local url; url="${ gh run view "${runId}" --repo "${ghRepo}" --json url --jq .url; }"
     show "Waiting for" "${url}"
