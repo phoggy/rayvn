@@ -210,22 +210,22 @@ _checkTestsWorkflow() {
     local url; url="${ gh run view "${runId}" --repo "${ghRepo}" --json url --jq .url; }"
     show "Waiting for" "${url}"
 
-    # Judged by the run's conclusion, not by whether 'gh run watch' succeeds: it also fails when GitHub's API does (e.g.
-    # HTTP 502), so if it stops before the run has completed, it watches again
+    # Polls the run's status, rather than using 'gh run watch', which also needs its jobs: GitHub's API has failed on
+    # those (HTTP 502) for as long as a run took, while answering for the run. A failed check is tried again.
 
-    local status='' conclusion='' tries=0 output
+    local status='' conclusion='' failures=0 started=${SECONDS} run
     while :; do
-        output="${ gh run watch "${runId}" --repo "${ghRepo}" --interval 20 2>&1 > /dev/null; }"
-        status="${ gh run view "${runId}" --repo "${ghRepo}" --json status --jq .status 2> /dev/null; }"
-        [[ ${status} == completed ]] && break
-        (( ++tries > 20 )) && fail "could not follow the tests workflow run: ${url}"
-        show muted "Watching again, after:" muted literal "${output:-the status of the run was not known}"
-        sleep 20
-    done
-    for (( i=0; i < 5; i++ )); do
-        conclusion="${ gh run view "${runId}" --repo "${ghRepo}" --json conclusion --jq .conclusion 2> /dev/null; }"
-        [[ -n ${conclusion} ]] && break
-        sleep 5
+        run="${ gh run view "${runId}" --repo "${ghRepo}" --json status,conclusion \
+            --jq '"\(.status) \(.conclusion)"' 2> /dev/null; }"
+        if [[ -z ${run} ]]; then
+            (( ++failures > 20 )) && fail "could not get the status of the tests workflow run: ${url}"
+        else
+            failures=0
+            read -r status conclusion <<< "${run}"
+            [[ ${status} == completed ]] && break
+        fi
+        (( SECONDS - started > 7200 )) && fail "the tests workflow run did not finish within 2 hours: ${url}"
+        sleep 30
     done
     [[ ${conclusion} == success ]] ||
         fail "the tests workflow did not pass for ${commit:0:7} (${conclusion:-its result could not be read}): ${url}"
