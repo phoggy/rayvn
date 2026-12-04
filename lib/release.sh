@@ -209,8 +209,26 @@ _checkTestsWorkflow() {
 
     local url; url="${ gh run view "${runId}" --repo "${ghRepo}" --json url --jq .url; }"
     show "Waiting for" "${url}"
-    gh run watch "${runId}" --repo "${ghRepo}" --exit-status --interval 20 > /dev/null || \
-        fail "the tests workflow did not pass for ${commit:0:7}: ${url}"
+
+    # Judged by the run's conclusion, not by whether 'gh run watch' succeeds: it also fails when GitHub's API does (e.g.
+    # HTTP 502), so if it stops before the run has completed, it watches again
+
+    local status='' conclusion='' tries=0 output
+    while :; do
+        output="${ gh run watch "${runId}" --repo "${ghRepo}" --interval 20 2>&1 > /dev/null; }"
+        status="${ gh run view "${runId}" --repo "${ghRepo}" --json status --jq .status 2> /dev/null; }"
+        [[ ${status} == completed ]] && break
+        (( ++tries > 20 )) && fail "could not follow the tests workflow run: ${url}"
+        show muted "Watching again, after:" muted literal "${output:-the status of the run was not known}"
+        sleep 20
+    done
+    for (( i=0; i < 5; i++ )); do
+        conclusion="${ gh run view "${runId}" --repo "${ghRepo}" --json conclusion --jq .conclusion 2> /dev/null; }"
+        [[ -n ${conclusion} ]] && break
+        sleep 5
+    done
+    [[ ${conclusion} == success ]] ||
+        fail "the tests workflow did not pass for ${commit:0:7} (${conclusion:-its result could not be read}): ${url}"
     echo "Tests workflow passed. ${successCheckMark}"
 }
 
