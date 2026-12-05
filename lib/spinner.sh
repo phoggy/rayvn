@@ -171,16 +171,6 @@ removeSpinner() {
     _spinnerRequest remove "${idRef}" "${replacement}" ${newline} ${backup} > /dev/null
 }
 
-# ◇ Close the inherited spinner client fds in a subshell forked from the spinner owner.
-#   Call this at the start of any ( ) & subshell that inherits these fds, to prevent
-#   accidental writes that would corrupt the spinner FIFO protocol.
-
-spinnerCloseInheritedFds() {
-    (( _spinnerFirstRequest )) && return  # Not initialized; nothing to close
-    exec {_spinnerClientRequestFd}>&- 2> /dev/null
-    exec {_spinnerClientResponseFd}<&- 2> /dev/null
-}
-
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/spinner' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_spinner() {
@@ -304,6 +294,16 @@ PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ CLIENT ⚠️ )+---)++++--
 
 _assertSpinnerServer() {
     [[ -n  ${_spinnerServerPid}  ]] || invalidArgs "no spinners have been added"
+}
+
+# Close the inherited spinner client fds in a subshell forked from the spinner owner. Call this at the start of any
+# ( ) & subshell that inherits these fds, to prevent accidental writes that would corrupt the spinner FIFO protocol.
+# Used by rayvn/test-harness.
+
+_spinnerCloseInheritedFds() {
+    (( _spinnerFirstRequest )) && return  # Not initialized; nothing to close
+    exec {_spinnerClientRequestFd}>&- 2> /dev/null
+    exec {_spinnerClientResponseFd}<&- 2> /dev/null
 }
 
 _spinnerRequest() {

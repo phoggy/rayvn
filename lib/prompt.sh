@@ -461,7 +461,7 @@ _preparePromptChoices() {
         local number
         local places; places=${ numericPlaces $(( _promptMaxChoicesIndex + 1 )) 1; }
         for (( promptIndex=0; promptIndex <= _promptMaxChoicesIndex; promptIndex++ )); do
-            number="${ printNumber $(( ${promptIndex} +1 )) ${places} ; }"
+            number="${ padNumber $(( ${promptIndex} +1 )) ${places} ; }"
             _promptDisplayChoices[${promptIndex}]="${ show dim "${number}." "${_promptDisplayChoices[${promptIndex}]}"; }"
         done
     fi

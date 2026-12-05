@@ -6,6 +6,9 @@ main() {
     testSourceRayvnUp # MUST be first test
     testLibraryFunctionCollision
     testLibrarySyntaxError
+    testRequireBareName
+    testSourceBareName
+    testBareSourceWithRedirect
 }
 
 init() {
@@ -283,6 +286,7 @@ testSourceRayvnUp() {
 
 assertRayvnUpTempFunctionsAndVarsAreNotDefined() {
     _assertVarIsDefined _rayvnUpUnsetIds
+    local identifier
     for identifier in "${_rayvnUpUnsetIds[@]}"; do
         # Since we don't know if identifier was a function or a var, test for both
         _assertFunctionIsNotDefined "${identifier}"
@@ -316,6 +320,28 @@ assertLibraryLoadError() {
     # Require our 'collides' library and assert that it fails as expected
 
     requireAndAssertFailureContains "${project}/${libraryName}" "${expectedError}"
+}
+
+testRequireBareName() {
+    requireAndAssertFailureContains 'prompt' "Not a library name: 'prompt'"
+}
+
+# Runs a script with the given source line, and args foo bar, and prints its output.
+_runSourceScript() {
+    local dir; dir=${ makeTempDir; }
+    printf '#!/usr/bin/env bash\n%s\necho "loaded: $*"\n' "$1" > "${dir}/script"
+    bash "${dir}/script" foo bar 2>&1
+}
+
+testSourceBareName() {
+    local out; out=${ _runSourceScript "source rayvn.up 'prompt'"; }
+    assertContains "Not a library name: 'prompt'" "${out}"
+    [[ ${out} != *'loaded:'* ]] || fail "script ran after a bare library name: ${out}"
+}
+
+testBareSourceWithRedirect() {
+    local out; out=${ _runSourceScript 'source rayvn.up > /dev/null || exit 1'; }
+    assertContains 'loaded: foo bar' "${out}"
 }
 
 main "$@"

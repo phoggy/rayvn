@@ -2,6 +2,7 @@
 
 # Generate rayvn library function indexes and Jekyll docs.
 # Use via: require 'rayvn/index'
+#@internal
 
 # ◇ Generate verbose and optional compact function indexes for rayvn libraries.
 #
@@ -18,7 +19,7 @@
 runIndex() {
     _initIndex "$@"
 
-    header "Generating rayvn function index"
+    showHeader "Generating rayvn function index"
 
     local libFiles=()
     _collectLibFiles libFiles
@@ -50,7 +51,7 @@ runIndex() {
 #
 # · USAGE
 #
-#   runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view]
+#   runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view [--port PORT]]
 #
 #   PROJECT (string)       The project to generate pages for (e.g. rayvn, valt, wardn).
 #   --dir DIR (string)     Output directory (default: project's configured worktree).
@@ -58,6 +59,8 @@ runIndex() {
 #   --record [ID...]       Re-record asciinema casts with cmd= attributes in markdown files; optional IDs filter to specific casts.
 #   --publish              Commit and push changes to gh-pages after generating.
 #   --view                 Serve pages locally with Jekyll after generating (mutually exclusive with --publish).
+#   --port PORT (int)      The port to serve on with --view (default: 4000). To serve several projects' sites
+#                          together, see viewSites.
 #
 #   The project's terminal screenshots, if its rayvn.pkg declares any, are updated first and copied to the site's
 #   assets/images (see updateProjectScreenshots in rayvn/screenshot).
@@ -75,6 +78,7 @@ runPages() {
     local record=0
     local setup=0
     local view=0
+    local port=4000
     local _userSpecifiedDir=0
     local -a recordIds=()
     local pushed=0
@@ -91,6 +95,7 @@ runPages() {
                 ;;
             --setup)   setup=1 ;;
             --view)    view=1 ;;
+            --port)    shift; port="$1" ;;
             *)         fail "Unknown option: $1" ;;
         esac
         shift
@@ -188,8 +193,144 @@ runPages() {
         require 'rayvn/dependencies'
         checkGemDependencies 'rayvn'
         bundle check 2> /dev/null || bundle install || fail "bundle install failed"
-        bundle exec jekyll serve
+        bundle exec jekyll serve --port "${port}"
     fi
+}
+
+# ◇ Generate the pages of several projects and serve them together, as rayvn.ink serves them: each project's site at
+#   /PROJECT/ on one local server, so that links between the sites work, with an index page at / linking to each. Each
+#   site is rebuilt when its files change (refresh the browser to see it). Runs until interrupted (ctrl-c).
+#
+# · USAGE
+#
+#   viewSites [--port PORT] PROJECT...
+#
+#   --port PORT (int)   The port to serve on (default: 4000).
+#   PROJECT (string)    The projects whose sites to serve, each set up with 'rayvn pages PROJECT --setup'.
+
+viewSites() {
+    local port=4000
+    [[ $1 == --port ]] && { port=$2; shift 2; }
+    (( $# )) || fail "project names required"
+    _portInUse "${port}" && fail "Port ${port} is in use, e.g. by another 'rayvn pages --view': stop it first."
+    require 'rayvn/dependencies'
+    checkGemDependencies 'rayvn'
+
+    local serveDir; serveDir=${ makeTempDir sites-XXXXXX; }
+    local project dir title description
+    local -a dirs=() rows=() pids=()
+    for project in "$@"; do
+        runPages "${project}" || fail "could not generate the pages of ${project}"
+        dir=${ _getDocsWorktree "${project}" "${_rayvnProjects[${project}::project]}"; }
+        ( cd "${dir}" && { bundle check > /dev/null 2>&1 || bundle install; } ) || fail "bundle install failed in" path "${dir}"
+        dirs+=("${dir}")
+        title=${ gawk -F': *' '$1 == "title" { print $2; exit }' "${dir}/_config.yml"; }
+        description=${ gawk -F': *' '$1 == "description" { sub(/^description: */, ""); print; exit }' "${dir}/_config.yml"; }
+        rows+=("<li><a href=\"/${project}/\">${title:-${project}}</a><span>${description}</span></li>")
+    done
+    _writeSitesIndex "${serveDir}/index.html" "${rows[@]}"
+
+    echo
+    local i
+    for (( i = 0; i < $#; i++ )); do
+        project=${@:i + 1:1}
+        ( cd "${dirs[i]}" && exec bundle exec jekyll build --watch --baseurl "/${project}" \
+              --destination "${serveDir}/${project}" ) > "${serveDir}/${project}.log" 2>&1 &
+        pids+=($!)
+        show "Building" bold "${project}" "(log:" path "${serveDir}/${project}.log" glue ")"
+    done
+    addExitHandler "kill ${pids[*]} 2> /dev/null"
+
+    local -i waited=0
+    for (( i = 0; i < $#; i++ )); do # wait for each first build
+        project=${@:i + 1:1}
+        until grep -q 'Auto-regeneration: enabled' "${serveDir}/${project}.log" 2> /dev/null; do
+            kill -0 "${pids[i]}" 2> /dev/null || fail "the build of ${project} failed: see" path "${serveDir}/${project}.log"
+            (( waited++ < 600 )) || fail "the build of ${project} took too long: see" path "${serveDir}/${project}.log"
+            sleep 0.5
+        done
+    done
+
+    echo
+    show "Serving" bold "$*" "at" url "http://127.0.0.1:${port}/" "(ctrl-c to stop; refresh to see changes)"
+    _writeSitesServer "${serveDir}/serve.rb"
+    cd "${dirs[0]}" || fail # for its bundle, which has webrick
+    bundle exec ruby "${serveDir}/serve.rb" "${serveDir}" "${port}" 2> "${serveDir}/server.log"
+}
+
+# Succeeds if something is listening on the local port. Args: port
+_portInUse() {
+    ( exec 3<> "/dev/tcp/127.0.0.1/$1" ) 2> /dev/null
+}
+
+# Writes the web server for viewSites, in Ruby with WEBrick: it serves the files of a directory, as GitHub Pages does
+# a site's, including PATH.html for a PATH that does not exist (Jekyll's pages are linked without .html). Args: file
+_writeSitesServer() {
+    # lint-skip-start (a Ruby script)
+    cat > "$1" << 'RUBY'
+require "webrick"
+root, port = ARGV[0], Integer(ARGV[1])
+
+class SiteHandler < WEBrick::HTTPServlet::FileHandler
+  def do_GET(req, res)
+    path = File.join(@root, req.path_info)
+    if !File.exist?(path) && File.file?("#{path}.html")
+      req.instance_variable_set(:@path_info, "#{req.path_info}.html")
+    end
+    super
+  end
+end
+
+server = WEBrick::HTTPServer.new(BindAddress: "127.0.0.1", Port: port, AccessLog: [],
+                                 Logger: WEBrick::Log.new($stderr, WEBrick::Log::WARN))
+server.mount("/", SiteHandler, root)
+trap("INT") { server.shutdown }
+trap("TERM") { server.shutdown }
+server.start
+RUBY
+    # lint-skip-end
+}
+
+# Writes the index page for viewSites: a list of the sites, one item per row given. Args: file row...
+_writeSitesIndex() {
+    local file=$1
+    shift
+    {
+        # lint-skip-start (an HTML page)
+        cat << 'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rayvn sites</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1f2328; --dim: #59636e; --link: #0969da; --line: #d1d9e0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --fg: #e6edf3; --dim: #9198a1; --link: #4493f8; --line: #3d444d; }
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 640px; margin: 48px auto; padding: 0 16px; }
+  h1 { font-size: 1.5em; margin: 0 0 4px; }
+  p { color: var(--dim); margin: 0 0 24px; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { padding: 14px 0; border-top: 1px solid var(--line); }
+  a { color: var(--link); font-weight: 600; font-size: 1.1em; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  span { display: block; color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+<h1>rayvn sites</h1>
+<p>Local previews, served as rayvn.ink serves them.</p>
+<ul>
+HTML
+        # lint-skip-end
+        printf '%s\n' "$@"
+        printf '%s\n' '</ul>' '</main>' '</body>' '</html>'
+    } > "${file}"
 }
 
 # {% include asciinema.html id="new-project" src="/assets/casts/new-project.cast" \
@@ -215,6 +356,19 @@ _recordCasts() {
         }')
         (( ${#cmds[@]} )) || continue
         (( ${#filterIds[@]} )) && ! memberOf "${id}" filterIds && continue
+        local -a typed=() envs=()
+        while IFS= read -r c; do
+            typed+=("${c}")
+        done < <(printf '%s' "${line}" | gawk '{
+            s = $0
+            while (match(s, /type="([^"]+)"/, a) > 0) { print a[1]; s = substr(s, RSTART + RLENGTH) }
+        }')
+        while IFS= read -r c; do
+            envs+=("${c}")
+        done < <(printf '%s' "${line}" | gawk '{
+            s = $0
+            while (match(s, /env="([^"]+)"/, a) > 0) { print a[1]; s = substr(s, RSTART + RLENGTH) }
+        }')
         pre=${ printf '%s' "${line}" | gawk 'match($0, /pre="([^"]+)"/, a) { print a[1] }'; }
         post=${ printf '%s' "${line}" | gawk 'match($0, /post="([^"]+)"/, a) { print a[1] }'; }
         prompt=${ printf '%s' "${line}" | gawk 'match($0, /prompt="([^"]+)"/, a) { print a[1] }'; }
@@ -229,11 +383,15 @@ _recordCasts() {
         local c
         [[ -n "${pre}" ]] && show "Pre-run" bold literal "${pre}"
         for c in "${cmds[@]}"; do show "Recording" bold literal "${c}"; done
+        for c in "${envs[@]}"; do show "With" bold literal "${c}"; done
+        for c in "${typed[@]}"; do show "Typing" bold literal "${c}"; done
         show "→" path "${castFile}"
         [[ -n "${post}" ]] && show "Post-run" bold literal "${post}"
         echo
         local -a recordArgs=()
         for c in "${cmds[@]}"; do recordArgs+=(--cmd "${c}"); done
+        for c in "${typed[@]}"; do recordArgs+=(--type "${c}"); done
+        for c in "${envs[@]}"; do recordArgs+=(--env "${c}"); done
         [[ -n "${pre}" ]]    && recordArgs+=(--pre    "${pre}")
         [[ -n "${post}" ]]   && recordArgs+=(--post   "${post}")
         [[ -n "${prompt}" ]] && recordArgs+=(--prompt "${prompt}")
@@ -277,7 +435,7 @@ _setupPages() {
     local projectRoot="$2"
     local worktreePath="$3"
 
-    header "Setting up ${projectName} pages"
+    showHeader "Setting up ${projectName} pages"
 
     _ensurePagesWorktree "${projectName}" "${projectRoot}" "${worktreePath}"
     _ensurePagesFiles "${projectName}" "${projectRoot}" "${worktreePath}" 1
@@ -414,7 +572,7 @@ findDependencies() {
     local projectRoot="${_rayvnProjects[${projectName}::project]}"
     [[ -n ${projectRoot} ]] || fail "unknown project: ${projectName}"
 
-    header "Finding dependencies for ${projectName}"
+    showHeader "Finding dependencies for ${projectName}"
     local -i problems=0
 
     # Collect all source files from bin/, lib/, and plugins/
@@ -464,7 +622,7 @@ findDependencies() {
     done
     show nl primary "Confirmed ${#confirmedBins[@]} external binaries:"
     echo
-    printList "${confirmedBins[@]}"
+    showList "${confirmedBins[@]}"
     echo
 
     local flakeFile="${projectRoot}/flake.nix"
@@ -529,7 +687,7 @@ findDependencies() {
             echo
             local -a missingList=()
             for nixN in "${missingPkgs[@]}"; do missingList+=("pkgs.${nixN} (for ${missingFor[${nixN}]})"); done
-            printList "${missingList[@]}"
+            showList "${missingList[@]}"
             show nl "Add them with" primary "rayvn deps --fix ${projectName}" glue ", or map or exclude a command in rayvn.pkg."
             echo
             (( problems++ ))
@@ -537,7 +695,7 @@ findDependencies() {
     fi
 
     # Portability check
-    header "Checking portability"
+    showHeader "Checking portability"
 
     # Filter out case-alternative labels (e.g. awk|sed) return 1;;) — the | split in the
     # gawk extractor produces bare 'awk' or 'sed' tokens from such lines; skip them here.
@@ -568,14 +726,14 @@ findDependencies() {
                 gsed -i -E "${lineNum}s/\\bawk\\b/gawk/g" "${absFile}"
                 awkFixed+=("fixed: ${absFile#${projectRoot}/}:${lineNum}")
             done
-            printList "${awkFixed[@]}"
+            showList "${awkFixed[@]}"
             echo
         else
             show error "'awk' found in ${projectName} source — use 'gawk' for portability (macOS ships BSD awk)"
             echo
             local -a awkRel=()
             for loc in "${awkOccurrences[@]}"; do awkRel+=("${loc#${projectRoot}/}"); done
-            printList "${awkRel[@]}"
+            showList "${awkRel[@]}"
             echo
             (( portabilityErrors += 1 ))
         fi
@@ -590,14 +748,14 @@ findDependencies() {
                 gsed -i -E "${lineNum}s/\\bsed\\b/gsed/g" "${absFile}"
                 sedFixed+=("fixed: ${absFile#${projectRoot}/}:${lineNum}")
             done
-            printList "${sedFixed[@]}"
+            showList "${sedFixed[@]}"
             echo
         else
             show error "'sed' found in ${projectName} source — use 'gsed' for portability (macOS ships BSD sed, which lacks \\x escapes and requires -i.bak)"
             echo
             local -a sedRel=()
             for loc in "${sedOccurrences[@]}"; do sedRel+=("${loc#${projectRoot}/}"); done
-            printList "${sedRel[@]}"
+            showList "${sedRel[@]}"
             echo
             (( portabilityErrors += 1 ))
         fi
@@ -860,6 +1018,8 @@ _generateIndex() {
 
         echo "## ${projectName}/${libraryName}"
         echo ""
+        local audience; audience=${ _libraryAudienceNote "${libFile}" "${projectName}"; }
+        [[ -n ${audience} ]] && printf '%s\n\n' "${audience}"
         _extractFunctions "${libFile}" "${projectName}" "${libraryName}"
         echo ""
     done
@@ -963,6 +1123,8 @@ _extractFunctionsCompact() {
     local libFile="$1"
     local projectName="$2"
     local libraryName="$3"
+    local qualifiedName="${projectName}/${libraryName}"
+    _libraryHeaderHas "${libFile}" internal && qualifiedName+=' (internal)'
 
     local functionDoc=''
     local prevFunctionName='' prevFunctionDoc=''
@@ -976,7 +1138,7 @@ _extractFunctionsCompact() {
             fi
             if [[ -n "${prevFunctionName}" ]]; then
                 local briefDesc; briefDesc=${ _extractMeaningfulDescription "${prevFunctionDoc}" "${prevFunctionName}"; }
-                echo "${prevFunctionName} - ${projectName}/${libraryName} - ${briefDesc}"
+                echo "${prevFunctionName} - ${qualifiedName} - ${briefDesc}"
             fi
             prevFunctionName="${newFunctionName}"
             prevFunctionDoc="${functionDoc}"
@@ -988,7 +1150,10 @@ _extractFunctionsCompact() {
             else
                 functionDoc="${functionDoc}"$'\n'"${comment}"
             fi
-        elif [[ ! "${line}" =~ ^[[:space:]]*$ ]] && [[ ! "${line}" =~ ^# ]]; then
+        elif [[ "${line}" =~ ^[[:space:]]*$ ]]; then
+            [[ "${functionDoc}" == '◇ '* || "${functionDoc}" == *$'\n◇ '* ]] ||
+                functionDoc='' # e.g. the library's header, not a function's doc
+        elif [[ ! "${line}" =~ ^# ]]; then
             if [[ -z "${prevFunctionName}" ]]; then
                 functionDoc=''
             fi
@@ -997,7 +1162,7 @@ _extractFunctionsCompact() {
 
     if [[ -n "${prevFunctionName}" ]]; then
         local briefDesc; briefDesc=${ _extractMeaningfulDescription "${prevFunctionDoc}" "${prevFunctionName}"; }
-        echo "${prevFunctionName} - ${projectName}/${libraryName} - ${briefDesc}"
+        echo "${prevFunctionName} - ${qualifiedName} - ${briefDesc}"
     fi
 }
 
@@ -1197,6 +1362,7 @@ _extractMeaningfulDescription() {
     if [[ -n "${doc}" ]]; then
         while IFS= read -r line; do
             line="${line#"${line%%[![:space:]]*}"}" # strip leading whitespace
+            line="${line#'◇ '}"
             [[ -z "${line}" ]] && continue
             [[ "${line}" =~ ^shellcheck ]] && continue
             [[ "${line}" =~ ^(Library|Intended for use|IMPORTANT) ]] && continue
@@ -1324,10 +1490,11 @@ _loadHomePageDescriptions() {
     declare -gA _idxHomePageOrder=()
     declare -gA _idxHomePageCategories=()
     declare -ga _idxHomeCategoryList=()
+    declare -gA _idxHomeCategoryIntros=()
     local indexFile="${_idxDocsDir}/index.md"
     [[ -f "${indexFile}" ]] || return 0
 
-    local line libKey description orderIdx=1 currentCategory=''
+    local line libKey description orderIdx=1 currentCategory='' inIntro=0
     local tableRowPattern='^\|[[:space:]]*\[([^/]+)/([^]]+)\]\([^)]*\)[[:space:]]*\|[[:space:]]*([^|]+)[[:space:]]*\|' # lint-ok
     while IFS= read -r line; do
         if [[ "${line}" =~ ^###[[:space:]]+(.+)$ ]]; then
@@ -1338,14 +1505,21 @@ _loadHomePageDescriptions() {
                 [[ "${cat}" == "${currentCategory}" ]] && alreadyListed=1 && break
             done
             (( alreadyListed )) || _idxHomeCategoryList+=("${currentCategory}")
-        elif [[ "${line}" =~ ${tableRowPattern} ]]; then
-            libKey="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
-            description="${BASH_REMATCH[3]}"
-            description=${ trim "${description}"; }
-            [[ -n "${description}" ]] && _idxHomePageDescriptions["${libKey}"]="${description}"
-            _idxHomePageOrder["${libKey}"]="${orderIdx}"
-            [[ -n "${currentCategory}" ]] && _idxHomePageCategories["${libKey}"]="${currentCategory}"
-            (( orderIdx++ ))
+            inIntro=1
+        elif (( inIntro )) && [[ -n ${line} && ${line} != '|'* && ${line} != '#'* ]]; then
+            # a paragraph between the category heading and its table: the category's introduction
+            _idxHomeCategoryIntros["${currentCategory}"]+="${_idxHomeCategoryIntros[${currentCategory}]:+ }${line}"
+        else
+            [[ ${line} == '|'* || ${line} == '#'* ]] && inIntro=0
+            if [[ "${line}" =~ ${tableRowPattern} ]]; then
+                libKey="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+                description="${BASH_REMATCH[3]}"
+                description=${ trim "${description}"; }
+                [[ -n "${description}" ]] && _idxHomePageDescriptions["${libKey}"]="${description}"
+                _idxHomePageOrder["${libKey}"]="${orderIdx}"
+                [[ -n "${currentCategory}" ]] && _idxHomePageCategories["${libKey}"]="${currentCategory}"
+                (( orderIdx++ ))
+            fi
         fi
     done < "${indexFile}"
 }
@@ -1471,6 +1645,7 @@ _updateApiIndexTable() {
                 done
                 (( ${#catKeys[@]} == 0 )) && continue
                 printf '\n### %s\n\n' "${cat}"
+                [[ -n ${_idxHomeCategoryIntros[${cat}]:-} ]] && printf '%s\n\n' "${_idxHomeCategoryIntros[${cat}]}"
                 printf '| Library | Description |\n'
                 printf '|---|---|\n'
                 for key in "${catKeys[@]}"; do
@@ -1590,6 +1765,7 @@ _refreshProjectCliPage() {
     done
     printf '%s\n' "${refreshed[@]}" > "${pageFile}" || fail "could not write" path "${pageFile}"
     show "Refreshed the help on" path "${pageFile}"
+    _addCliTableRows "${pageFile}" "${binary}" "${project}"
 }
 
 # Adds a section, with an empty code block for _refreshProjectCliPage to fill, for each command in the binary's cliSpec
@@ -1665,12 +1841,13 @@ _cliCommandHelp() {
 # Generate nav category pages (e.g. api/scripting.md) for each category in _idxHomeCategoryList.
 # Each page has parent: API Reference and has_children: true, making it a collapsible nav group.
 _generateCategoryPages() {
-    (( ${#_idxHomeCategoryList[@]} == 0 )) && return 0
     local category slug outFile catOrder=1
+    local -A current=()
     for category in "${_idxHomeCategoryList[@]}"; do
         slug="${category,,}"
         slug="${slug// /-}"
         outFile="${_idxDocsDir}/api/${slug}.md"
+        current["${outFile}"]=1
         {
             printf '%s\n' '---'
             printf 'layout: default\n'
@@ -1679,9 +1856,17 @@ _generateCategoryPages() {
             printf 'nav_order: %d\n' "${catOrder}"
             printf 'has_children: true\n'
             printf '%s\n' '---'
+            [[ -n ${_idxHomeCategoryIntros[${category}]:-} ]] &&
+                printf '\n# %s\n\n%s\n' "${category}" "${_idxHomeCategoryIntros[${category}]}"
         } > "${outFile}"
         (( catOrder++ ))
     done
+    for outFile in "${_idxDocsDir}"/api/*.md; do # a category page for a category no longer on the home page
+        [[ -v current[${outFile}] ]] && continue
+        grep -qx 'has_children: true' "${outFile}" && grep -qx 'parent: API Reference' "${outFile}" || continue
+        rm -f "${outFile}" && show "Removed" path "${outFile}" "(no longer a category)"
+    done
+    return 0
 }
 
 # Generate a single per-library Jekyll documentation page
@@ -1740,14 +1925,19 @@ _generateLibraryPage() {
             printf 'See [%s](#%s) below for details.\n\n' "${notesHeading}" "${notesAnchor}"
         fi
 
+        local audience; audience=${ _libraryAudienceNote "${libFile}" "${projectName}"; }
+        [[ -n ${audience} ]] && printf '> %s\n\n' "${audience}"
+
         local _hasCategories=0 _scanLine
         while IFS= read -r _scanLine; do
             [[ "${_scanLine}" == '# ◇'* ]] && break
             [[ "${_scanLine}" =~ ^#[[:space:]]([A-Z][A-Z\&\ ]+)$ ]] && { _hasCategories=1; break; }
         done < "${libFile}"
-        (( _hasCategories )) || printf '## Functions\n\n'
-
-        _extractFunctions "${libFile}" "${projectName}" "${libraryName}"
+        local functions; functions=${ _extractFunctions "${libFile}" "${projectName}" "${libraryName}"; }
+        (( _hasCategories )) || functions=$'## Functions\n\n'"${functions}"
+        local -a tableArgs=()
+        _libraryHeaderHas "${libFile}" sort && tableArgs+=(--sort)
+        _addFunctionTables "${tableArgs[@]}" "${functions}"
 
         if [[ -n "${notesBlock}" ]]; then
             printf '\n%s\n' "${notesBlock}"
@@ -1755,6 +1945,129 @@ _generateLibraryPage() {
     } > "${outFile}"
 
     show "Generated" path "${outFile}"
+}
+
+# Succeeds if a library's header, before its first function, has the directive line '#@NAME', e.g. #@sort.
+# Args: libFile name
+_libraryHeaderHas() {
+    local line
+    while IFS= read -r line; do
+        [[ ${line} == "#@$2" ]] && return 0
+        [[ ${line} =~ ^[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*\(\) || ${line} == '# ◇'* ]] && return 1
+    done < "$1"
+    return 1
+}
+
+# Outputs the text of a header directive line '#@NAME TEXT' in a library's header (before its first function), e.g. the
+# TEXT of '#@audience TEXT'. Returns 1 if there is none. Args: libFile name
+_libraryHeaderValue() {
+    local line
+    while IFS= read -r line; do
+        [[ ${line} == "#@$2 "* ]] && { echo "${line#"#@$2 "}"; return 0; }
+        [[ ${line} =~ ^[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*\(\) || ${line} == '# ◇'* ]] && return 1
+    done < "$1"
+    return 1
+}
+
+# Outputs who a library is for, as a markdown line, if its header says: for #@internal, that it is part of the project's
+# implementation and not for scripts; for '#@audience TEXT', the TEXT. Outputs nothing otherwise.
+# Args: libFile projectName
+_libraryAudienceNote() {
+    local text
+    if _libraryHeaderHas "$1" internal; then
+        echo "**Internal:** this library is part of $2's own implementation. Its functions are not meant to be called" \
+             "from your scripts, and may change in any release."
+    elif text=${ _libraryHeaderValue "$1" audience; }; then
+        echo "**${text%%:*}:**${text#*:}"
+    fi
+    return 0
+}
+
+# Prints a library page's function docs with tables added: under each '## ' section heading, a table of the section's
+# functions ('### name()'), each linking to its doc, with the first sentence of the doc; and, if there is more than one
+# section, a table of the sections before the first, each linking to its heading. The functions are in source order,
+# or with --sort (for a library whose header has #@sort), sorted by name, in both the tables and the docs. Anchors are
+# made as kramdown makes heading ids: lowercased, with spaces as hyphens and other characters that are not letters,
+# digits or hyphens removed.
+# Args: [--sort] functionsMarkdown
+_addFunctionTables() {
+    local sorted=0
+    [[ $1 == --sort ]] && { sorted=1; shift; }
+    local -a lines=() titles=() rows=()
+    mapfile -t lines <<< "$1"
+    local -i i j n=-1 count=${#lines[@]}
+    local line name description anchor tail
+    for (( i = 0; i < count; i++ )); do
+        line="${lines[i]}"
+        if [[ ${line} == '## '* ]]; then
+            titles+=("${line#'## '}")
+            rows+=('')
+            (( n++ ))
+        elif (( n >= 0 )) && [[ ${line} =~ ^'### '([a-zA-Z_][a-zA-Z0-9_]*)'()'$ ]]; then
+            name="${BASH_REMATCH[1]}" description=''
+            for (( j = i + 1; j < count; j++ )); do # the doc's first paragraph
+                [[ -z ${lines[j]} ]] && { [[ -n ${description} ]] && break; continue; }
+                [[ ${lines[j]} == '*'* || ${lines[j]} == '|'* || ${lines[j]} == '#'* || ${lines[j]} == '`'* ]] && break
+                description+="${description:+ }${lines[j]}"
+            done
+            if [[ ${description} =~ [.!?]\ +[A-Z] ]]; then # keep the first sentence: up to the first such break
+                description="${description%%"${BASH_REMATCH[0]}"*}${BASH_REMATCH[0]:0:1}"
+            fi
+            if (( ${#description} > 120 )) && [[ ${description:20} =~ (:|\ —|;)\  ]]; then # a long one: its first clause
+                tail="${description:20}"
+                description="${description:0:20}${tail%%"${BASH_REMATCH[0]}"*}."
+            fi
+            description="${description//|/\\|}"
+            rows[n]+="${name}"$'\t'"| [**${name}**](#${name,,}) | ${description} |"$'\n'
+        fi
+    done
+
+    if (( ${#titles[@]} > 1 )); then
+        printf '| | |\n|---|---|\n'
+        for (( n = 0; n < ${#titles[@]}; n++ )); do
+            anchor="${titles[n],,}"
+            anchor="${anchor//[^a-z0-9 -]/}"
+            anchor="${anchor// /-}"
+            j=${ printf '%s' "${rows[n]}" | grep -c $'\t'; }
+            printf '| [**%s**](#%s) | %s |\n' "${titles[n]}" "${anchor}" "${ plural ${j} function; }"
+        done
+        printf '{: .list-table}\n\n'
+    fi
+
+    n=-1
+    for (( i = 0; i < count; i++ )); do
+        printf '%s\n' "${lines[i]}"
+        [[ ${lines[i]} == '## '* ]] || continue
+        (( n++ ))
+        [[ -n ${rows[n]} ]] || continue
+        printf '\n| | |\n|---|---|\n'
+        if (( sorted )); then
+            printf '%s' "${rows[n]}" | sort -f -t $'\t' -k1,1 | cut -f2-
+        else
+            printf '%s' "${rows[n]}" | cut -f2-
+        fi
+        printf '{: .list-table}\n'
+        (( sorted )) || continue
+
+        # The section's docs, sorted by function name: each from its '### name()' line to the next, or the section's end
+        local -a blocks=() names=()
+        local -i b=-1
+        for (( i++; i < count; i++ )); do
+            [[ ${lines[i]} == '## '* ]] && break
+            if [[ ${lines[i]} =~ ^'### '([a-zA-Z_][a-zA-Z0-9_]*)'()'$ ]]; then
+                (( b++ ))
+                names[b]="${BASH_REMATCH[1]}"
+                blocks[b]=''
+            fi
+            (( b >= 0 )) && blocks[b]+="${lines[i]}"$'\n'
+            (( b >= 0 )) || printf '%s\n' "${lines[i]}" # e.g. the blank line after the table
+        done
+        (( i-- ))
+        local order
+        while IFS=$'\t' read -r _ order; do
+            printf '%s' "${blocks[order]}"
+        done < <(for (( b = 0; b < ${#names[@]}; b++ )); do printf '%s\t%d\n' "${names[b]}" ${b}; done | sort -f -t $'\t' -k1,1)
+    done
 }
 
 # Extract the library description from the file preamble (before the first # ◇ or function).
@@ -1883,10 +2196,47 @@ _writeCliCommandSection() {
         return
     fi
 
-    local cmdHelp; cmdHelp=${ rayvn "${cmd}" --help 2>&1; }
-    cmdHelp=${ stripAnsi "${cmdHelp}"; }
-    cmdHelp="${cmdHelp//${HOME}/~}"
-    printf '```\n%s\n```\n\n' "${cmdHelp}"
+    printf '```\n%s\n```\n\n' "${ _cliCommandHelp rayvn "rayvn ${cmd}"; }"
+}
+
+# Replaces each generated help block in cli/index.md with the command's current help, so that the page keeps up with
+# changes to the command's spec docs. A generated block is a ``` block straight after a '### CMD' heading (blank lines
+# aside) that contains 'Usage: rayvn CMD', or after '## Usage', for 'rayvn --help'; hand-written sections are left
+# alone. The file is written only if a block
+# changed. Args: outFile
+_refreshCliHelpBlocks() {
+    local outFile="$1"
+    local -a lines=() out=() helpLines=()
+    mapfile -t lines < "${outFile}"
+    local -i i=0 j n=${#lines[@]} first count refreshed=0
+    local cmd block help
+    while (( i < n )); do
+        out+=("${lines[i]}")
+        (( i++ ))
+        if [[ ${lines[i - 1]} == '## Usage' ]]; then
+            cmd=''
+        elif [[ ${lines[i - 1]} =~ ^###[[:space:]]+([a-z][a-z-]*)[[:space:]]*$ ]]; then
+            cmd=${BASH_REMATCH[1]}
+        else
+            continue
+        fi
+        while (( i < n )) && [[ -z ${lines[i]} ]]; do out+=(''); (( i++ )); done
+        (( i < n )) && [[ ${lines[i]} == '```' ]] || continue
+        for (( j = i + 1; j < n; j++ )); do [[ ${lines[j]} == '```' ]] && break; done
+        (( j < n )) || continue
+        first=$(( i + 1 )); count=$(( j - i - 1 ))
+        block=${ printf '%s\n' "${lines[@]:${first}:${count}}"; }
+        [[ ${block} =~ Usage:\ rayvn${cmd:+ ${cmd}}([[:space:]]|$) ]] || continue
+        help=${ _cliCommandHelp rayvn "rayvn${cmd:+ ${cmd}}"; }
+        [[ ${help} == "${block}" ]] && continue
+        mapfile -t helpLines <<< "${help}"
+        out+=('```' "${helpLines[@]}" '```')
+        (( refreshed++ ))
+        i=$(( j + 1 ))
+    done
+    (( refreshed )) || return 0
+    printf '%s\n' "${out[@]}" > "${outFile}"
+    show "Refreshed the help of ${refreshed} command${ (( refreshed == 1 )) && echo '' || echo s; } in cli/index.md"
 }
 
 # Parse command names from rayvn --help into the named array.
@@ -1926,14 +2276,70 @@ _updateCliPageCommands() {
         [[ -z "${existingCmds[${cmd}]:-}" ]] && newCmds+=("${cmd}")
     done
 
+    _addCliTableRows "${outFile}"
+    _refreshCliHelpBlocks "${outFile}"
     (( ${#newCmds[@]} == 0 )) && return 0
 
+    local last; last=${ tail -n 1 "${outFile}"; }
+    [[ -z ${last} ]] || echo >> "${outFile}" # a blank line before the first new heading
     for cmd in "${newCmds[@]}"; do
         _writeCliCommandSection "${cmd}" >> "${outFile}"
     done
 
     local count=${#newCmds[@]}
     show "Added ${count} new command section${ (( count == 1 )) && echo '' || echo s; } to cli/index.md"
+}
+
+# Adds a row to the table under '## Commands' in a CLI page, before its '{: .list-table}' line, for each command in the
+# binary's --help that has none, with the description from --help. A row links to the command's section: '#CMD' on
+# rayvn's page; on another project's, the first heading for the command, e.g. '### valt archive create' for archive.
+# Does nothing if the page has no such table.
+# Args: outFile [binary projectName]
+_addCliTableRows() {
+    local outFile="$1" binary="${2:-rayvn}" projectName="${3:-}"
+    local -a lines=()
+    mapfile -t lines < "${outFile}"
+
+    local -i i end=-1 inCommands=0
+    local -A rows=()
+    for (( i = 0; i < ${#lines[@]}; i++ )); do
+        if [[ ${lines[i]} == '## Commands' ]]; then
+            inCommands=1
+        elif (( inCommands )); then
+            [[ ${lines[i]} =~ ^'| [**'([a-z][a-z-]*)'**]' ]] && rows["${BASH_REMATCH[1]}"]=1
+            [[ ${lines[i]} == '{: .list-table}' ]] && { end=i; break; }
+            [[ ${lines[i]} == '#'* ]] && break
+        fi
+    done
+    (( end >= 0 )) || return 0
+
+    local helpText; helpText=${ _cliCommandHelp "${binary}" "${projectName:-rayvn}"; }
+    local line cmd description anchor heading inHelpCommands=0
+    local -a added=()
+    while IFS= read -r line; do
+        [[ ${line} =~ ^Commands ]] && { inHelpCommands=1; continue; }
+        [[ ${line} =~ ^Options ]] && inHelpCommands=0
+        if (( inHelpCommands )) && [[ ${line} =~ ^[[:space:]]+([a-z][a-z-]*)[[:space:]]+(.+)$ ]]; then
+            cmd="${BASH_REMATCH[1]}" description="${BASH_REMATCH[2]}"
+            [[ -v rows["${cmd}"] ]] && continue
+            anchor="${cmd}"
+            if [[ -n ${projectName} ]]; then
+                anchor="${projectName}-${cmd}"
+                for heading in "${lines[@]}"; do
+                    if [[ ${heading} == "### ${projectName} ${cmd}" || ${heading} == "### ${projectName} ${cmd} "* ]]; then
+                        anchor="${heading#'### '}"; anchor="${anchor// /-}"
+                        break
+                    fi
+                done
+            fi
+            added+=("| [**${cmd}**](#${anchor}) | ${description} |")
+            show "Added" bold "${cmd}" "to the Commands table in" path "${outFile}"
+        fi
+    done <<< "${helpText}"
+    (( ${#added[@]} )) || return 0
+
+    lines=("${lines[@]:0:${end}}" "${added[@]}" "${lines[@]:${end}}")
+    printf '%s\n' "${lines[@]}" > "${outFile}" || fail "could not write" path "${outFile}"
 }
 
 # Compute a short hash of a string using shasum

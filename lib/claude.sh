@@ -2,6 +2,7 @@
 
 # The guide for Claude Code on working with rayvn projects.
 # Use via: require 'rayvn/claude'
+#@internal
 
 # ◇ Render the rayvn guide for Claude Code into the rayvn config directory, from etc/claude/rayvn.md with a table of
 #   the rayvn projects on this system (development checkouts whose bin directory is on PATH). The file is only written

@@ -2,6 +2,7 @@
 
 # Typing simulation at a given WPM with human-like jitter.
 # Use via: require 'rayvn/typist'
+#@internal
 #
 # WPM * 5 chars/word / 60 sec = chars/sec; base interval = 1000 / (WPM*5/60) ms
 #

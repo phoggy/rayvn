@@ -26,6 +26,10 @@ main() {
     testFlushDocSectionNotes
     testSyncSharedPagesFiles
     testRefreshProjectCliPage
+    testAddFunctionTables
+    testLibraryAudience
+    testHomeCategoryIntros
+    testSitesIndex
     testLibraryDescriptionStopsAtNotes
     testRunPagesHook
 }
@@ -355,7 +359,7 @@ declare -gA cliSpec=(
     ['stop']='stop(--help|-h)'
 )
 case "$1" in
-    --help) echo; echo "Usage: demo COMMAND (home ${HOME}, user ${USER})"; echo ;;
+    --help) echo; echo "Usage: demo COMMAND (home ${HOME}, user ${USER})"; echo; echo Commands; echo; echo '    go    Go now.'; echo '    stop  Stop.'; echo ;;
     go) echo "Usage: demo go" ;;
     stop) echo "Usage: demo stop" ;;
 esac
@@ -363,18 +367,90 @@ DEMO
     chmod +x "${root}/bin/demo" || fail
     declare -gA _rayvnProjects["demo::project"]="${root}"
     local page="${root}/cli.md"
-    printf '%s\n' '# demo CLI' '' 'Written by hand.' '' '## Usage' '' '```' 'old usage' '```' '' '### demo go' '' '```' 'old' \
+    printf '%s\n' '# demo CLI' '' 'Written by hand.' '' '## Usage' '' '```' 'old usage' '```' '' '## Commands' '' '| | |' '|---|---|' \
+        '| [**go**](#demo-go) | Go now. |' '{: .list-table}' '' '### demo go' '' '```' 'old' \
         '```' '' '### demo gone' '' '```' '```' '' '## Recovery' '' 'Kept.' > "${page}"
 
     local output; output=${ _refreshProjectCliPage demo "${page}" 2>&1; }
     local content; content=${ cat "${page}"; }
     assertContains 'Written by hand.' "${content}"
-    assertContains $'```\nUsage: demo COMMAND (home ~, user alex)\n```' "${content}" "the help, run with a temporary home"
+    assertContains $'```\nUsage: demo COMMAND (home ~, user alex)\n\nCommands\n\n    go    Go now.\n    stop  Stop.\n```' "${content}" "the help, run with a temporary home"
+    assertContains $'| [**go**](#demo-go) | Go now. |\n| [**stop**](#demo-stop) | Stop. |\n{: .list-table}' "${content}" \
+        "a row added for a command missing from the Commands table"
     assertContains $'### demo go\n\n```\nUsage: demo go\n```' "${content}"
     assertContains $'## Other Commands\n\n### demo stop\n\n```\nUsage: demo stop\n```\n\n## Recovery' "${content}"
     assertContains 'Kept.' "${content}"
     assertContains 'demo gone' "${output}" "a command no longer in the cliSpec must be reported"
     unset "_rayvnProjects[demo::project]"
+}
+
+# A library page gets a table of each section's functions, with each doc's first sentence (or, for a long one, its
+# first clause), and a table of the sections when it has more than one; functions are in source order, or with --sort
+# (#@sort in the library's header) sorted by name, in the tables and the docs alike
+
+testAddFunctionTables() {
+    local functions=$'## Output & Error Functions\n\n### show()\n\nShow text. More detail.\n\n### fail()\n\nPrint an error\nand exit.\n\n'
+    functions+=$'## Time Functions\n\n### timeStamp()\n\nOutputs a timestamp, e.g. now | later: as a string, which is long enough to be cut at its first clause break, '
+    functions+=$'as this one is, being well over the limit.\n'
+    local page; page=${ _addFunctionTables "${functions}"; }
+    assertContains $'| [**Output & Error Functions**](#output--error-functions) | 2 functions |\n' "${page}"
+    assertContains $'## Output & Error Functions\n\n| | |\n|---|---|\n| [**show**](#show) | Show text. |\n| [**fail**](#fail) | Print an error and exit. |\n{: .list-table}\n\n### show()' "${page}" "source order"
+    assertContains '| [**timeStamp**](#timestamp) | Outputs a timestamp, e.g. now \| later. |' "${page}"
+    page=${ _addFunctionTables --sort "${functions}"; }
+    assertContains $'|---|---|\n| [**fail**](#fail) | Print an error and exit. |\n| [**show**](#show) | Show text. |\n{: .list-table}\n\n### fail()\n\nPrint an error\nand exit.\n\n### show()\n\nShow text. More detail.\n\n## Time Functions' "${page}" "sorted, docs too"
+    page=${ _addFunctionTables $'## Functions\n\n### timeStamp()\n\nOutputs a timestamp.\n'; }
+    assertContains $'## Functions\n\n| | |\n|---|---|\n| [**timeStamp**](#timestamp) | Outputs a timestamp. |\n{: .list-table}' "${page}"
+    [[ ${page} != *'1 function |'* ]] || fail "a single section needs no table of sections"
+
+    local lib; lib=${ makeTempFile; }
+    printf '%s\n' '# A library.' '#@sort' '' 'one() {' '}' '#@other' > "${lib}"
+    assertTrue "#@sort in the header" _libraryHeaderHas "${lib}" sort
+    assertFalse "a directive after the first function is not in the header" _libraryHeaderHas "${lib}" other
+}
+
+# #@internal and #@audience in a library's header: a note on its page and in the indexes, and (internal) in the compact
+# index, whose descriptions are each function's own, not the library's header
+
+testLibraryAudience() {
+    local lib; lib=${ makeTempFile; }
+    printf '%s\n' '# A library that mentions ◇ docs.' "# Use via: require 'proj/lib'" '#@internal' '' '# ◇ Does foo.' '' \
+        'foo() {' '    :; echo' '}' > "${lib}"
+    assertContains "**Internal:** this library is part of proj's own implementation." "${ _libraryAudienceNote "${lib}" proj; }"
+    assertEqual 'foo - proj/lib (internal) - Does foo.' "${ _extractFunctionsCompact "${lib}" proj lib; }"
+
+    printf '%s\n' '# A library.' '#@audience For writing plugins: the hooks.' '' 'foo() {' '    :; echo' '}' > "${lib}"
+    assertEqual 'For writing plugins: the hooks.' "${ _libraryHeaderValue "${lib}" audience; }"
+    assertEqual '**For writing plugins:** the hooks.' "${ _libraryAudienceNote "${lib}" proj; }"
+    assertEqual 'foo - proj/lib - foo' "${ _extractFunctionsCompact "${lib}" proj lib | gsed 's/ - [^-]*$/ - foo/'; }"
+
+    printf '%s\n' '# A library.' '' 'foo() {' '    :; echo' '}' > "${lib}"
+    assertEqual '' "${ _libraryAudienceNote "${lib}" proj; }" "a library for any script has no note"
+}
+
+# A paragraph between a category heading and its table on a site's home page introduces the category
+
+testHomeCategoryIntros() {
+    local dir; dir=${ makeTempDir; }
+    printf '%s\n' '## Libraries' '' '### Scripting' '' '| Library | Description |' '|---|---|' '| [p/a](/p/api/p-a) | A. |' '' \
+        '### Internals' '' 'These implement p.' 'Not for scripts.' '' '| Library | Description |' '|---|---|' \
+        '| [p/b](/p/api/p-b) | B. |' > "${dir}/index.md"
+    local _idxDocsDir="${dir}"
+    _loadHomePageDescriptions
+    assertEqual 'Scripting Internals' "${_idxHomeCategoryList[*]}"
+    assertEqual 'Internals' "${_idxHomePageCategories[p/b]}"
+    assertEqual '' "${_idxHomeCategoryIntros[Scripting]:-}"
+    assertEqual 'These implement p. Not for scripts.' "${_idxHomeCategoryIntros[Internals]}"
+}
+
+# The index page that viewSites serves at / lists each site
+
+testSitesIndex() {
+    local file; file=${ makeTempFile; }
+    _writeSitesIndex "${file}" '<li><a href="/a/">a</a><span>A.</span></li>' '<li><a href="/b/">b</a><span>B.</span></li>'
+    local html; readFile "${file}" html
+    assertContains '<title>rayvn sites</title>' "${html}"
+    assertContains $'<ul>\n<li><a href="/a/">a</a><span>A.</span></li>\n<li><a href="/b/">b</a><span>B.</span></li>\n</ul>' "${html}"
+    assertContains 'prefers-color-scheme: dark' "${html}"
 }
 
 # A library's description is the header before any #@notes block, not the notes' last paragraph, and without its

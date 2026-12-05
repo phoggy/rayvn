@@ -8,6 +8,10 @@
 require() {
     while (( $# > 0 )); do
         local qualifiedName="$1"
+        if [[ ${qualifiedName} != ?*/?* ]]; then
+            ${_rayvnRequireFailHandler:-fail} "Not a library name: '${qualifiedName}' (use PROJECT/LIBRARY, e.g. rayvn/prompt)"
+            shift; continue
+        fi
         local projectName="${qualifiedName%/*}"
         local libraryName="${qualifiedName#*/}"
         local libraryKey="${projectName}_${libraryName}"
@@ -278,6 +282,7 @@ stackTrace() {
     local indent='    '
     (( depth - start == 1 )) && indent=''
     [[ $1 ]] && { echo "$*"; echo; }
+    local i
     for (( i = start; i < depth; i++ )); do
         echo "${indent}${FUNCNAME[${i}]} ${BASH_SOURCE[${i}]}:${BASH_LINENO[${i} - 1]} -> ${FUNCNAME[${i} - 1]}()"
     done
@@ -377,7 +382,9 @@ configure() {
     while (( $# > 0 )); do
         case "$1" in
             -a | --add) shift; IFS=',' read -r -a split <<< "$1"; projects+=("${split[@]}") ;;
-            */*) [[ "${1:0:1}" != '/' ]] && { [[ "$1" != 'rayvn/core' ]] || (( rayvnTest_DeferCore )); } && _required+=("$1") ;;
+            -* | /*) ;; # an option or an absolute path, e.g. a script's argument passed through by a bare source
+            rayvn/core) (( rayvnTest_DeferCore )) && _required+=("$1") ;;
+            *) _required+=("$1") ;; # require fails if it is not PROJECT/LIBRARY
         esac
         shift
     done
@@ -472,14 +479,15 @@ fi
 # a project/library. Read the actual source statement from the caller and ignore the
 # inherited args if none were literally written. Any line that cannot be confidently
 # matched is treated as passing explicit args, preserving normal behavior for forms
-# like 'source rayvn.up "${libs[@]}"'. Note: in the inherited case the positional
+# like 'source rayvn.up "${libs[@]}"'. A bare source may be followed by redirections, or by
+# ;, && or || and another command, e.g. 'source rayvn.up &> /dev/null || exit'. Note: in the inherited case the positional
 # parameters are *shared* with the caller, so they must never be modified here.
 
 declare -g _rayvnUpBareSource=0
 if (( $# > 0 )) && [[ -f "${BASH_SOURCE[1]:-}" ]]; then
     declare -ga _rayvnUpSourceLine=()
     mapfile -t -s $(( BASH_LINENO[0] - 1 )) -n 1 _rayvnUpSourceLine < "${BASH_SOURCE[1]}"
-    [[ "${_rayvnUpSourceLine[0]}" =~ ^[[:space:]]*(source|\.)[[:space:]]+[^[:space:]]*rayvn\.up[[:space:]]*(#.*)?$ ]] && _rayvnUpBareSource=1
+    [[ "${_rayvnUpSourceLine[0]}" =~ ^[[:space:]]*(source|\.)[[:space:]]+[^[:space:]]*rayvn\.up[[:space:]]*([;&|<>#]|[0-9]+[<>]|$) ]] && _rayvnUpBareSource=1 # lint-ok
     unset _rayvnUpSourceLine
 fi
 

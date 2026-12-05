@@ -3,6 +3,7 @@
 # Terminal screenshots: a command's output, with the colors and styles a terminal shows, as an SVG image, e.g. for a
 # README, where code blocks cannot show color.
 # Use via: require 'rayvn/screenshot'
+#@internal
 
 #@notes
 # ## Declaring screenshots

@@ -47,7 +47,7 @@ __rayvnComplete() {
             (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
             ;;
         "docs update")
-            [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--delay --dry-run --help --lib --missing-only --regen --since --stale-only --yes -h -y" -- "${cur}")); return; }
+            [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--delay --dry-run --help --missing-only --regen --since --stale-only --yes -h -y" -- "${cur}")); return; }
             local _relIdx=$(( cword - 3 ))
             (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
             ;;
@@ -98,9 +98,9 @@ __rayvnComplete() {
                     (( _relIdx == 0 )) && { COMPREPLY=($(compgen -W "project script library test" -- "${cur}")); return; }
                     ;;
                 pages)
-                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--dir --help --publish --record --setup --view -h" -- "${cur}")); return; }
+                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--dir --help --port --publish --record --setup --view -h" -- "${cur}")); return; }
                     local _relIdx=$(( cword - 2 ))
-                    (( _relIdx == 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 projects)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help -h" -- "${cur}")); return; }

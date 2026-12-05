@@ -3,26 +3,40 @@
 ![rayvn](etc/rayvn6.png)
 # rayvn
 
-rayvn lets you create and maintain bash 5.3+ programs the way you would in other languages:
+rayvn is an SDK for bash 5.3+, enabling you to create and maintain bash programs the way you would in other
+languages:
 
 - use shared libraries, loaded with one line: built-in, your own or from other projects
 - create projects, scripts, libraries and tests from templates
 - run tests and lint
-- generate docs and web sites
+- try functions interactively in a [rayvn shell](#trying-rayvn-functions)
+- generate and update function doc comments with Claude, and audit them for missing or stale ones
+- generate documentation sites for GitHub Pages from doc comments, like those for [rayvn](https://rayvn.ink/rayvn/),
+  [valt](https://rayvn.ink/valt/) and [wardn](https://rayvn.ink/wardn/)
 - release to GitHub, Homebrew and Nix
 
-bash is everywhere, stable and small, and has been maintained and improved for decades; rayvn adds what larger
-programs need, and makes it easy to write polished, high-quality ones, with:
+rayvn also adds what larger programs need, and makes it easy to write polished, high-quality ones, with built-in
+libraries for:
 
 - styled output with color themes
 - interactive prompts and spinners
-- generated argument parsing, with usage and shell completions
 - configuration files
 - keychain secrets and OAuth
 - secure (RAM-backed) temporary files
 - error handling and debug tracing
-- documentation sites on GitHub Pages, generated from doc comments, like those for [rayvn](https://rayvn.ink/rayvn/),
-  [valt](https://rayvn.ink/valt/) and [wardn](https://rayvn.ink/wardn/)
+- argument parsing for larger CLI programs (subcommands and many options), generated from a spec, with usage and
+  shell completions
+
+**Why bash?** It is used everywhere, is stable and small, and has been maintained and improved for decades. Programming
+languages come and go, but bash is reliably available: programs written in it can be counted on to work far into the
+future (an important design goal for secure archives and backups created by [valt](https://rayvn.ink/valt/) and
+[wardn](https://rayvn.ink/wardn/)).
+
+**Why bash 5.3?** This release added some important performance improvements, most notably the new command substitution
+syntax `${ cmd; }`. The old syntax `$( cmd )` *always* creates a pipe and forks a subshell (the really expensive step)
+while the new syntax does not: it runs builtins and functions in the current shell (so, unlike `$( )`, they can change
+its state), only forking for external commands and pipelines. rayvn's `lint` command flags any uses of the old syntax,
+and with `--fix` converts those where that is safe.
 
 ## First Look
 
@@ -68,6 +82,24 @@ main "$@"
 
 rayvn can be installed with [Homebrew](https://brew.sh) or [Nix](https://nixos.org/): see
 [Install with Homebrew](#install-with-homebrew) or [Install with Nix](#install-with-nix) below.
+
+## Trying rayvn functions
+
+The quickest way to experiment with rayvn functions is a rayvn shell: a bash shell, started from yours, with rayvn and
+any libraries you name already loaded (`rayvn/core` always is):
+
+```bash
+rayvn shell rayvn/prompt
+```
+
+Call functions at its prompt to see what they do. Its prompt and the terminal's title start with `rayvn`. Functions such
+as `fail` exit, so one that fails ends the rayvn shell rather than yours, and you are back in your own shell, told why;
+`exit` or ctrl-d leaves it too.
+
+Use `rayvn functions <library>` to list functions in a library. The unqualified name is ok here, so
+`rayvn functions prompt` works.
+
+See it in action on the [CLI page](https://rayvn.ink/rayvn/cli/#shell).
 
 ## Developing With rayvn
 
@@ -251,7 +283,7 @@ $ my-rayvn-app --debug-tty /dev/ttys001
 
 Using .debug.tty file:
 ```bash
-# Terminal 1: Write your tty to the file
+# Terminal 1: Write your tty to the file (or start a rayvn shell with: rayvn shell --tty)
 $ tty > ~/.debug.tty
 
 # Terminal 2: Run your script

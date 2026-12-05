@@ -2,6 +2,7 @@
 
 # Manages rayvn-central project registration.
 # Use via: require 'rayvn/central'
+#@internal
 
 # ◇ Request registration of a rayvn project name on rayvn-central.
 #

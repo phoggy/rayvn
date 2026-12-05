@@ -245,6 +245,8 @@ $ my-rayvn-app --debug-tty .
     - Load the compact index into context when writing bash scripts
     - Scan it before writing code to check if library functions exist for what you're about to do
     - Prefer library functions over reinventing functionality (e.g., `ensureDir` instead of `mkdir -p`)
+    - Libraries marked `(internal)`, e.g. `rayvn/lint (internal)`, implement a project's own commands: use them only
+      when working on that project, never in other scripts
     - The verbose index at `${rayvnConfigDir}/rayvn-functions.md` has full documentation if needed
     - `rayvn index PROJECT...` updates both indexes (and this guide); run it when libraries change or when asked
   - **Running scripts**: Project bin directories are on PATH, so run scripts by name (e.g. `rayvn new script`), not

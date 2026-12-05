@@ -43,7 +43,7 @@ _rayvn() {
                 'new:Create a new project, library, script or test, or a kind of file a project it depends on offers, from a template.'
                 'create:Create a new project, library, script or test, or a kind of file a project it depends on offers, from a template.'
                 'pages:Generate and preview the project'\''s gh-pages site.'
-                'projects:Show info for one or more projects.'
+                'projects:List the rayvn projects found from the PATH, checked out or installed, with their versions and roots.'
                 'register:Stake a claim on a project name on rayvn central.'
                 'release:Create a versioned GitHub release for the current directory'\''s project. The GitHub repository is derived from'
                 'screenshots:Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands'\'' output, with the'
@@ -81,7 +81,6 @@ _rayvn() {
                                     '(--delay)'--delay'[Seconds to sleep between API calls to avoid rate limits.]:delay:' \
                                     '(--dry-run)'--dry-run'[Print each proposed change as a diff, without writing any changes.]' \
                                     '(--help -h)'{--help,-h}'[Print this help message.]' \
-                                    '(--lib)'--lib'[Limit to a single library by name.]:lib:' \
                                     '(--missing-only)'--missing-only'[Only process functions missing a ◇ doc comment.]' \
                                     '(--regen)'--regen'[Regenerate docs for all public functions, not just missing/stale.]' \
                                     '(--since)'--since'[Skip functions updated within this duration (e.g. '\''30m'\'', '\''2h'\'', '\''1d'\'').]:since:' \
@@ -155,11 +154,12 @@ _rayvn() {
                     _arguments \
                     '(--dir)'--dir'[Output directory (default: project'\''s configured worktree).]:dir:' \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
+                    '(--port)'--port'[The port to serve on with --view (default: 4000).]:port:' \
                     '(--setup --record --publish --view)'--publish'[Generate pages, then commit and push to gh-pages.]' \
                     '(--setup --record --publish --view)'--record'[Re-record asciinema casts; optionally filter by cast ID(s), all if omitted.]:record:' \
                     '(--setup --record --publish --view)'--setup'[First-time setup: create gh-pages branch, worktree, and workflow.]' \
                     '(--setup --record --publish --view)'--view'[Generate pages, then serve locally with Jekyll.]' \
-                    '1:PROJECT:_rayvn_projects'
+                    '*:PROJECT...:_rayvn_projects'
                     ;;
                 projects)
                     _arguments \

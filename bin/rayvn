@@ -10,7 +10,8 @@ usage() {
     echo
     echo "Commands"
     echo
-    echo "    new TYPE NAME    Create a new project, library, script or test, or a kind of file a dependency offers."
+    echo "    new TYPE NAME    Create a project, library, script or test, or a file a dependency offers."
+    echo "    projects         List rayvn projects."
     echo "    libraries        List libraries."
     echo "    functions        List functions."
     echo "    test             Run tests."
@@ -87,8 +88,8 @@ declare -gA cliSpec=(
     #   PROJECT...  Project names (default: current project).
     ['build']='build(--help|-h *)'
 
-    # Show info for one or more projects.
-    #   PROJECT...  Project names (default: current project).
+    # List the rayvn projects found from the PATH, checked out or installed, with their versions and roots.
+    #   PROJECT...  Project names (default: all of them).
     ['projects']='projects(--help|-h *)'
 
     # List all libraries for one or more projects.
@@ -96,12 +97,12 @@ declare -gA cliSpec=(
     ['libraries']='libraries(--help|-h *)'
 
     # List public functions for project libraries.
-    #   ARGS...  PROJECT/LIBRARY qualified names, or project names optionally followed by library names.
+    #   ARGS...  PROJECT/LIBRARY qualified names, or project names optionally followed by library names; a library name alone lists that library in every project that has one.
     #   --all    Also list private (_-prefixed) functions.
     ['functions']='functions(--all --help|-h *)'
 
     # Scan project source files for violations of rayvn's bash requirements.
-    #   PROJECT...  Project names (default: current project); only one may be specified.
+    #   PROJECT...  A project name (default: current project), or files of one project: PROJECT/NAME, or NAME alone in the current project, where NAME is a library, else a bin script, else a test.
     #   --fix       Auto-fix all violations that can be corrected automatically.
     #   --ask       Interactively prompt whether to fix each file with violations.
     ['lint']='lint([--fix|--ask] --help|-h *)'
@@ -128,17 +129,18 @@ declare -gA cliSpec=(
     ['index']='index(--claude --output|-o:str --compact|-c:str --no-compact --no-hash --hash-file:str --help|-h *)'
 
     # Generate and preview the project's gh-pages site.
-    #   PROJECT   Project name (default: current directory's project); only one may be specified.
+    #   PROJECT...  Project name (default: current directory's project); with --view, several may be given, to serve their sites together at /PROJECT/ on one server, as rayvn.ink does, with an index page at /.
     #   --dir     Output directory (default: project's configured worktree).
     #   --record  Re-record asciinema casts; optionally filter by cast ID(s), all if omitted.
     #   --setup   First-time setup: create gh-pages branch, worktree, and workflow.
     #   --publish Generate pages, then commit and push to gh-pages.
     #   --view    Generate pages, then serve locally with Jekyll.
+    #   --port    The port to serve on with --view (default: 4000).
     #
     # Record markup (in any .md file in the pages dir):
     #
     #   <!-- record id="NAME" cmd="COMMAND" [cmd="COMMAND" ...]
-    #        [pre="CMD"] [post="CMD"] [prompt="PS1"] -->
+    #        [pre="CMD"] [post="CMD"] [prompt="PS1"] [env="NAME=VALUE" ...] [type="TEXT" ...] [keys="KEYS"] -->
     #   {% include asciinema.html id="NAME" src="..." %}
     #
     #   Each <!-- record --> comment must be paired with a matching
@@ -149,13 +151,19 @@ declare -gA cliSpec=(
     #   pre=     Optional setup command run before recording (not captured).
     #   post=    Optional cleanup command run after recording (not captured).
     #   prompt=  Optional shell prompt string (PS1) shown during recording.
+    #   env=     An environment variable for the recorded commands only, e.g. HOME=/tmp/demo. Repeatable.
+    #   type=    A line to type into the running command, e.g. a shell, when its output pauses. Repeatable; needs
+    #            a single cmd=, which the last line should end (e.g. exit). A value made only of keys in braces,
+    #            e.g. {right} {enter}, presses them instead, e.g. to answer a prompt.
+    #   keys=    Keys to press in the running command, e.g. a prompt: up, down, left, right, enter, esc,
+    #            space separated. Needs a single cmd=.
     #
     # A project can generate pages of its own: set pagesHook in its rayvn.pkg to an executable (a path relative to
     # the project root), which is run from the project root with the pages dir as its argument, after the docs are
     # generated and before they are published or served. If it fails, so does 'rayvn pages'.
     #
     # The project's terminal screenshots (see 'rayvn screenshots') are updated first, and copied to assets/images.
-    ['pages']='pages(str? --dir:str --record:str* [--setup|--record|--publish|--view] --help|-h)'
+    ['pages']='pages(--dir:str --record:str* [--setup|--record|--publish|--view] --port:+int --help|-h *)'
 
     # Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands' output, with the
     # colors and styles a terminal shows, e.g. for a README (see Declaring screenshots in rayvn/screenshot). Each is
@@ -164,21 +172,20 @@ declare -gA cliSpec=(
     ['screenshots']='screenshots(--help|-h *)'
 
     # Report missing/stale ◇ doc comments.
-    #   PROJECT...  Project names to audit (default: all loaded projects).
+    #   PROJECT...  Project names to audit, or libraries: PROJECT/LIBRARY, or LIBRARY alone in the current project (default: current project, else all loaded projects).
     #   --release   Exit 1 if any public functions are missing ◇ doc comments.
     ['docs audit']='docsAudit(--release --help|-h *)'
 
     # Generate or fix ◇ doc comments via Claude API.
-    #   PROJECT...      Project names to limit scope (default: all loaded projects).
+    #   PROJECT...      Project names to limit scope, or libraries: PROJECT/LIBRARY, or LIBRARY alone in the current project (default: current project, else all loaded projects).
     #   --dry-run       Print each proposed change as a diff, without writing any changes.
     #   --yes           Apply changes without asking. Otherwise, at a terminal, each change is shown as a diff to apply, skip or edit; without one, changes are applied, except those flagged as likely to have lost information.
     #   --regen         Regenerate docs for all public functions, not just missing/stale.
     #   --missing-only  Only process functions missing a ◇ doc comment.
     #   --stale-only    Only process functions with potentially stale docs.
-    #   --lib           Limit to a single library by name.
     #   --since         Skip functions updated within this duration (e.g. '30m', '2h', '1d').
     #   --delay         Seconds to sleep between API calls to avoid rate limits.
-    ['docs update']='docsUpdate(--dry-run --yes|-y --regen --missing-only --stale-only --lib:str --since:str --delay:+int=5 --help|-h *)'
+    ['docs update']='docsUpdate(--dry-run --yes|-y --regen --missing-only --stale-only --since:str --delay:+int=5 --help|-h *)'
 
     # Create a versioned GitHub release for the current directory's project. The GitHub repository is derived from
     # the git 'origin' remote and confirmed before releasing.
@@ -187,7 +194,8 @@ declare -gA cliSpec=(
     ['release']='release(version --yes|-y --help|-h)'
 
     # Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail (or exit)
-    # returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt starts with rayvn.
+    # returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt starts with rayvn. (If
+    # you instead source rayvn.up into your own shell, ctrl-c still just cancels the command line, but a fail exits it.)
     #   LIBRARY...  Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded.
     #   --tty       Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the debug output of a script run with '--debug-tty .' appears here.
     ['shell']='shell(--tty|-t --help|-h *)'
@@ -207,9 +215,68 @@ resolveProjects() {
     local offset=${3:-0}
     local arg
     for arg in "${_args[@]:${offset}}"; do
-        addIfRayvnExecutable "${arg}" _projectsRef || _extraArgsRef+=("${arg}")
+        addIfRayvnProject "${arg}" _projectsRef || _extraArgsRef+=("${arg}")
     done
     (( ${#_projectsRef[@]} > 0 )) || detectCurrentProject _projectsRef
+}
+
+# If a name is that of a rayvn project, registers the project and appends its name to the named array; else returns 1.
+# A project is found from its command on the PATH, or else among those listRayvnProjects finds (e.g. one with no
+# command of its own name). Args: name projectsRef
+
+addIfRayvnProject() {
+    local name="$1"
+    local -n _airpProjectsRef=$2
+    addIfRayvnExecutable "${name}" _airpProjectsRef && return 0
+    loadListedProjects
+    [[ -v _listedProjects[${name}] ]] || return 1
+    _addRayvnProject "${name}" "${_listedProjects[${name}]}"
+    _airpProjectsRef+=("${name}")
+}
+
+# Resolves _args to targets: a project name; PROJECT/NAME, registering the project; or a bare NAME, which is not a
+# project's, as CURRENT/NAME in the current directory's project. Appends each target, and each distinct project, to the
+# named arrays. With no _args, the target is the current project, if any. Whether NAME exists is left to the caller.
+# Args: targetsRef projectsRef
+
+resolveTargets() {
+    local -n _rtTargetsRef=$1
+    local -n _rtProjectsRef=$2
+    local arg project current=''
+    local -a found=()
+    for arg in "${_args[@]}"; do
+        [[ ${arg} == -* ]] && unknownArg "${arg}"
+        if [[ ${arg} == */* ]]; then
+            project="${arg%%/*}"
+            [[ -n ${_rayvnProjects[${project}::project]:-} ]] || addIfRayvnProject "${project}" found ||
+                fail "No rayvn project named" bold literal "${project}" glue error "."
+        elif addIfRayvnProject "${arg}" found || [[ -n ${_rayvnProjects[${arg}::project]:-} ]]; then
+            project="${arg}"
+        else
+            if [[ -z ${current} ]]; then
+                local -a detected=()
+                detectCurrentProject detected
+                (( ${#detected[@]} )) || fail "Unknown project:" blue literal "${arg}" "— is its bin directory in PATH?"
+                current="${detected[0]}"
+            fi
+            project="${current}"
+            arg="${current}/${arg}"
+        fi
+        memberOf "${project}" _rtProjectsRef || _rtProjectsRef+=("${project}")
+        _rtTargetsRef+=("${arg}")
+    done
+    if (( ! ${#_rtTargetsRef[@]} )); then
+        detectCurrentProject _rtProjectsRef
+        _rtTargetsRef=("${_rtProjectsRef[@]}")
+    fi
+}
+
+# Sets the global map _listedProjects, of project names to roots, to the rayvn projects listRayvnProjects finds, once.
+
+loadListedProjects() {
+    [[ -v _listedProjects ]] && return 0
+    declare -gA _listedProjects=()
+    listRayvnProjects _listedProjects
 }
 
 detectCurrentProject() {
@@ -304,7 +371,7 @@ newCmd() {
 themeCmd() {
     require 'rayvn/theme'
     if (( _opts['show'] )); then
-        header "current theme"
+        showHeader "current theme"
         showCurrentTheme
     else
         setTheme
@@ -318,10 +385,17 @@ argsCmd() {
 }
 
 projectsCmd() {
-    local -a projects=() extraArgs=()
-    resolveProjects projects extraArgs
-    echo
+    local -a projects=() names=()
     local project
+    if (( ${#_args[@]} )); then
+        names=("${_args[@]}")
+    else
+        loadListedProjects
+        mapfile -t names < <(printf '%s\n' "${!_listedProjects[@]}" | sort)
+    fi
+    for project in "${names[@]}"; do
+        addIfRayvnProject "${project}" projects || fail "No rayvn project named" bold literal "${project}" glue error "."
+    done
     for project in "${projects[@]}"; do
         printProject "${project}" "${_rayvnProjects[${project}${_projectRootSuffix}]}"
     done
@@ -338,26 +412,57 @@ librariesCmd() {
 
 functionsCmd() {
     local includePrivate="${_opts['all']:-0}"
-    local project
+    local project library
+    local -a qualified=()
     if [[ -n ${_args[0]:-} && ${_args[0]} == */* ]]; then
-        local qualifiedLib library
-        local -a libNames=() libProjects=()
-        for qualifiedLib in "${_args[@]}"; do
-            project="${qualifiedLib%%/*}"
-            library="${qualifiedLib##*/}"
-            libNames+=("${library}")
-            memberOf "${project}" libProjects || libProjects+=("${project}")
-        done
-        for project in "${libProjects[@]}"; do
-            listProjectLibraries "${project}" libNames "${includePrivate}"
-        done
+        qualified=("${_args[@]}")
     else
         local -a projects=() libNames=()
         resolveProjects projects libNames
-        for project in "${projects[@]}"; do
-            listProjectLibraries "${project}" libNames "${includePrivate}"
-        done
+        if (( ${#libNames[@]} && ${#libNames[@]} == ${#_args[@]} )); then
+            for library in "${libNames[@]}"; do # no project named: find each library
+                findLibraries "${library}" qualified
+            done
+        else
+            for project in "${projects[@]}"; do
+                listProjectLibraries "${project}" libNames "${includePrivate}"
+            done
+            return 0
+        fi
     fi
+    local qualifiedLib libraryRoot
+    local -a libraries=() found=()
+    for qualifiedLib in "${qualified[@]}"; do
+        project="${qualifiedLib%%/*}"
+        library="${qualifiedLib##*/}"
+        [[ -n ${_rayvnProjects[${project}${_libraryRootSuffix}]:-} ]] || addIfRayvnProject "${project}" found ||
+            fail "No rayvn project named" bold literal "${project}" glue error "."
+        getLibraries "${project}" libraries
+        memberOf "${library}" libraries || fail "No library named" bold literal "${qualifiedLib}" glue error "."
+        libraryRoot="${_rayvnProjects[${project}${_libraryRootSuffix}]}"
+        listFunctions "${project}" "${library}" "${libraryRoot}/${library}.sh" "${includePrivate}"
+    done
+}
+
+# Appends PROJECT/LIBRARY to the named array for each rayvn project found from the PATH that has a library of the given
+# name, in project order. Fails if none does.
+# Args: library qualifiedRef
+
+findLibraries() {
+    local library="$1"
+    local -n _flQualifiedRef=$2
+    local -a libraries=() found=() projects=()
+    local project
+    loadListedProjects
+    for project in "${!_listedProjects[@]}"; do
+        addIfRayvnProject "${project}" projects || continue
+        [[ -d ${_rayvnProjects[${project}${_libraryRootSuffix}]:-} ]] || continue
+        getLibraries "${project}" libraries
+        memberOf "${library}" libraries && found+=("${project}/${library}")
+    done
+    (( ${#found[@]} )) || fail "No library named" bold literal "${library}" error "in any rayvn project."
+    mapfile -t found < <(printf '%s\n' "${found[@]}" | sort)
+    _flQualifiedRef+=("${found[@]}")
 }
 
 testCmd() {
@@ -398,15 +503,22 @@ pagesCmd() {
     local -a projects=() extraArgs=()
     resolveProjects projects extraArgs
     assertProjectsSpecified projects extraArgs
-    (( ${#projects[@]} == 1 )) || fail "Only one project at a time is supported"
     (( ${#extraArgs[@]} == 0 )) || unknownArg "${extraArgs[0]}"
+    [[ -v _opts['port'] ]] && ! (( _opts['view'] )) && fail "--port is for use with --view"
     require 'rayvn/index'
+    if (( ${#projects[@]} > 1 )); then
+        (( _opts['view'] )) || fail "Only one project at a time is supported, except with --view"
+        [[ -v _opts['dir'] ]] && fail "--dir is for a single project"
+        viewSites --port "${_opts['port']:-4000}" "${projects[@]}"
+        return
+    fi
 
     local -a pagesArgs=()
     [[ -v _opts['dir'] ]] && pagesArgs+=(--dir "${_opts['dir']}")
     (( _opts['setup'] )) && pagesArgs+=(--setup)
     (( _opts['publish'] )) && pagesArgs+=(--publish)
     (( _opts['view'] )) && pagesArgs+=(--view)
+    [[ -v _opts['port'] ]] && pagesArgs+=(--port "${_opts['port']}")
     if [[ -v _opts['record'] ]]; then
         pagesArgs+=(--record)
         pagesArgs+=("${_optListRecord[@]}")
@@ -426,15 +538,15 @@ screenshotsCmd() {
 }
 
 lintCmd() {
-    local -a projects=() extraArgs=()
-    resolveProjects projects extraArgs
-    assertProjectsSpecified projects extraArgs
+    local -a targets=() projects=()
+    resolveTargets targets projects
+    (( ${#projects[@]} )) || fail "A project name is required (e.g. rayvn, valt, wardn)"
     (( ${#projects[@]} == 1 )) || fail "Only one project at a time is supported"
     local fixMode=
     (( _opts['fix'] )) && fixMode='--fix'
     (( _opts['ask'] )) && fixMode='--ask'
     require 'rayvn/lint'
-    runLint ${fixMode} "${projects[@]}"
+    runLint ${fixMode} "${targets[@]}"
 }
 
 collisionsCmd() {
@@ -460,30 +572,27 @@ dependenciesCmd() {
 
 docsAuditCmd() {
     require 'rayvn/function-docs'
-    local -a projects=() extraArgs=()
-    resolveProjects projects extraArgs
-    (( ${#extraArgs[@]} == 0 )) || unknownArg "${extraArgs[0]}"
+    local -a targets=() projects=()
+    resolveTargets targets projects
     local -a auditArgs=()
     (( _opts['release'] )) && auditArgs+=(--release)
-    auditArgs+=("${projects[@]}")
+    auditArgs+=("${targets[@]}")
     auditDocs "${auditArgs[@]}"
 }
 
 docsUpdateCmd() {
     require 'rayvn/function-docs'
-    local -a projects=() extraArgs=()
-    resolveProjects projects extraArgs
-    (( ${#extraArgs[@]} == 0 )) || unknownArg "${extraArgs[0]}"
+    local -a targets=() projects=()
+    resolveTargets targets projects
     local -a updateArgs=()
     (( _opts['dry-run'] )) && updateArgs+=(--dry-run)
     (( _opts['yes'] )) && updateArgs+=(--yes)
     (( _opts['regen'] )) && updateArgs+=(--regen)
     (( _opts['missing-only'] )) && updateArgs+=(--missing-only)
     (( _opts['stale-only'] )) && updateArgs+=(--stale-only)
-    [[ -v _opts['lib'] ]] && updateArgs+=(--lib "${_opts['lib']}")
     [[ -v _opts['since'] ]] && updateArgs+=(--since "${_opts['since']}")
     updateArgs+=(--delay "${_opts['delay']}")
-    updateArgs+=("${projects[@]}")
+    updateArgs+=("${targets[@]}")
     updateDocs "${updateArgs[@]}"
 }
 
@@ -593,7 +702,7 @@ printProject() {
     local projectName="$1"
     local projectRoot="$2"
     local version; version="${ projectVersion "${projectName}" true; }"
-    echo "${version} -> ${projectRoot}"
+    show literal "${version}" "->" path "${projectRoot}"
 }
 
 # Fill the caller's array with the library names of a project. Args: project librariesRef
@@ -615,7 +724,7 @@ getLibraries() {
 printLibraries() {
     local project="$1"
     echo
-    header "${project} libraries"
+    showHeader "${project} libraries"
     local -a libraries=()
     getLibraries "${project}" libraries
     local library
@@ -649,7 +758,7 @@ listFunctions() {
 
     getFunctions "${libraryFile}" functions
 
-    header "${libraryName} functions"
+    showHeader "${libraryName} functions"
 
     for function in "${functions[@]}"; do
         [[ ${function} != _* ]] && show primary "  ${function}"
@@ -1012,6 +1121,7 @@ copyFileAndSubstituteVars() {
         fail "Usage: substituteVars inputFile outputFile <varName> [<varName> ...]"
 
     local sedExprs=()
+    local varName
     for varName in "${varList[@]}"; do
         local value=${!varName}
         # Escape for sed: backslash, ampersand, and delimiter /
@@ -1085,8 +1195,8 @@ docsCmdUsage() {
     echo
     echo "Subcommands:"
     echo
-    option "audit" "Report missing/stale ◇ doc comments." 12
-    option "update" "Generate or fix ◇ doc comments via Claude API." 12
+    showOption "audit" "Report missing/stale ◇ doc comments." 12
+    showOption "update" "Generate or fix ◇ doc comments via Claude API." 12
     echo
     echo "Use 'rayvn docs SUBCOMMAND --help' for details on a specific subcommand."
     bye "$@"
@@ -1121,10 +1231,10 @@ argsCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn args" "SCRIPT [--check]"
     echo
-    option "SCRIPT" "Path to the script to update, or a bare executable name (e.g. 'rayvn'); must contain" 16
-    option "" "a rayvn:args or rayvn:cli annotation." 16
-    option "--check" "Report drift without updating the file." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "SCRIPT" "Path to the script to update, or a bare executable name (e.g. 'rayvn'); must contain" 16
+    showOption "" "a rayvn:args or rayvn:cli annotation." 16
+    showOption "--check" "Report drift without updating the file." 16
+    showOption "-h, --help" "Print this help message." 16
     echo
     echo "Annotation formats:"
     echo
@@ -1156,8 +1266,8 @@ buildCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn build" "[PROJECT...]"
     echo
-    option "PROJECT..." "Project names (default: current project)." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "PROJECT..." "Project names (default: current project)." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F buildCmdUsageExtra > /dev/null && buildCmdUsageExtra
     bye "$@"
 }
@@ -1182,8 +1292,8 @@ collisionsCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn collisions" "[PROJECT...]"
     echo
-    option "PROJECT..." "Project names (default: current project)." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "PROJECT..." "Project names (default: current project)." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F collisionsCmdUsageExtra > /dev/null && collisionsCmdUsageExtra
     bye "$@"
 }
@@ -1211,11 +1321,11 @@ dependenciesCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn deps" "[PROJECT...] [--fix]"
     echo
-    option "PROJECT..." "Project names (default: current project)." 16
-    option "--fix" "Add missing dependencies to flake.nix, replace 'awk' with 'gawk' and 'sed' with" 16
-    option "" "'gsed' in source files for portability, and apply project plugin fixes (e.g. valt's" 16
-    option "" "node/package.json)." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "PROJECT..." "Project names (default: current project)." 16
+    showOption "--fix" "Add missing dependencies to flake.nix, replace 'awk' with 'gawk' and 'sed' with" 16
+    showOption "" "'gsed' in source files for portability, and apply project plugin fixes (e.g. valt's" 16
+    showOption "" "node/package.json)." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F dependenciesCmdUsageExtra > /dev/null && dependenciesCmdUsageExtra
     bye "$@"
 }
@@ -1242,9 +1352,10 @@ docsAuditCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn docs audit" "[PROJECT...] [--release]"
     echo
-    option "PROJECT..." "Project names to audit (default: all loaded projects)." 16
-    option "--release" "Exit 1 if any public functions are missing ◇ doc comments." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "PROJECT..." "Project names to audit, or libraries: PROJECT/LIBRARY, or LIBRARY alone in the" 16
+    showOption "" "current project (default: current project, else all loaded projects)." 16
+    showOption "--release" "Exit 1 if any public functions are missing ◇ doc comments." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F docsAuditCmdUsageExtra > /dev/null && docsAuditCmdUsageExtra
     bye "$@"
 }
@@ -1256,19 +1367,17 @@ parseDocsUpdateArgs() {
     local _value
     while (( $# > 0 )); do
         case "$1" in
-            --delay) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--stale-only|--yes|--regen|-y|-h|--since|--dry-run|--missing-only|--help|--lib|--delay)$ ) ]] && fail "missing value for --delay"; assertPositiveInt "$2"; _opts+=(['delay']="$2"); shift 2 ;;
+            --delay) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--stale-only|--yes|--regen|-y|-h|--since|--dry-run|--missing-only|--help|--delay)$ ) ]] && fail "missing value for --delay"; assertPositiveInt "$2"; _opts+=(['delay']="$2"); shift 2 ;;
             --delay=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --delay"; assertPositiveInt "${_value}"; _opts+=(['delay']="${_value}"); shift ;;
             --dry-run) _opts+=(['dry-run']="1"); shift ;;
             --dry-run=*) fail "--dry-run does not accept a value" ;;
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
-            --lib) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--stale-only|--yes|--regen|-y|-h|--since|--dry-run|--missing-only|--help|--lib|--delay)$ ) ]] && fail "missing value for --lib"; _opts+=(['lib']="$2"); shift 2 ;;
-            --lib=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --lib"; _opts+=(['lib']="${_value}"); shift ;;
             --missing-only) _opts+=(['missing-only']="1"); shift ;;
             --missing-only=*) fail "--missing-only does not accept a value" ;;
             --regen) _opts+=(['regen']="1"); shift ;;
             --regen=*) fail "--regen does not accept a value" ;;
-            --since) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--stale-only|--yes|--regen|-y|-h|--since|--dry-run|--missing-only|--help|--lib|--delay)$ ) ]] && fail "missing value for --since"; _opts+=(['since']="$2"); shift 2 ;;
+            --since) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--stale-only|--yes|--regen|-y|-h|--since|--dry-run|--missing-only|--help|--delay)$ ) ]] && fail "missing value for --since"; _opts+=(['since']="$2"); shift 2 ;;
             --since=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --since"; _opts+=(['since']="${_value}"); shift ;;
             --stale-only) _opts+=(['stale-only']="1"); shift ;;
             --stale-only=*) fail "--stale-only does not accept a value" ;;
@@ -1285,21 +1394,21 @@ docsUpdateCmdUsage() {
     echo
     show bold "Generate or fix ◇ doc comments via Claude API."
     echo
-    show "Usage:" bold blue "rayvn docs update" "[PROJECT...] [--delay DELAY] [--dry-run] [--lib LIB] [--missing-only]"
-    echo "                         [--regen] [--since SINCE] [--stale-only] [-y]"
+    show "Usage:" bold blue "rayvn docs update" "[PROJECT...] [--delay DELAY] [--dry-run] [--missing-only] [--regen]"
+    echo "                         [--since SINCE] [--stale-only] [-y]"
     echo
-    option "PROJECT..." "Project names to limit scope (default: all loaded projects)." 20
-    option "--dry-run" "Print each proposed change as a diff, without writing any changes." 20
-    option "-y, --yes" "Apply changes without asking. Otherwise, at a terminal, each change is shown as" 20
-    option "" "a diff to apply, skip or edit; without one, changes are applied, except those" 20
-    option "" "flagged as likely to have lost information." 20
-    option "--regen" "Regenerate docs for all public functions, not just missing/stale." 20
-    option "--missing-only" "Only process functions missing a ◇ doc comment." 20
-    option "--stale-only" "Only process functions with potentially stale docs." 20
-    option "--lib LIB" "Limit to a single library by name." 20
-    option "--since SINCE" "Skip functions updated within this duration (e.g. '30m', '2h', '1d')." 20
-    option "--delay DELAY" "Seconds to sleep between API calls to avoid rate limits. (default: 5)" 20
-    option "-h, --help" "Print this help message." 20
+    showOption "PROJECT..." "Project names to limit scope, or libraries: PROJECT/LIBRARY, or LIBRARY alone in" 20
+    showOption "" "the current project (default: current project, else all loaded projects)." 20
+    showOption "--dry-run" "Print each proposed change as a diff, without writing any changes." 20
+    showOption "-y, --yes" "Apply changes without asking. Otherwise, at a terminal, each change is shown as" 20
+    showOption "" "a diff to apply, skip or edit; without one, changes are applied, except those" 20
+    showOption "" "flagged as likely to have lost information." 20
+    showOption "--regen" "Regenerate docs for all public functions, not just missing/stale." 20
+    showOption "--missing-only" "Only process functions missing a ◇ doc comment." 20
+    showOption "--stale-only" "Only process functions with potentially stale docs." 20
+    showOption "--since SINCE" "Skip functions updated within this duration (e.g. '30m', '2h', '1d')." 20
+    showOption "--delay DELAY" "Seconds to sleep between API calls to avoid rate limits. (default: 5)" 20
+    showOption "-h, --help" "Print this help message." 20
     declare -F docsUpdateCmdUsageExtra > /dev/null && docsUpdateCmdUsageExtra
     bye "$@"
 }
@@ -1326,10 +1435,10 @@ functionsCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn functions" "[ARGS...] [--all]"
     echo
-    option "ARGS..." "PROJECT/LIBRARY qualified names, or project names optionally followed by library" 16
-    option "" "names." 16
-    option "--all" "Also list private (_-prefixed) functions." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "ARGS..." "PROJECT/LIBRARY qualified names, or project names optionally followed by library" 16
+    showOption "" "names; a library name alone lists that library in every project that has one." 16
+    showOption "--all" "Also list private (_-prefixed) functions." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F functionsCmdUsageExtra > /dev/null && functionsCmdUsageExtra
     bye "$@"
 }
@@ -1369,17 +1478,17 @@ indexCmdUsage() {
     show "Usage:" bold blue "rayvn index" "[PROJECT...] [--claude] [-c COMPACT] [--hash-file HASH-FILE] [--no-compact]"
     echo "                   [--no-hash] [-o OUTPUT]"
     echo
-    option "PROJECT..." "Project names (default: current project)." 27
-    option "--claude" "Only update the rayvn guide for Claude Code" 27
-    option "" "(~/.config/rayvn/claude-rayvn.md), which is fast. Run it after adding a" 27
-    option "" "project to PATH or upgrading rayvn." 27
-    option "-o, --output OUTPUT" "Verbose index output file (default: ~/.config/rayvn/rayvn-functions.md)." 27
-    option "-c, --compact COMPACT" "Compact index output file (default:" 27
-    option "" "~/.config/rayvn/rayvn-functions-compact.txt)." 27
-    option "--no-compact" "Skip generating the compact index." 27
-    option "--no-hash" "Skip function hash tracking." 27
-    option "--hash-file HASH-FILE" "Function hash file (default: ~/.config/rayvn/rayvn-function-hashes.txt)." 27
-    option "-h, --help" "Print this help message." 27
+    showOption "PROJECT..." "Project names (default: current project)." 27
+    showOption "--claude" "Only update the rayvn guide for Claude Code" 27
+    showOption "" "(~/.config/rayvn/claude-rayvn.md), which is fast. Run it after adding a" 27
+    showOption "" "project to PATH or upgrading rayvn." 27
+    showOption "-o, --output OUTPUT" "Verbose index output file (default: ~/.config/rayvn/rayvn-functions.md)." 27
+    showOption "-c, --compact COMPACT" "Compact index output file (default:" 27
+    showOption "" "~/.config/rayvn/rayvn-functions-compact.txt)." 27
+    showOption "--no-compact" "Skip generating the compact index." 27
+    showOption "--no-hash" "Skip function hash tracking." 27
+    showOption "--hash-file HASH-FILE" "Function hash file (default: ~/.config/rayvn/rayvn-function-hashes.txt)." 27
+    showOption "-h, --help" "Print this help message." 27
     declare -F indexCmdUsageExtra > /dev/null && indexCmdUsageExtra
     bye "$@"
 }
@@ -1404,8 +1513,8 @@ librariesCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn libraries" "[PROJECT...]"
     echo
-    option "PROJECT..." "Project names (default: current project)." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "PROJECT..." "Project names (default: current project)." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F librariesCmdUsageExtra > /dev/null && librariesCmdUsageExtra
     bye "$@"
 }
@@ -1439,10 +1548,12 @@ lintCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn lint" "[PROJECT...] [--fix | --ask]"
     echo
-    option "PROJECT..." "Project names (default: current project); only one may be specified." 16
-    option "--fix" "Auto-fix all violations that can be corrected automatically." 16
-    option "--ask" "Interactively prompt whether to fix each file with violations." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "PROJECT..." "A project name (default: current project), or files of one project: PROJECT/NAME, or" 16
+    showOption "" "NAME alone in the current project, where NAME is a library, else a bin script, else" 16
+    showOption "" "a test." 16
+    showOption "--fix" "Auto-fix all violations that can be corrected automatically." 16
+    showOption "--ask" "Interactively prompt whether to fix each file with violations." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F lintCmdUsageExtra > /dev/null && lintCmdUsageExtra
     bye "$@"
 }
@@ -1476,12 +1587,12 @@ newCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn new" "TYPE NAME [--local]"
     echo
-    option "TYPE" "What to create: a project, script, library or test, or a kind offered by a rayvn" 16
-    option "" "project in the current project's flake.nix runtimeDeps, from its" 16
-    option "" "etc/templates/TYPE-template.sh." 16
-    option "NAME" "The name to create." 16
-    option "--local" "Skip GitHub repo creation; initialize a local git repo only." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "TYPE" "What to create: a project, script, library or test, or a kind offered by a rayvn" 16
+    showOption "" "project in the current project's flake.nix runtimeDeps, from its" 16
+    showOption "" "etc/templates/TYPE-template.sh." 16
+    showOption "NAME" "The name to create." 16
+    showOption "--local" "Skip GitHub repo creation; initialize a local git repo only." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F newCmdUsageExtra > /dev/null && newCmdUsageExtra
     bye "$@"
 }
@@ -1490,13 +1601,15 @@ parsePagesArgs() {
     declare -g _optListRecord=()
     local _prevFailHandler="${_failHandler}"
     declare -g _failHandler=pagesCmdUsage
-    local _argIndex=0 _value _mutex
+    local _value _mutex
     while (( $# > 0 )); do
         case "$1" in
-            --dir) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--dir|-h|--help|--setup)$ ) ]] && fail "missing value for --dir"; _opts+=(['dir']="$2"); shift 2 ;;
+            --dir) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--port|--dir|-h|--help|--setup)$ ) ]] && fail "missing value for --dir"; _opts+=(['dir']="$2"); shift 2 ;;
             --dir=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --dir"; _opts+=(['dir']="${_value}"); shift ;;
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
+            --port) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--port|--dir|-h|--help|--setup)$ ) ]] && fail "missing value for --port"; assertPositiveInt "$2"; _opts+=(['port']="$2"); shift 2 ;;
+            --port=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --port"; assertPositiveInt "${_value}"; _opts+=(['port']="${_value}"); shift ;;
             --publish) _opts+=(['publish']="1"); shift ;;
             --publish=*) fail "--publish does not accept a value" ;;
             --record) shift
@@ -1509,12 +1622,8 @@ parsePagesArgs() {
             --setup=*) fail "--setup does not accept a value" ;;
             --view) _opts+=(['view']="1"); shift ;;
             --view=*) fail "--view does not accept a value" ;;
-            --) shift
-                while (( $# > 0 )); do
-                    (( _argIndex == 0 )) || unknownArg "$1"
-                    _args+=("$1"); (( _argIndex++ )); shift
-                done ;;
-            *) (( _argIndex == 0 )) || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
+            --) shift; _args+=("$@"); break ;;
+            *) _args+=("$1"); shift ;;
         esac
     done
     _mutex=0
@@ -1530,22 +1639,24 @@ pagesCmdUsage() {
     echo
     show bold "Generate and preview the project's gh-pages site."
     echo
-    show "Usage:" bold blue "rayvn pages" "[PROJECT] [--setup | --record | --publish | --view] [--dir DIR]"
+    show "Usage:" bold blue "rayvn pages" "[PROJECT...] [--setup | --record | --publish | --view] [--dir DIR] [--port PORT]"
     echo
-    option "PROJECT" "Project name (default: current directory's project); only one may be" 26
-    option "" "specified." 26
-    option "--dir DIR" "Output directory (default: project's configured worktree)." 26
-    option "--record [RECORD...]" "Re-record asciinema casts; optionally filter by cast ID(s), all if" 26
-    option "" "omitted." 26
-    option "--setup" "First-time setup: create gh-pages branch, worktree, and workflow." 26
-    option "--publish" "Generate pages, then commit and push to gh-pages." 26
-    option "--view" "Generate pages, then serve locally with Jekyll." 26
-    option "-h, --help" "Print this help message." 26
+    showOption "PROJECT..." "Project name (default: current directory's project); with --view, several" 26
+    showOption "" "may be given, to serve their sites together at /PROJECT/ on one server, as" 26
+    showOption "" "rayvn.ink does, with an index page at /." 26
+    showOption "--dir DIR" "Output directory (default: project's configured worktree)." 26
+    showOption "--record [RECORD...]" "Re-record asciinema casts; optionally filter by cast ID(s), all if" 26
+    showOption "" "omitted." 26
+    showOption "--setup" "First-time setup: create gh-pages branch, worktree, and workflow." 26
+    showOption "--publish" "Generate pages, then commit and push to gh-pages." 26
+    showOption "--view" "Generate pages, then serve locally with Jekyll." 26
+    showOption "--port PORT" "The port to serve on with --view (default: 4000)." 26
+    showOption "-h, --help" "Print this help message." 26
     echo
     echo "Record markup (in any .md file in the pages dir):"
     echo
     echo "  <!-- record id=\"NAME\" cmd=\"COMMAND\" [cmd=\"COMMAND\" ...]"
-    echo "       [pre=\"CMD\"] [post=\"CMD\"] [prompt=\"PS1\"] -->"
+    echo "       [pre=\"CMD\"] [post=\"CMD\"] [prompt=\"PS1\"] [env=\"NAME=VALUE\" ...] [type=\"TEXT\" ...] [keys=\"KEYS\"] -->"
     echo "  {% include asciinema.html id=\"NAME\" src=\"...\" %}"
     echo
     echo "  Each <!-- record --> comment must be paired with a matching"
@@ -1556,6 +1667,12 @@ pagesCmdUsage() {
     echo "  pre=     Optional setup command run before recording (not captured)."
     echo "  post=    Optional cleanup command run after recording (not captured)."
     echo "  prompt=  Optional shell prompt string (PS1) shown during recording."
+    echo "  env=     An environment variable for the recorded commands only, e.g. HOME=/tmp/demo. Repeatable."
+    echo "  type=    A line to type into the running command, e.g. a shell, when its output pauses. Repeatable; needs"
+    echo "           a single cmd=, which the last line should end (e.g. exit). A value made only of keys in braces,"
+    echo "           e.g. {right} {enter}, presses them instead, e.g. to answer a prompt."
+    echo "  keys=    Keys to press in the running command, e.g. a prompt: up, down, left, right, enter, esc,"
+    echo "           space separated. Needs a single cmd=."
     echo
     echo "A project can generate pages of its own: set pagesHook in its rayvn.pkg to an executable (a path relative to"
     echo "the project root), which is run from the project root with the pages dir as its argument, after the docs are"
@@ -1582,12 +1699,13 @@ parseProjectsArgs() {
 
 projectsCmdUsage() {
     echo
-    show bold "Show info for one or more projects."
+    show bold "List the rayvn projects found from the PATH, checked out or installed, with their versions and"
+    show bold "roots."
     echo
     show "Usage:" bold blue "rayvn projects" "[PROJECT...]"
     echo
-    option "PROJECT..." "Project names (default: current project)." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "PROJECT..." "Project names (default: all of them)." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F projectsCmdUsageExtra > /dev/null && projectsCmdUsageExtra
     bye "$@"
 }
@@ -1618,8 +1736,8 @@ registerCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn register" "NAME"
     echo
-    option "NAME" "The project name to register." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "NAME" "The project name to register." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F registerCmdUsageExtra > /dev/null && registerCmdUsageExtra
     bye "$@"
 }
@@ -1653,10 +1771,10 @@ releaseCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn release" "VERSION [-y]"
     echo
-    option "VERSION" "The version to release, e.g. '1.2.3'; must be greater than the current version." 16
-    option "-y, --yes" "Answer yes to the questions (release, push), e.g. to run without a terminal. An" 16
-    option "" "existing GitHub release of the version is then not deleted, but stops the release." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "VERSION" "The version to release, e.g. '1.2.3'; must be greater than the current version." 16
+    showOption "-y, --yes" "Answer yes to the questions (release, push), e.g. to run without a terminal. An" 16
+    showOption "" "existing GitHub release of the version is then not deleted, but stops the release." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F releaseCmdUsageExtra > /dev/null && releaseCmdUsageExtra
     bye "$@"
 }
@@ -1684,8 +1802,8 @@ screenshotsCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn screenshots" "[PROJECT...]"
     echo
-    option "PROJECT..." "Project names (default: current project)." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "PROJECT..." "Project names (default: current project)." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F screenshotsCmdUsageExtra > /dev/null && screenshotsCmdUsageExtra
     bye "$@"
 }
@@ -1710,14 +1828,15 @@ shellCmdUsage() {
     echo
     show bold "Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail"
     show bold "(or exit) returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt"
-    show bold "starts with rayvn."
+    show bold "starts with rayvn. (If you instead source rayvn.up into your own shell, ctrl-c still just cancels"
+    show bold "the command line, but a fail exits it.)"
     echo
     show "Usage:" bold blue "rayvn shell" "[LIBRARY...] [-t]"
     echo
-    option "LIBRARY..." "Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded." 16
-    option "-t, --tty" "Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the" 16
-    option "" "debug output of a script run with '--debug-tty .' appears here." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "LIBRARY..." "Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded." 16
+    showOption "-t, --tty" "Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the" 16
+    showOption "" "debug output of a script run with '--debug-tty .' appears here." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F shellCmdUsageExtra > /dev/null && shellCmdUsageExtra
     bye "$@"
 }
@@ -1746,10 +1865,10 @@ testCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn test" "[ARGS...] [--all] [--nix]"
     echo
-    option "ARGS..." "Project names and/or test name patterns; prefix a pattern with '-' to exclude it." 16
-    option "--nix" "Run tests inside a nix develop shell." 16
-    option "--all" "Run tests locally and then again inside nix." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "ARGS..." "Project names and/or test name patterns; prefix a pattern with '-' to exclude it." 16
+    showOption "--nix" "Run tests inside a nix develop shell." 16
+    showOption "--all" "Run tests locally and then again inside nix." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F testCmdUsageExtra > /dev/null && testCmdUsageExtra
     bye "$@"
 }
@@ -1776,8 +1895,8 @@ themeCmdUsage() {
     echo
     show "Usage:" bold blue "rayvn theme" "[--show]"
     echo
-    option "--show" "Show current theme." 16
-    option "-h, --help" "Print this help message." 16
+    showOption "--show" "Show current theme." 16
+    showOption "-h, --help" "Print this help message." 16
     declare -F themeCmdUsageExtra > /dev/null && themeCmdUsageExtra
     bye "$@"
 }

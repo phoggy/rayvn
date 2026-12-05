@@ -2,6 +2,7 @@
 
 # Project dependency checking and brew formula generation.
 # Use via: require 'rayvn/dependencies'
+#@internal
 
 # ◇ Check that all required dependencies for a project are available in PATH, printing install hints and failing if
 #   any are missing. Silently skips if the project root or flake.nix is not accessible.

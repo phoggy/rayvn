@@ -2,6 +2,7 @@
 
 # Create GitHub releases.
 # Use via: require 'rayvn/release'
+#@internal
 
 # ◇ Perform a full release pipeline for a GitHub project: run tests, update flake.nix and flake.lock, verify the Nix build,
 #   create the GitHub release, and sets the post-release version. The GitHub 'account/repo' is derived from the
@@ -53,7 +54,7 @@ release() {
     fi
     declare -g _releaseYes=${yes}
 
-    header "RELEASING ${project^^} v${version}" primary "${ghRepo}"
+    showHeader "RELEASING ${project^^} v${version}" primary "${ghRepo}"
 
     _checkExistingRelease "${ghRepo}" "${version}" || fail
     _ensureRepoIsReadyForRelease "${version}" || fail
@@ -96,7 +97,7 @@ _init_rayvn_release() {
 }
 
 _checkNamespaces() {
-    header "Checking namespace collisions"
+    showHeader "Checking namespace collisions"
     # Ensure all known rayvn-family projects are registered for a comprehensive cross-project check
     local knownProject
     for knownProject in rayvn valt wardn; do
@@ -113,7 +114,7 @@ _runLint() {
 
 _auditDocs() {
     local project="$1"
-    header "Auditing documentation"
+    showHeader "Auditing documentation"
     auditDocs --release "${project}"
 }
 
@@ -121,7 +122,7 @@ _checkExistingRelease() {
     local ghRepo="$1"
     local version="$2"
     local versionTag="v${version}"
-    header "Checking if release ${versionTag} already exists"
+    showHeader "Checking if release ${versionTag} already exists"
 
     # Check if the release exists
     if gh release view "${versionTag}" --repo "${ghRepo}" &> /dev/null; then
@@ -148,7 +149,7 @@ _runTests() {
     declare -gx rayvnTest_Release=1
     [[ -f .github/workflows/tests.yml ]] && declare -gx rayvnTest_LinuxCovered=1
 
-    header "Running tests"
+    showHeader "Running tests"
 
     executeTests testProjects matchArgs 0 1 || fail "Tests failed"
 
@@ -157,7 +158,7 @@ _runTests() {
     if [[ ${project} != rayvn ]]; then
         local -a linuxProjects=(rayvn)
         local -a linuxMatchArgs=(linux)
-        header "Running the Linux tests"
+        showHeader "Running the Linux tests"
         if ! executeTests linuxProjects linuxMatchArgs 0 0; then
             local reason; reason="${ _linuxTestFailure "${_testLogDir}/rayvn-linux.log"; }"
             fail "Linux tests failed${reason:+: ${reason}}"
@@ -211,7 +212,7 @@ _checkTestsWorkflow() {
     local ghRepo="$1"
     [[ -f .github/workflows/tests.yml ]] || return 0
     local commit; commit="${ git rev-parse HEAD; }" || fail
-    header "Checking the tests workflow run for ${commit:0:7}"
+    showHeader "Checking the tests workflow run for ${commit:0:7}"
 
     # A run can take a few seconds to appear after a push. GitHub has also failed to start one for a push, so if none
     # appears, it is started by hand on the branch, once GitHub's copy of the branch is at the commit
@@ -255,7 +256,7 @@ _checkTestsWorkflow() {
 
 _updateFlakeDeps() {
     local project="$1"
-    header "Checking flake.nix dependencies for ${project}"
+    showHeader "Checking flake.nix dependencies for ${project}"
     findDependencies "${project}"
 }
 
@@ -263,7 +264,7 @@ _updateFlakeDeps() {
 # and pushes them, so that the release tag includes them.
 _setReleaseVersion() {
     local version="$1"
-    header "Setting the release version ${version} in rayvn.pkg and flake.nix"
+    showHeader "Setting the release version ${version} in rayvn.pkg and flake.nix"
 
     _writeReleaseVersion rayvn.pkg flake.nix "${version}" "${ date '+%Y-%m-%d %H:%M:%S %Z'; }"
     if [[ -n ${ git status --porcelain rayvn.pkg flake.nix; } ]]; then
@@ -290,7 +291,7 @@ _doRelease() {
     local version="$2"
     local versionTag="v${version}"
 
-    header "Creating release ${versionTag}"
+    showHeader "Creating release ${versionTag}"
 
     gh --repo ${ghRepo} release create "${versionTag}" --title "Release ${versionTag}" \
         --notes "Improvements and bug fixes for ${versionTag}" || fail "release ${versionTag} failed!"
@@ -301,7 +302,7 @@ _markPostRelease() {
     local version="$1"
     local pkgFile='rayvn.pkg'
 
-    header "Marking post-release version ${version}+"
+    showHeader "Marking post-release version ${version}+"
 
     # Update rayvn.pkg with post-release version (append +) and clear date
     gsed -i -e "s/^projectVersion='[^']*'/projectVersion='${version}+'/" \
@@ -325,7 +326,7 @@ _lockOwnInputsToReleases() {
     local ghRepo="$1"
     local owner="${ghRepo%%/*}"
     [[ -f flake.lock ]] || return 0
-    header "Locking ${owner}'s flake inputs to their latest releases"
+    showHeader "Locking ${owner}'s flake inputs to their latest releases"
 
     local name repo tag output
     while read -r name repo; do
@@ -363,7 +364,7 @@ _ownFlakeInputs() {
 }
 
 _updateFlakeLock() {
-    header "Updating flake.lock"
+    showHeader "Updating flake.lock"
 
     # Run nix build to ensure flake.lock is current
     nix build --no-link || fail "nix build failed"
@@ -383,7 +384,7 @@ _updateFlakeLock() {
 _verifyNixBuild() {
     local ghRepo="$1"
     local versionTag="v$2"
-    header "Verifying Nix build for ${versionTag}"
+    showHeader "Verifying Nix build for ${versionTag}"
     nix build "github:${ghRepo}/${versionTag}" --no-link || fail "Nix build failed for ${versionTag}"
     echo "Nix build succeeded."
 }
@@ -396,7 +397,7 @@ _deleteRelease() {
 _updateExistingTagIfRequired() {
     local ghRepo="$1"
     local versionTag="v$2"
-    header "Updating version tag ${versionTag} if required"
+    showHeader "Updating version tag ${versionTag} if required"
 
     # Ensure the tag exists before trying to move it
 
@@ -442,7 +443,7 @@ _deriveGhRepo() {
 
 _ensureRepoIsReadyForRelease() {
     local versionTag="v$1"
-    header "Ensuring local repo is ready for release ${versionTag}"
+    showHeader "Ensuring local repo is ready for release ${versionTag}"
 
     # Check for uncommitted changes
 
@@ -488,7 +489,7 @@ _ensureRepoIsReadyForRelease() {
 }
 
 _ensureRepoIsUpToDate() {
-    header "Ensuring repo is up to date"
+    showHeader "Ensuring repo is up to date"
 
     branch=${ git rev-parse --abbrev-ref HEAD; }
     localCommit=${ git rev-parse HEAD; }
@@ -517,7 +518,7 @@ _ensureRepoIsUpToDate() {
 # Args: ghRepo version
 _validatePkgFile() {
     local pkgFile='rayvn.pkg'
-    header "Validating rayvn.pkg"
+    showHeader "Validating rayvn.pkg"
     assertFile "${pkgFile}"
     local projectDescription
     projectDescription=${ gawk -F"'" '/^projectDescription=/{print $2}' "${pkgFile}"; }
@@ -532,7 +533,7 @@ _validatePkgFile() {
 
 _startBrewInstallTest() {
     local rayvnRepo="${1%%/*}/rayvn"
-    header "Starting the Homebrew install test"
+    showHeader "Starting the Homebrew install test"
     if gh workflow run brew.yml --repo "${rayvnRepo}" > /dev/null 2>&1; then
         show "See its result at" "https://github.com/${rayvnRepo}/actions/workflows/brew.yml"
     else
@@ -546,7 +547,7 @@ _updateBrewFormula() {
     local project="${ghRepo#*/}"
     local brewTapRepo="${rayvnBrewTap%%/*}/homebrew-${rayvnBrewTap#*/}" # the tap's GitHub repo
 
-    header "Updating Homebrew formula for ${project} v${version}"
+    showHeader "Updating Homebrew formula for ${project} v${version}"
 
     # Verify formula template exists
     local templateFile="formula/${project}.rb"

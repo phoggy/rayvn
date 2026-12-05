@@ -39,7 +39,7 @@ main() {
     testMakeTempDir
     testAssertValidFileName
     testOutputFunctions
-    testHeader
+    testShowHeader
 
     # show() function tests
     # File system assertions
@@ -69,7 +69,7 @@ main() {
     testErrorStream
 
     # Numeric output
-    testPrintNumber
+    testPadNumber
 
     # test.sh assertion functions
     testAssertInFile
@@ -512,26 +512,26 @@ testOutputFunctions() {
     assertContains "detail" "${ stripAnsi "${result}"; }" "stackTrace passes remaining args to show"
 }
 
-testHeader() {
+testShowHeader() {
     local output
 
-    output=${ header "My Title"; }
+    output=${ showHeader "My Title"; }
     assertContains "My Title" "${output}" "header includes title"
 
-    output=${ header -u "lowercase title"; }
+    output=${ showHeader -u "lowercase title"; }
     assertContains "LOWERCASE TITLE" "${output}" "header -u uppercases title"
 
-    output=${ header "Title" "Subtitle line"; }
+    output=${ showHeader "Title" "Subtitle line"; }
     assertContains "Subtitle line" "${output}" "header includes subtitle"
 
-    output=${ header "Title" "plain" bold "styled"; }
+    output=${ showHeader "Title" "plain" bold "styled"; }
     assertContains "plain" "${output}" "header subtitle first arg present"
     assertContains "styled" "${output}" "header subtitle passes remaining args to show"
 
-    output=${ header 0 "colored header"; }
+    output=${ showHeader 0 "colored header"; }
     assertContains "colored header" "${output}" "header with colorIndex 0"
 
-    output=${ header 99 "clamped header"; }
+    output=${ showHeader 99 "clamped header"; }
     assertContains "clamped header" "${output}" "header with out-of-range colorIndex is clamped"
 }
 
@@ -701,7 +701,7 @@ testShowLiteral() {
     assertEqualStripped "a b" "${result}" "literal on an empty arg prints nothing"
     result=${ show "the" literal; }
     assertEqualStripped "the literal" "${result}" "a trailing literal is text"
-    result=${ header "path" 2>&1; }
+    result=${ showHeader "path" 2>&1; }
     assertContains "path" "${ stripAnsi "${result}"; }" "header text is literal"
 }
 
@@ -724,6 +724,7 @@ testShowThemeColors() {
 
     local result
 
+    local themeColor
     for themeColor in "${_themeColors[@]}"; do
         result=${ show ${themeColor} "themed text"; }
         assertEqualStripped "themed text" "${result}" "Theme color: ${themeColor}"
@@ -1418,12 +1419,12 @@ testErrorStream() {
 # Numeric output
 # ============================================================================
 
-testPrintNumber() {
-    local result; result=${ printNumber 5 3; }
-    assertEqual "  5" "${result}" "printNumber right-pads to width"
+testPadNumber() {
+    local result; result=${ padNumber 5 3; }
+    assertEqual "  5" "${result}" "padNumber right-pads to width"
 
-    result=${ printNumber 42 5; }
-    assertEqual "   42" "${result}" "printNumber pads multi-digit number"
+    result=${ padNumber 42 5; }
+    assertEqual "   42" "${result}" "padNumber pads multi-digit number"
 }
 
 # ============================================================================
@@ -1641,7 +1642,7 @@ testSavedThemeColorOrder() {
     local output; output="${ env HOME="${home}" rayvnTest_Force24BitColor=1 bash -c '
         source rayvn.up "rayvn/theme"
         declare -n expectedRef="${_themeVarNames[${theme[1]}]}"
-        for name in "${_themeColors[@]}"; do
+        for name in "${_themeColors[@]}"; do # lint-ok (in a bash -c script)
             [[ ${_textFormats[${name}]} == "${expectedRef[${name}]}" ]] ||
                 echo "${name}: expected ${expectedRef[${name}]@Q}, got ${_textFormats[${name}]@Q} (theme ${theme[1]})"
         done' 2>&1; }"

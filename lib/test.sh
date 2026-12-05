@@ -318,6 +318,7 @@ assertArrayEquals() {
     local arrayLen=${#arrayRef[@]}
     local expectedLen=${#expected[@]}
     if (( arrayLen == expectedLen )); then
+        local i
         for (( i=0; i < arrayLen; i++ )); do
             if [[ ${arrayRef[${i}]} != "${expected[${i}]}" ]]; then
                 fail "${varName}[${i}]=${arrayRef[${i}]}, expected ${expected[${i}]}"
@@ -557,6 +558,7 @@ benchmark() {
 
     local startTime=${EPOCHREALTIME}
 
+    local i
     for (( i=0; i < ${iterations}; i++ )); do
         ${functionName} "${args[@]}" > /dev/null
     done

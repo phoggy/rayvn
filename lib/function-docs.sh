@@ -2,15 +2,16 @@
 
 # Audit and update function doc comments using the ◇ structured format.
 # Use via: require 'rayvn/function-docs'
+#@internal
 
 # ◇ Audit function doc comment coverage for registered projects, reporting missing or stale docs.
 #
 # · USAGE
 #
-#   auditDocs [--release] [PROJECT]...
+#   auditDocs [--release] [TARGET]...
 #
 #   --release           Exit 1 if any public functions are missing ◇ doc comments, or any doc comment entry breaks the spec.
-#   PROJECT (string)    One or more project names to audit (default: all loaded projects).
+#   TARGET (string)     Project names to audit, or PROJECT/LIBRARY for a single library (default: all loaded projects).
 
 auditDocs() {
     local doRelease=0
@@ -28,7 +29,7 @@ auditDocs() {
     require 'rayvn/index'
     _initIndex
 
-    header "Auditing Library Documentation"
+    showHeader "Auditing Library Documentation"
 
     local -a libFiles=()
     if (( ${#targetProjects[@]} == 0 )); then
@@ -82,7 +83,7 @@ auditDocs() {
 #
 # · USAGE
 #
-#   updateDocs [--dry-run] [--yes] [--regen] [--missing-only] [--stale-only] [--lib NAME] [--since DURATION] [--delay SECS] [PROJECT...]
+#   updateDocs [--dry-run] [--yes] [--regen] [--missing-only] [--stale-only] [--since DURATION] [--delay SECS] [TARGET...]
 #
 #   --dry-run                   Print each proposed change as a diff, without writing changes.
 #   --yes                       Apply proposed changes without asking. Otherwise, at a terminal, each is shown as a diff
@@ -91,10 +92,10 @@ auditDocs() {
 #   --regen                     Regenerate docs for all public functions, not just missing or stale.
 #   --missing-only              Only process functions with no doc comment.
 #   --stale-only                Only process functions with stale docs.
-#   --lib NAME (string)         Limit processing to a single library by name.
 #   --since DURATION (string)   Skip functions updated within this duration (e.g. '30m', '2h', '1d'); ignored with --regen.
 #   --delay SECS (int)          Seconds to sleep between API calls (default: 5).
-#   [PROJECT] (string)          One or more project names to limit scope (default: all loaded projects).
+#   [TARGET] (string)           Project names to limit scope, or PROJECT/LIBRARY for a single library (default: all
+#                               loaded projects).
 
 updateDocs() {
     local doDryRun=0
@@ -102,7 +103,6 @@ updateDocs() {
     local doRegen=0
     local doMissingOnly=0
     local doStaleOnly=0
-    local libFilter=''
     local callDelay=5
     local since=''
     local -a targetProjects=()
@@ -114,7 +114,6 @@ updateDocs() {
             --regen)         doRegen=1 ;;
             --missing-only)  doMissingOnly=1 ;;
             --stale-only)    doStaleOnly=1 ;;
-            --lib)           shift; libFilter="$1" ;;
             --delay)         shift; callDelay="$1" ;;
             --since)         shift; since="$1" ;;
             -*) error "Unknown option: $1" ;;
@@ -122,9 +121,6 @@ updateDocs() {
         esac
         shift
     done
-
-    # A qualified 'project/name' --lib filter pins the project
-    [[ -n "${libFilter}" && "${libFilter}" == */* ]] && targetProjects=("${libFilter%%/*}")
 
     require 'rayvn/index'
     _initIndex
@@ -136,12 +132,10 @@ updateDocs() {
     [[ -f "${specFile}" ]] || fail "Doc spec not found:" path "${specFile}"
     local spec; spec=${ cat "${specFile}"; }
 
-    header "Updating documentation"
+    showHeader "Updating documentation"
 
     local -a libFiles=()
-    if [[ -n "${libFilter}" ]]; then
-        _collectLibFilesByName libFiles "${libFilter}" "${targetProjects[@]}"
-    elif (( ${#targetProjects[@]} == 0 )); then
+    if (( ${#targetProjects[@]} == 0 )); then
         _collectLibFiles libFiles
     else
         _collectProjectLibFiles libFiles "${targetProjects[@]}"
@@ -294,59 +288,33 @@ _init_rayvn_function-docs() {
     require 'rayvn/prompt'
 }
 
-# Collect a single named library file from one or more projects into a nameref array.
-# Args: libFilesRef libName [PROJECT...]
-_collectLibFilesByName() {
-    local -n _clbnRef="$1"
-    local libName="$2"
-    shift 2
-    # Support 'project/name' format — strip project prefix
-    [[ "${libName}" == */* ]] && libName="${libName##*/}"
-    local -a searchProjects=("$@")
-
-    local project projectRoot libraryRoot file
-    if (( ${#searchProjects[@]} == 0 )); then
-        # Search all registered projects
-        for project in "${!_rayvnProjects[@]}"; do
-            [[ "${project}" == *"::project" ]] || continue
-            project="${project%::project}"
-            libraryRoot="${_rayvnProjects[${project}::library]:-}"
-            file="${libraryRoot}/${libName}.sh"
-            if [[ -f "${file}" ]]; then
-                show "Scanning" path "${file}"
-                _clbnRef+=("${file}")
-            fi
-        done
-    else
-        for project in "${searchProjects[@]}"; do
-            libraryRoot="${_rayvnProjects[${project}::library]:-}"
-            [[ -n "${libraryRoot}" ]] || { warn "Unknown project: ${project}"; continue; }
-            file="${libraryRoot}/${libName}.sh"
-            if [[ -f "${file}" ]]; then
-                show "Scanning" path "${file}"
-                _clbnRef+=("${file}")
-            fi
-        done
-    fi
-}
-
-# Collect library files for a specific list of projects into a nameref array.
-# Args: libFilesRef PROJECT...
+# Collect the library files of projects, or single libraries of them, into a nameref array, once each.
+# Args: libFilesRef TARGET...
 #
 #   libFilesRef (arrayRef)  Name of array to receive discovered library file paths.
-#   PROJECT (string)        One or more project names to collect libraries from.
+#   TARGET (string)         A project name, for all of its libraries, or PROJECT/LIBRARY for one; fails if the
+#                           library does not exist.
 _collectProjectLibFiles() {
     local -n _cplfRef="$1"
     shift
-    local targetProject projectRoot libraryRoot file
-    for targetProject in "$@"; do
-        projectRoot="${_rayvnProjects[${targetProject}::project]:-}"
-        [[ -n "${projectRoot}" ]] || { warn "Unknown project: ${targetProject}"; continue; }
-        libraryRoot="${_rayvnProjects[${targetProject}::library]:-}"
-        [[ -n "${libraryRoot}" ]] || continue
-        for file in "${libraryRoot}"/*.sh; do
+    local target project projectRoot libraryRoot file
+    local -a files
+    for target in "$@"; do
+        project="${target%%/*}"
+        projectRoot="${_rayvnProjects[${project}::project]:-}"
+        [[ -n "${projectRoot}" ]] || { warn "Unknown project: ${project}"; continue; }
+        libraryRoot="${_rayvnProjects[${project}::library]:-}"
+        if [[ ${target} == */* ]]; then
+            file="${libraryRoot}/${target#*/}.sh"
+            [[ -n "${libraryRoot}" && -f "${file}" ]] || fail "No library named" bold literal "${target}" glue error "."
+            files=("${file}")
+        else
+            [[ -n "${libraryRoot}" ]] || continue
+            files=("${libraryRoot}"/*.sh)
+        fi
+        for file in "${files[@]}"; do
             [[ -e "${file}" ]] || continue
-            _cplfRef+=("${file}")
+            memberOf "${file}" _cplfRef || _cplfRef+=("${file}")
         done
     done
 }

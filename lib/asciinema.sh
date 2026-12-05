@@ -2,6 +2,7 @@
 
 # Asciinema cast recording and post-processing.
 # Use via: require 'rayvn/asciinema'
+#@internal
 #
 # Requires: asciinema, jq, gawk
 
@@ -25,22 +26,33 @@
 #   --post CMD      Shell command to run after recording (optional; runs in current shell).
 #   --wpm N         Typing speed in words per minute (default: 120).
 #   --prompt TEXT   Shell prompt text (default: '[COMMAND]$ ').
+#   --keys KEYS     Keys to press in the running command, space separated: up, down, left,
+#                   right, enter, esc (single --cmd only).
+#   --type TEXT     A line to type into the running command, e.g. a shell, once its output
+#                   has paused, followed by enter (repeatable; single --cmd only). TEXT made
+#                   only of keys in braces, e.g. '{right} {enter}', presses those keys instead,
+#                   e.g. to answer a prompt; the keys are those of --keys.
+#   --env NAME=VALUE  Set an environment variable for the recorded commands only, e.g. HOME
+#                   (repeatable).
 #   --no-trim       Skip trimming terminal dimensions to content.
 #
 # · NOTES
 #
 #   Requires asciinema in PATH. The cast file is overwritten if it exists.
 #   --pre and --post run once, wrapping all --cmd recordings as a group.
+#   With --type, the last line should end the command (e.g. exit), which must then end on its own.
 
 asciinemaRecord() {
     local castFile=$1
     shift
     local wpm=120 prompt='' trim=1 pre='' post='' keys=''
-    local -a cmds=()
+    local -a cmds=() typed=() envs=()
 
     while (( $# )); do
         case $1 in
             --cmd)      shift; cmds+=("$1") ;;
+            --type)     shift; typed+=("$1") ;;
+            --env)      shift; [[ $1 == [A-Za-z_]*=* ]] || fail "not NAME=VALUE:" literal "$1"; envs+=("$1") ;;
             --pre)      shift; pre=$1 ;;
             --post)     shift; post=$1 ;;
             --wpm)      shift; wpm=$1 ;;
@@ -51,14 +63,16 @@ asciinemaRecord() {
         shift
     done
 
+    (( ${#cmds[@]} > 1 )) && { [[ -n ${keys} ]] || (( ${#typed[@]} )); } && fail "--keys and --type need a single --cmd"
+    [[ -n ${keys} ]] && (( ${#typed[@]} )) && fail "use --keys or --type, not both"
     local firstWord="${cmds[0]%% *}"
     [[ -n ${prompt} ]] || prompt="[${firstWord##*/}]\$ "
 
     [[ -n ${pre} ]] && { eval "${pre}" || fail "pre-run failed: ${pre}"; }
 
     require 'rayvn/terminal'
-    local hostCols=220 hostRows=24
-    terminalSize hostRows hostCols || true
+    local hostCols=220 hostRows=24 rows='' cols=''
+    terminalSize rows cols && [[ ${rows} =~ ^[0-9]+$ && ${cols} =~ ^[0-9]+$ ]] && { hostRows=${rows}; hostCols=${cols}; }
     local windowSize="${hostCols}x${hostRows}"
 
     local c
@@ -66,15 +80,19 @@ asciinemaRecord() {
         # Single command: record once, prepend typing prelude
         rm -f "${castFile}"
         if [[ -n ${keys} ]]; then
-            _asciinemaRecordWithKeys "${cmds[0]}" "${windowSize}" "${castFile}" ${keys} || return 1
+            _asciinemaRecordWithKeys "${cmds[0]}" "${windowSize}" "${castFile}" envs ${keys} || return 1
+        elif (( ${#typed[@]} )); then
+            _asciinemaRecordWithTyping "${cmds[0]}" "${windowSize}" "${castFile}" envs "${wpm}" "${typed[@]}" || return 1
         else
-            asciinema rec --command "${cmds[0]}" --window-size "${windowSize}" "${castFile}" || return 1
+            env "${envs[@]}" asciinema rec --command "${cmds[0]}" --window-size "${windowSize}" "${castFile}" || return 1
         fi
         local typingFile; typingFile=${ makeTempFile; } || return 1
         asciinemaTypingFile "${wpm}" "${prompt}" "${cmds[0]}" "${typingFile}" || return 1
         asciinemaPostProcess "${castFile}" "${typingFile}" "${trim}" "${prompt}"
-        _asciinemaFixWidgetPositions --single "${castFile}"
-        _asciinemaShiftTypingRows "${castFile}"
+        if (( ! ${#typed[@]} )); then # typed recordings answer cursor queries with the rows they will play at
+            _asciinemaFixWidgetPositions --single "${castFile}"
+            _asciinemaShiftTypingRows "${castFile}"
+        fi
     else
         # Multiple commands: record each separately with its own typing prelude, then concatenate
         local -a tmpCasts=()
@@ -83,12 +101,12 @@ asciinemaRecord() {
             tmpCast=${ makeTempFile; } || return 1
             typingFile=${ makeTempFile; } || return 1
             rm -f "${tmpCast}"
-            asciinema rec --command "${c}" --window-size "${windowSize}" "${tmpCast}" || return 1
+            env "${envs[@]}" asciinema rec --command "${c}" --window-size "${windowSize}" "${tmpCast}" || return 1
             asciinemaTypingFile "${wpm}" "${prompt}" "${c}" "${typingFile}" || return 1
             asciinemaPostProcess "${tmpCast}" "${typingFile}" 0 || return 1
             tmpCasts+=("${tmpCast}")
             # Apply any directory change from this command to subsequent recordings
-            newDir=${ bash -c "${c}; pwd" 2> /dev/null | tail -1; }
+            newDir=${ env "${envs[@]}" bash -c "${c}; pwd" 2> /dev/null | tail -1; }
             [[ -n "${newDir}" && "${newDir}" != "${PWD}" && -d "${newDir}" ]] && cd "${newDir}"
         done
         _asciinemaConcatCasts "${castFile}" "${trim}" "${prompt}" "${tmpCasts[@]}"
@@ -328,7 +346,7 @@ _asciinemaConcatCasts() {
 
     { printf '%s\n' "${header}"; gawk '
         BEGIN { had_exit = 0 }
-        /^\[.*"x"/ { had_exit = 1; print "[0.000, \"o\", \"\\u001b[?25l\"]" }
+        /^\[[^,]*, *"x"/ { had_exit = 1; print "[0.000, \"o\", \"\\u001b[?25l\"]" }
         { print }
         END { if (!had_exit) print "[0.000, \"o\", \"\\u001b[?25l\"]" }
     ' "${tmpBody}"; } > "${castFile}"
@@ -447,7 +465,7 @@ _asciinemaInsertCursorHide() {
     { printf '%s\n' "${header}";
       gawk '/^\[/{found=1} found' "${castFile}" | gawk '
       BEGIN { had_exit = 0 }
-      /^\[.*"x"/ { had_exit = 1; print "[0.000, \"o\", \"\\u001b[?25l\"]" }
+      /^\[[^,]*, *"x"/ { had_exit = 1; print "[0.000, \"o\", \"\\u001b[?25l\"]" }
       { print }
       END { if (!had_exit) print "[0.000, \"o\", \"\\u001b[?25l\"]" }
       '; } > "${tmp}" && cp "${tmp}" "${castFile}" && rm -f "${tmp}"
@@ -459,8 +477,8 @@ _asciinemaInsertCursorHide() {
 # at the right time.
 
 _asciinemaRecordWithKeys() {
-    local cmd=$1 windowSize=$2 castFile=$3
-    shift 3
+    local cmd=$1 windowSize=$2 castFile=$3 envArrayName=$4
+    shift 4
     local script; script=${ makeTempFile; } || return 1
     {
         printf 'log_user 0\n'
@@ -469,25 +487,121 @@ _asciinemaRecordWithKeys() {
         # is at row 2 where the widget header lands. The env var avoids a non-deterministic
         # race where asciinema may auto-respond to \e[6n with its internal row before
         # expect's injected response reaches the widget.
-        printf 'spawn asciinema rec --command {RAYVN_CURSOR_ROW=2 %s} --window-size {%s} --idle-time-limit {2} {%s}\n' "${cmd}" "${windowSize}" "${castFile}"
+        printf 'spawn %sasciinema rec --command {RAYVN_CURSOR_ROW=2 %s} --window-size {%s} --idle-time-limit {2} {%s}\n' \
+               "${ _asciinemaSpawnEnv "${envArrayName}"; }" "${cmd}" "${windowSize}" "${castFile}"
         printf 'set timeout 30\n'
         printf 'sleep 0.8\n'
         local key
         for key in "$@"; do
-            case ${key} in
-                up)    printf 'send "\\033\\[A"\n' ;;
-                down)  printf 'send "\\033\\[B"\n' ;;
-                left)  printf 'send "\\033\\[D"\n' ;;
-                right) printf 'send "\\033\\[C"\n' ;;
-                enter) printf 'send "\\r"\n' ;;
-                esc)   printf 'send "\\033"\n' ;;
-            esac
+            _asciinemaSendKey "${key}"
             printf 'sleep 0.4\n'
         done
         printf 'sleep 0.5\n'
         printf 'expect eof\n'
     } > "${script}"
     expect -f "${script}"
+}
+
+# Record a command while typing lines into it, using expect(1) to spawn asciinema on a real PTY: before each line,
+# wait until the command's output has paused for a second and a half (e.g. a shell showing its prompt), then type the
+# line a character at a time with typist delays, so that the command echoes it as a person's typing, and press enter.
+# A line made only of keys in braces, e.g. '{right} {enter}', presses those keys instead. Each character is sent as a
+# Tcl \u escape, so the text needs no quoting (characters beyond U+FFFF are not supported). The last line should end
+# the command; it is then given 30 seconds to do so.
+#
+# A prompt (e.g. confirm) asks the terminal for the cursor position (ESC [6n), which nothing else answers here: the
+# script answers it, with the row and column the output so far has reached, counting from the row below the typed
+# command line that is added to the cast afterwards, so that the prompt's absolute cursor moves land where they belong
+# when the cast is played. (Output that moves the cursor itself, or scrolls the window, is not accounted for.)
+
+_asciinemaRecordWithTyping() {
+    local cmd=$1 windowSize=$2 castFile=$3 envArrayName=$4 wpm=$5
+    shift 5
+    require 'rayvn/typist'
+    local script; script=${ makeTempFile; } || return 1
+    local line i code delay
+    {
+        printf 'log_user 0\nset rows %d\n' "${windowSize#*x}"
+        # lint-skip-start (a Tcl script)
+        cat << 'TCL'
+set lines 0
+set tail ""
+proc consume {text} {
+    global lines tail rows
+    incr lines [regexp -all {\n} $text]
+    set i [string last "\n" $text]
+    if {$i >= 0} { set tail [string range $text [expr {$i + 1}] end] } else { append tail $text }
+    if {[string first "\033\[6n" $text] >= 0} {
+        regsub -all {\033\][^\007]*\007} $tail "" plain
+        regsub -all {\033\[[0-9;?]*[A-Za-z]} $plain "" plain
+        set j [string last "\r" $plain]
+        if {$j >= 0} { set plain [string range $plain [expr {$j + 1}] end] }
+        set row [expr {min($lines + 2, $rows)}]
+        set col [expr {[string length $plain] + 1}]
+        send "\033\[$row;${col}R"
+    }
+}
+proc waitForPause {} {
+    expect -timeout 30 -re {.+} { consume $expect_out(buffer) } eof { return }
+    set idle 0
+    while {$idle < 15} {
+        after 100
+        expect -timeout 0 -re {.+} { consume $expect_out(buffer); set idle 0 } timeout { incr idle } eof { return }
+    }
+}
+TCL
+        # lint-skip-end
+        printf 'spawn %sasciinema rec --quiet --command {%s} --window-size {%s} --idle-time-limit {2} {%s}\n' \
+               "${ _asciinemaSpawnEnv "${envArrayName}"; }" "${cmd}" "${windowSize}" "${castFile}"
+        for line in "$@"; do
+            printf 'waitForPause\n'
+            if [[ ${line} =~ ^(\{(up|down|left|right|enter|esc)\}[[:space:]]*)+$ ]]; then
+                local key
+                for key in ${line//[\{\}]/ }; do
+                    _asciinemaSendKey "${key}"
+                    printf 'after 400\n'
+                done
+                continue
+            fi
+            local -a delays=()
+            typistDelays "${wpm}" "${line}" delays
+            for (( i = 0; i < ${#line}; i++ )); do
+                printf -v code '%d' "'${line:${i}:1}"
+                delay=${delays[${i}]}
+                printf 'send -- "\\u%04x"\nafter %d\n' "${code}" $(( 10#${delay/./} ))
+            done
+            printf 'after 300\nsend "\\r"\n'
+        done
+        printf 'set timeout 30\nexpect -re {.+} { consume $expect_out(buffer); exp_continue } eof {}\n'
+    } > "${script}"
+    expect -f "${script}"
+}
+
+# Outputs the expect command that sends the named key: up, down, left, right, enter or esc.
+# Args: key
+
+_asciinemaSendKey() {
+    case $1 in
+        up)    printf 'send "\\033\\[A"\n' ;;
+        down)  printf 'send "\\033\\[B"\n' ;;
+        left)  printf 'send "\\033\\[D"\n' ;;
+        right) printf 'send "\\033\\[C"\n' ;;
+        enter) printf 'send "\\r"\n' ;;
+        esc)   printf 'send "\\033"\n' ;;
+        *)     fail "unknown key:" literal "$1" ;;
+    esac
+}
+
+# Outputs 'env {NAME=VALUE} ... ' for an expect spawn command, from the named array of NAME=VALUE settings, or
+# nothing if it is empty.
+# Args: envArrayName
+
+_asciinemaSpawnEnv() {
+    local -n _aseEnvsRef=$1
+    (( ${#_aseEnvsRef[@]} )) || return 0
+    printf 'env'
+    printf ' {%s}' "${_aseEnvsRef[@]}"
+    printf ' '
 }
 
 # Remove the cluster of cursor-down+erase-line events (\u001b[B\u001b[2K\r) that

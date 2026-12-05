@@ -403,7 +403,7 @@ updateParser() {
         local dynamicDir="${XDG_DATA_HOME:-${HOME}/.local/share}/bash-completion/completions"
         ensureDir "${dynamicDir}"
         local dynamicLink="${dynamicDir}/${project}"
-        if [[ ! -L "${dynamicLink}" || "$( readlink "${dynamicLink}"; )" != "${completionsFile}" ]]; then
+        if [[ ! -L "${dynamicLink}" || "${ readlink "${dynamicLink}"; }" != "${completionsFile}" ]]; then
             ln -sf "${completionsFile}" "${dynamicLink}" || fail "failed to link ${dynamicLink}"
         fi
     fi
@@ -426,7 +426,7 @@ updateParser() {
         local zshDynamicDir="${XDG_DATA_HOME:-${HOME}/.local/share}/rayvn/zsh-completions"
         ensureDir "${zshDynamicDir}"
         local zshDynamicLink="${zshDynamicDir}/_${project}"
-        if [[ ! -L "${zshDynamicLink}" || "$( readlink "${zshDynamicLink}"; )" != "${zshCompletionsFile}" ]]; then
+        if [[ ! -L "${zshDynamicLink}" || "${ readlink "${zshDynamicLink}"; }" != "${zshCompletionsFile}" ]]; then
             ln -sf "${zshCompletionsFile}" "${zshDynamicLink}" || fail "failed to link ${zshDynamicLink}"
         fi
     fi
@@ -1532,9 +1532,9 @@ _genUsageFunction() {
     local j
     for (( i = 0; i < ${#_labels[@]}; i++ )); do
         mapfile -t descLines <<< "${ _wrapUsage $(( _argsUsageWidth - column )) "${_descs[i]}"; }"
-        echo "    option \"${ _escapeUsage "${_labels[i]}"; }\" \"${ _escapeUsage "${descLines[0]}"; }\" ${column}"
+        echo "    showOption \"${ _escapeUsage "${_labels[i]}"; }\" \"${ _escapeUsage "${descLines[0]}"; }\" ${column}"
         for (( j = 1; j < ${#descLines[@]}; j++ )); do
-            echo "    option \"\" \"${ _escapeUsage "${descLines[j]}"; }\" ${column}"
+            echo "    showOption \"\" \"${ _escapeUsage "${descLines[j]}"; }\" ${column}"
         done
     done
 
@@ -1681,7 +1681,7 @@ _genGroupUsageFunction() {
     echo "    echo \"Subcommands:\""
     echo "    echo"
     for (( i = 0; i < ${#_subs[@]}; i++ )); do
-        echo "    option \"${ _escapeUsage "${_subs[i]}"; }\" \"${ _escapeUsage "${_subSummaries[i]}"; }\" ${column}"
+        echo "    showOption \"${ _escapeUsage "${_subs[i]}"; }\" \"${ _escapeUsage "${_subSummaries[i]}"; }\" ${column}"
     done
     echo "    echo"
     echo "    echo \"Use '${project} ${prefix} SUBCOMMAND --help' for details on a specific subcommand.\""

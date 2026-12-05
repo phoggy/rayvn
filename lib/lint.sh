@@ -2,27 +2,46 @@
 
 # Scan rayvn project source files for bash requirement violations.
 # Use via: require 'rayvn/lint'
+#@internal
 
-# ◇ Scan one or more registered projects for bash requirement violations, optionally fixing them.
+# ◇ Scan registered projects, or some of their files, for bash requirement violations, optionally fixing them.
 #
 # · USAGE
 #
-#   runLint [--fix | --ask] [PROJECT...]
+#   runLint [--fix | --ask] [TARGET...]
 #
 #   --fix            Automatically apply all auto-fixable corrections.
 #   --ask            Interactively prompt whether to fix each file with violations.
-#   [PROJECT...]     Registered project names to scan. Defaults to current project.
+#   [TARGET...]      Registered project names to scan in full, or PROJECT/NAME for a single file: the library NAME, else the script bin/NAME, else the test NAME.
 
 runLint() {
     local fixMode=
     [[ $1 == --fix || $1 == --ask ]] && { fixMode="${1#--}"; shift; }
-    local -a lintProjects=("$@")
     local -i totalIssues=0
     local -i totalFixable=0
-    local project
+    local target project file
+    local -a lintProjects=()
+    local -A lintFiles=() # project -> newline-separated files; absent when the whole project is linted
+    local -A seenFiles=()
+
+    for target in "$@"; do
+        project="${target%%/*}"
+        [[ -n "${_rayvnProjects[${project}::project]:-}" ]] || fail "project not registered: ${project}"
+        memberOf "${project}" lintProjects || { lintProjects+=("${project}"); [[ ${target} == */* ]] && lintFiles[${project}]=''; }
+        if [[ ${target} == */* ]]; then
+            file=${ _lintTargetFile "${project}" "${target#*/}"; } || fail "No library, script or test named" bold literal "${target}" glue error "."
+            [[ -v seenFiles[${file}] ]] && continue
+            seenFiles[${file}]=1
+            [[ -v lintFiles[${project}] ]] && lintFiles[${project}]+="${file}"$'\n'
+        else
+            unset 'lintFiles[${project}]'
+        fi
+    done
 
     for project in "${lintProjects[@]}"; do
-        _lintProject "${project}" totalIssues totalFixable "${fixMode}"
+        local -a files=()
+        [[ -v lintFiles[${project}] ]] && mapfile -t files <<< "${lintFiles[${project}]%$'\n'}"
+        _lintProject "${project}" totalIssues totalFixable "${fixMode}" files
     done
 
     echo
@@ -45,7 +64,137 @@ runLint() {
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/lint' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_lint() {
-    :
+
+    # A gawk program that blanks what cannot expand on a line: single-quoted strings ('...' and $'...'), and
+    # characters escaped by a backslash, keeping double-quoted text, where $(...), `...` and $name do expand. Within
+    # a command substitution ($(...) or ${ ...; }), even inside double quotes, quoting starts afresh, so it keeps a
+    # stack of the open contexts: each with its closing character, whether it was opened in double quotes, and
+    # whether it is a parameter expansion (${...}), which (unlike a command) keeps the double quotes around it.
+
+    # lint-skip-start (a gawk program)
+    declare -gr _lintSingleQuotedBlanker='
+    function push(closer, isParam) { sp++; closers[sp] = closer; params[sp] = isParam; saved[sp] = inDouble }
+    {
+        out = ""; inDouble = 0; sp = 0; n = length($0)
+        for (i = 1; i <= n; i++) {
+            c = substr($0, i, 1); next1 = substr($0, i + 1, 1); next2 = substr($0, i + 2, 1)
+            if (c == "\\" && i < n) { out = out "  "; i++; continue }
+            if (!inDouble && c == "\047") {
+                j = index(substr($0, i + 1), "\047")
+                if (j == 0) { out = out " "; break }
+                out = out sprintf("%*s", j + 1, ""); i += j; continue
+            }
+            if (c == "$" && next1 == "(") { push(")", 0); inDouble = 0; out = out "$("; i++; continue }
+            if (c == "$" && next1 == "{") {
+                if (next2 == " " || next2 == "\t" || next2 == "|") { push("}", 0); inDouble = 0 } else push("}", 1)
+                out = out "${"; i++; continue
+            }
+            if (sp > 0 && c == closers[sp] && (params[sp] || !inDouble)) { inDouble = saved[sp]; sp--; out = out c; continue }
+            if (!inDouble && c == "(") push(")", 0)
+            else if (!inDouble && c == "{") push("}", 0)
+            else if (c == "\"") inDouble = !inDouble
+            out = out c
+        }
+        print out
+    }'
+    # lint-skip-end
+
+    # A gawk program that converts the old-style command substitutions on a line, $(...) and `...`, to ${ ...; }, but
+    # only when that is safe: ${ ...; } runs the command in the current shell rather than a subshell, so a command
+    # that changes the shell's state (cd, exit, an assignment, set, read, ...) would change the caller's. Each must also
+    # end on the same line, and a backquoted one must have no backslashes. A line that cannot be converted entirely
+    # is printed unchanged, and the exit status is 1. With -v target=N, only line N of the input is converted.
+
+    # lint-skip-start (a gawk program)
+    declare -gr _lintCmdSubConverter='
+    function unsafe(body,    b) {
+        b = body
+        gsub(/\047[^\047]*\047/, "\047\047", b)
+        if (b ~ /^[[:space:]]*$/ || b ~ /^[[:space:]]*</ || b ~ /<</ || b ~ /\(\(/ || b ~ /\([[:space:]]*\)/) return 1
+        if (b ~ /(^|[^[:alnum:]_.-])(cd|pushd|popd|exit|return|break|continue|set|shopt|trap|export|unset|declare|typeset|local|readonly|eval|source|umask|ulimit|read|mapfile|readarray|exec|shift|alias|unalias|hash|enable|builtin|let|getopts|wait|disown|bind|complete|history|fc|case|BASHPID|BASH_SUBSHELL)([^[:alnum:]_-]|$)/) return 1
+        if (b ~ /(^|[;&|({[:space:]])\.[[:space:]]/) return 1
+        if (b ~ /(^|[;&|({[:space:]])[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/) return 1
+        if (b ~ /\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?:?=/) return 1
+        if (b ~ /printf[[:space:]].*-v/) return 1
+        if (b ~ /(^|[^&>|])&([^&>]|$)/) return 1
+        if (b ~ /(^|[[:space:];])#/) return 1
+        return 0
+    }
+    function wrap(body) {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", body)
+        return (body ~ /;$/) ? "${ " body " }" : "${ " body "; }"
+    }
+    function findClose(s, i,    n, sp, st, c, c2, j) {
+        n = length(s); sp = 1; st[1] = "P"
+        for (; i <= n; i++) {
+            c = substr(s, i, 1); c2 = substr(s, i, 2)
+            if (c == "\\") { i++; continue }
+            if (c == "`") return 0
+            if (st[sp] == "D") {
+                if (c == "\"") sp--
+                else if (c2 == "$(") { st[++sp] = "P"; i++ }
+                else if (c2 == "${") { st[++sp] = (substr(s, i + 2, 1) ~ /[[:space:]|]/) ? "C" : "B"; i++ }
+                continue
+            }
+            if (c == "\047") { j = index(substr(s, i + 1), "\047"); if (!j) return 0; i += j; continue }
+            if (c == "\"") { st[++sp] = "D"; continue }
+            if (c2 == "${") { st[++sp] = (substr(s, i + 2, 1) ~ /[[:space:]|]/) ? "C" : "B"; i++; continue }
+            if (c == "}") { if (st[sp] == "B" || st[sp] == "C") sp--; continue }
+            if (st[sp] == "B") continue
+            if (c == "{" && st[sp] == "C") { st[++sp] = "C"; continue }
+            if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:];]/)) return 0
+            if (c == "(") { st[++sp] = "P"; continue }
+            if (c == ")") { if (--sp == 0) return i; continue }
+        }
+        return 0
+    }
+    function conv(s,    out, n, i, sp, st, c, c2, j, endAt, body) {
+        out = ""; n = length(s); sp = 1; st[1] = "T"
+        for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1); c2 = substr(s, i, 2)
+            if (c == "\\") { out = out c2; i++; continue }
+            if (c2 == "$(" && substr(s, i + 2, 1) != "(") {
+                endAt = findClose(s, i + 2)
+                if (!endAt) { failed = 1; return s }
+                body = substr(s, i + 2, endAt - i - 2)
+                if (unsafe(body)) { failed = 1; return s }
+                out = out wrap(conv(body)); i = endAt; continue
+            }
+            if (c == "`") {
+                j = index(substr(s, i + 1), "`")
+                if (!j) { failed = 1; return s }
+                body = substr(s, i + 1, j - 1)
+                if (body ~ /\\/ || unsafe(body)) { failed = 1; return s }
+                out = out wrap(body); i += j; continue
+            }
+            if (st[sp] != "D") {
+                if (c == "\047") {
+                    j = index(substr(s, i + 1), "\047")
+                    if (!j) return out substr(s, i)
+                    out = out substr(s, i, j + 1); i += j; continue
+                }
+                if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:];]/)) return out substr(s, i)
+            }
+            out = out c
+            if (st[sp] == "D") {
+                if (c == "\"") sp--
+                else if (c2 == "${") { st[++sp] = (substr(s, i + 2, 1) ~ /[[:space:]|]/) ? "C" : "B"; out = out "{"; i++ }
+                continue
+            }
+            if (c == "\"") { st[++sp] = "D"; continue }
+            if (c2 == "${") { st[++sp] = (substr(s, i + 2, 1) ~ /[[:space:]|]/) ? "C" : "B"; out = out "{"; i++; continue }
+            if (c == "}" && sp > 1 && (st[sp] == "B" || st[sp] == "C")) { sp--; continue }
+            if (c == "{" && st[sp] == "C") st[++sp] = "C"
+        }
+        return out
+    }
+    {
+        if (target && FNR != target) { print; next }
+        failed = 0; line = conv($0)
+        if (failed || line == $0) { rc = 1; print } else print line
+    }
+    END { exit rc }'
+    # lint-skip-end
 }
 
 _lintProject() {
@@ -53,15 +202,16 @@ _lintProject() {
     local -n _lintProjectTotalRef=$2
     local -n _lintProjectFixableRef=$3
     local fixMode="${4:-}"
+    local -n _lintProjectFilesRef=$5 # the files to lint; all of the project's when empty
     local projectRoot="${_rayvnProjects[${project}::project]}"
 
     [[ -n "${projectRoot}" ]] || fail "project not registered: ${project}"
 
     echo
-    header "project ${project}" "linting bash source files"
+    showHeader "project ${project}" "linting bash source files"
 
-    local -a sourceFiles=()
-    _collectLintFiles "${projectRoot}" sourceFiles
+    local -a sourceFiles=("${_lintProjectFilesRef[@]}")
+    (( ${#sourceFiles[@]} )) || _collectLintFiles "${projectRoot}" sourceFiles
 
     if (( ${#sourceFiles[@]} == 0 )); then
         show primary "  No source files found"
@@ -97,6 +247,23 @@ _collectLintFiles() {
             [[ ! "${file}" =~ \.(rb|py|js|nix)$ ]] && \
             _lintFilesRef+=("${file}")
     done
+}
+
+# Prints the file a project's NAME refers to: lib/NAME.sh, else the executable bin/NAME, else test/NAME.sh or
+# tests/NAME.sh. Returns 1 if there is none. Args: project name
+
+_lintTargetFile() {
+    local projectRoot="${_rayvnProjects[$1::project]}"
+    local name="$2"
+    local file
+    for file in "${projectRoot}/lib/${name}.sh" "${projectRoot}/bin/${name}" \
+                "${projectRoot}/test/${name}.sh" "${projectRoot}/tests/${name}.sh"; do
+        if [[ -f "${file}" && ( ${file} != */bin/* || -x "${file}" ) ]]; then
+            echo "${file}"
+            return 0
+        fi
+    done
+    return 1
 }
 
 _lintFile() {
@@ -354,12 +521,12 @@ _lintRunChecks() {
     local -n _lintRunChecksRef=$2
     local -n _lintRunChecksFixRef=$3
 
-    _lintCheck '(?<!\\)\$\{[1-9]\}'                 "${_lintRunChecksFile}" '${N} positional param with braces — use $N'         BRACED_POSITIONAL     _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '(?<!\\)\$\{[#@?!*]\}'               "${_lintRunChecksFile}" '${special} param with braces — use $# $@ $* $? $!'  BRACED_SPECIAL        _lintRunChecksRef _lintRunChecksFixRef
+    _lintCheck --expands '(?<!\\)\$\{[1-9]\}'                 "${_lintRunChecksFile}" '${N} positional param with braces — use $N'         BRACED_POSITIONAL     _lintRunChecksRef _lintRunChecksFixRef
+    _lintCheck --expands '(?<!\\)\$\{[#@?!*]\}'               "${_lintRunChecksFile}" '${special} param with braces — use $# $@ $* $? $!'  BRACED_SPECIAL        _lintRunChecksRef _lintRunChecksFixRef
     _lintCheck '^\s*set\s+(-[a-zA-Z]*[eu]|-o\s+pipefail)' \
                                                     "${_lintRunChecksFile}" 'strict mode not allowed in rayvn scripts'            STRICT_MODE           _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '`'                                   "${_lintRunChecksFile}" 'backtick command substitution — use ${ cmd; }'       NONE                  _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '(?<!\\)\$\([^(]'                    "${_lintRunChecksFile}" 'old-style $() command substitution — use ${ cmd; }'   NONE                  _lintRunChecksRef _lintRunChecksFixRef
+    _lintCheck --expands '`'                                   "${_lintRunChecksFile}" 'backtick command substitution — use ${ cmd; }'       CMD_SUB               _lintRunChecksRef _lintRunChecksFixRef
+    _lintCheck --expands '(?<!\\)\$\([^(]'                    "${_lintRunChecksFile}" 'old-style $() command substitution — use ${ cmd; }'   CMD_SUB               _lintRunChecksRef _lintRunChecksFixRef
     _lintCheck '(?:^|[ \t;])\[(?!\[)[ \t]'         "${_lintRunChecksFile}" 'single-bracket test — use [[ ]]'                      NONE                  _lintRunChecksRef _lintRunChecksFixRef
     _lintCheck '[ \t]-(?:lt|gt|le|ge|eq|ne)[ \t]'  "${_lintRunChecksFile}" 'arithmetic operator in [[ ]] — use (( ))'             NONE                  _lintRunChecksRef _lintRunChecksFixRef
     _lintCheck '\(\([^ ]'                           "${_lintRunChecksFile}" 'missing space after (( operator'                     SPACE_AFTER_DPARENS   _lintRunChecksRef _lintRunChecksFixRef
@@ -378,7 +545,7 @@ _lintRunChecks() {
     _lintCheck '^[ \t]*(?:local|declare)[ \t]+-n[ \t]+[a-zA-Z_][a-zA-Z0-9]*(?<!Ref)(?=[= \t]|$)' \
                                                     "${_lintRunChecksFile}" 'nameref name should end in Ref'                        NONE                  _lintRunChecksRef _lintRunChecksFixRef \
                                                     '(?:local|declare)[ \t]+-n[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*(?<!Ref)(?=[= \t]|$)'
-    _lintCheck '(?<!\\)\$(?!\{)[a-zA-Z_][a-zA-Z0-9_]+' \
+    _lintCheck --expands '(?<!\\)\$(?!\{)[a-zA-Z_][a-zA-Z0-9_]+' \
                                                     "${_lintRunChecksFile}" 'named var without ${} — use ${varName}'               BARE_NAMED_VAR        _lintRunChecksRef _lintRunChecksFixRef
     _lintCheck '\[\[\s+\$\{[^}]+\}\s+\]\]'         "${_lintRunChecksFile}" 'bare [[ ${var} ]] — use [[ -n ${var} ]]'             BRACKET_VAR_NONEMPTY  _lintRunChecksRef _lintRunChecksFixRef
     _lintCheck '\[\[\s+!\s+\$\{[^}]+\}\s+\]\]'     "${_lintRunChecksFile}" 'bare [[ ! ${var} ]] — use [[ -z ${var} ]]'           BRACKET_VAR_EMPTY     _lintRunChecksRef _lintRunChecksFixRef
@@ -489,6 +656,16 @@ _lintRunChecks() {
                 if (!(m[1] in localVars) && !(m[1] in fileGlobals)) print FNR ":" $0
             }
         }
+
+        # Loop variables are assigned too: for NAME in ..., and for (( NAME = ...
+        !isPrivate && depth > 0 && /for/ {
+            code = $0
+            gsub(/"([^"\\]|\\.)*"/, "\"\"", code) # e.g. generated code in an echo
+            if (match(code, /(^|[;&|[:space:]])for[[:space:]]+([a-zA-Z_][a-zA-Z0-9_]*)[[:space:]]+in([[:space:]]|;|$)/, m) ||
+                match(code, /(^|[;&|[:space:]])for[[:space:]]*\(\([[:space:]]*([a-zA-Z_][a-zA-Z0-9_]*)[[:space:]]*=/, m)) {
+                if (!(m[2] in localVars) && !(m[2] in fileGlobals)) print FNR ":" $0
+            }
+        }
     '
     _lintGawkCheck "${_implicitGlobalsScript}" "${_lintRunChecksFile}" \
         'implicit global — use local or declare -g' _lintRunChecksRef
@@ -561,6 +738,8 @@ _fixLine() {
             gsed -i -E "${lineNum}"'s/\[\[ (\$\{[^}]+\}) \]\]/[[ -n \1 ]]/g' "${file}" ;;
         BRACKET_VAR_EMPTY)
             gsed -i -E "${lineNum}"'s/\[\[ ! (\$\{[^}]+\}) \]\]/[[ -z \1 ]]/g' "${file}" ;;
+        CMD_SUB)
+            gawk -i inplace -v target="${lineNum}" "${_lintCmdSubConverter}" "${file}" ;;
         READARRAY)
             gsed -i -E "${lineNum}"'s/\breadarray\b/mapfile/g' "${file}" ;;
         REDIRECT_NO_SPACE)
@@ -582,6 +761,8 @@ _fixLine() {
 }
 
 _lintCheck() {
+    local expands=0 # matches are expansions, e.g. $(...), which are live in double quotes: skip only single-quoted text
+    [[ $1 == --expands ]] && { expands=1; shift; }
     local pattern=$1
     local file=$2
     local message=$3
@@ -597,7 +778,12 @@ _lintCheck() {
         [[ "${lineContent}" =~ ^[[:space:]]*\# ]] && continue
         [[ "${lineContent}" =~ '#'[[:space:]]*'lint-ok' ]] && continue
         # Skip matches inside quoted strings (single or double)
-        local strippedContent; strippedContent=${ printf '%s' "${lineContent}" | gsed -e "s/'[^']*'/ /g" -e 's/"[^"]*"/ /g'; }
+        local strippedContent
+        if (( expands )); then
+            strippedContent=${ printf '%s\n' "${lineContent}" | gawk "${_lintSingleQuotedBlanker}"; }
+        else
+            strippedContent=${ printf '%s' "${lineContent}" | gsed -e "s/'[^']*'/ /g" -e 's/"[^"]*"/ /g'; }
+        fi
         _lintGrep "${pattern}" <<< "${strippedContent}" > /dev/null 2>&1 || continue
         local displayMessage="${message}"
         if [[ -n "${extractPattern}" ]]; then
@@ -606,6 +792,10 @@ _lintCheck() {
             [[ -n "${extracted}" ]] && displayMessage+=" '${extracted}'"
         fi
         _lintCheckFindingsRef+=("    line ${lineNum}  ${displayMessage}")
+        if [[ "${fixType}" == CMD_SUB ]]; then
+            # Fixable only when every substitution on the line can safely be converted
+            printf '%s\n' "${lineContent}" | gawk "${_lintCmdSubConverter}" > /dev/null || continue
+        fi
         [[ "${fixType}" != NONE ]] && _lintCheckFixesRef+=("${lineNum}:${fixType}")
     done < <(_lintGrep "${pattern}" "${file}")
 }

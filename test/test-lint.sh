@@ -20,8 +20,12 @@ main() {
     testLintFixesBracedPositional
     testLintFixesSpacing
     testLintFixesStrictMode
+    testLintFixesCommandSub
+    testLintKeepsUnsafeCommandSub
+    testLintSingleFile
     testLintUnregisteredProject
     testLintDetectsImplicitGlobal
+    testLintDetectsImplicitLoopGlobal
     testLintAllowsDeclareGlobal
     testLintAllowsLocalVar
     testLintAllowsPrivateFunction
@@ -30,6 +34,8 @@ main() {
     testLintImplicitGlobalLintOk
     testLintAllowsMultipleDeclareGlobals
     testLintTrailingCommentApostrophe
+    testLintDetectsExpansionsInDoubleQuotes
+    testLintAllowsLiteralExpansions
 }
 
 init() {
@@ -137,6 +143,31 @@ testLintFixesStrictMode() {
     assertNotInFile 'set -e' "${file}"
 }
 
+testLintFixesCommandSub() {
+    rm -f "${lintTestRoot}"/lib/*.sh
+    local file; file=${ _writeLintFixture "fix-cmdsub.sh" $'myFunc() {\n    local x y\n    x="$( basename "$(dirname "$1")" )"\n    y=`hostname`\n    echo "${x}${y}"\n}'; }
+    assertTrue "runLint --fix converts \$( ) and backticks" runLint --fix "${lintTestProject}" 2> /dev/null
+    assertInFile 'x="${ basename "${ dirname "$1"; }"; }"' "${file}"
+    assertInFile 'y=${ hostname; }' "${file}"
+}
+
+testLintKeepsUnsafeCommandSub() {
+    rm -f "${lintTestRoot}"/lib/*.sh
+    local file; file=${ _writeLintFixture "keep-cmdsub.sh" $'myFunc() {\n    local dir\n    dir="$( cd "$1" && pwd )"\n    echo "${dir}"\n}'; }
+    assertFalse "runLint --fix leaves a \$( ) that changes shell state" runLint --fix "${lintTestProject}" 2> /dev/null
+    assertInFile 'dir="$( cd "$1" && pwd )"' "${file}"
+}
+
+testLintSingleFile() {
+    rm -f "${lintTestRoot}"/lib/*.sh
+    _writeLintFixture "good.sh" 'myFunc() { echo "$1"; }' > /dev/null
+    _writeLintFixture "bad.sh" 'myFunc() { echo ${1}; }' > /dev/null
+    assertTrue "runLint passes on a single clean library" runLint "${lintTestProject}/good" 2> /dev/null
+    assertFalse "runLint fails on a single bad library" runLint "${lintTestProject}/bad" 2> /dev/null
+    assertFalse "runLint lints every named file" runLint "${lintTestProject}/good" "${lintTestProject}/bad" 2> /dev/null
+    assertFalse "runLint fails on an unknown file" eval '( runLint "${lintTestProject}/missing" ) 2> /dev/null'
+}
+
 # ============================================================================
 # Error cases
 # ============================================================================
@@ -156,6 +187,23 @@ testLintDetectsImplicitGlobal() {
     implicitVar="hello"
 }' > /dev/null
     assertFalse "runLint detects implicit global in public function" runLint "${lintTestProject}" 2> /dev/null
+}
+
+testLintDetectsImplicitLoopGlobal() {
+    local loop
+    for loop in 'for i in 1 2; do echo "$i"; done' 'for (( i = 0; i < 2; i++ )); do echo "$i"; done'; do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        _writeLintFixture "loop-global.sh" "publicFunc() {
+    ${loop}
+}" > /dev/null
+        assertFalse "runLint detects an undeclared loop variable: ${loop}" runLint "${lintTestProject}" 2> /dev/null
+        _writeLintFixture "loop-global.sh" "publicFunc() {
+    local i
+    ${loop}
+    echo \"for x in generated code\"
+}" > /dev/null
+        assertTrue "runLint allows a local loop variable: ${loop}" runLint "${lintTestProject}" 2> /dev/null
+    done
 }
 
 testLintAllowsDeclareGlobal() {
@@ -233,6 +281,26 @@ testLintTrailingCommentApostrophe() {
     myVar="hello"
 }' > /dev/null
     assertTrue "runLint ignores apostrophes in trailing comments" runLint "${lintTestProject}" 2> /dev/null
+}
+
+testLintDetectsExpansionsInDoubleQuotes() {
+    local line
+    for line in 'echo "$(ls)"' 'echo "`ls`"' 'echo "${1}"' 'echo "$HOME"' 'echo "${ jq "$(ls)"; }"'; do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        _writeLintFixture "double-quoted.sh" "myFunc() { ${line}; }" > /dev/null
+        assertFalse "runLint detects an expansion in double quotes: ${line}" runLint "${lintTestProject}" 2> /dev/null
+    done
+}
+
+testLintAllowsLiteralExpansions() {
+    rm -f "${lintTestRoot}"/lib/*.sh
+    _writeLintFixture "literal.sh" 'myFunc() {
+    echo '\''$(ls) `ls` $HOME ${1}'\''
+    echo "\$(ls) \`ls\` \$HOME"
+    local out; out="${ jq -n '\''$ARGS.positional'\'' --args "$1"; }"
+    echo "${out//\`/\\\`}"
+}' > /dev/null
+    assertTrue "runLint ignores expansions that are single-quoted or escaped" runLint "${lintTestProject}" 2> /dev/null
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/lint' 'rayvn/test'

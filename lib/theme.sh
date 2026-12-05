@@ -33,6 +33,7 @@ setTheme() {
 
     # Build items array
 
+    local i
     for (( i=0; i < _themeCount; i++ )); do
         theme="${ _displayTheme $i; }"
         themes+=("${theme}")

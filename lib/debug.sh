@@ -42,6 +42,7 @@ debugBinary() {
         local label="$1"
         local binary="$2"
         _debugEchoNoNewline "${label}"
+        local i
         for (( i=0; i < ${#binary}; i++ )); do
             printf '%02X ' "'${binary:i:1}" >&${_debugFd}
         done

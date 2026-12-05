@@ -2,6 +2,7 @@
 
 # Detect namespace collisions across registered rayvn project libraries.
 # Use via: require 'rayvn/namespace'
+#@internal
 
 # ◇ Check for function and global variable name collisions across all (or specified) registered
 #   rayvn project libraries. Reports each collision with its sources and returns 1 if any found.

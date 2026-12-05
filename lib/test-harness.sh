@@ -2,6 +2,7 @@
 
 # Test harness.
 # Use via: require 'rayvn/test-harness'
+#@internal
 
 # ◇ Execute tests for one or more rayvn projects, running test files in parallel.
 #
@@ -528,7 +529,7 @@ _startLocalTask() {
             exports+=(rayvnTest_NoEchoOnExit=1)
         fi
         (
-            spinnerCloseInheritedFds
+            _spinnerCloseInheritedFds
             _executeTestFile "${testFile}" "${exports[@]}" &> "${logFile}"
             echo $? > "${resultFile}"
         ) &
@@ -600,7 +601,7 @@ _startBuildTask() {
     local resultFile="${_testResultDir}/result-${i}.txt"
     git -C "${projectRoot}" add -u
     (
-        spinnerCloseInheritedFds
+        _spinnerCloseInheritedFds
         nix build --no-warn-dirty --no-link "${projectRoot}" &> "${logFile}"
         echo $? > "${resultFile}"
     ) &
@@ -644,7 +645,7 @@ _startNixTask() {
             chmod +x "${nixTestFile}"
         fi
         (
-            spinnerCloseInheritedFds
+            _spinnerCloseInheritedFds
             executeClean rayvnTest_NonInteractive=1 \
                 nix develop --no-warn-dirty "${projectRoot}" \
                 --command "${BASH}" --noprofile --norc "${nixTestFile}" "${debugArgs[@]}" \

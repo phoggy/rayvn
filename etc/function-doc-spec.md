@@ -252,6 +252,31 @@ For functions that dispatch subcommands, the `◇` description line doubles as a
 
 ---
 
+## Library header
+
+A library starts with a comment block before its first function: a description (its last paragraph is the library's
+description on its API page and in the function index), and how to load it, e.g. `# Use via: require 'rayvn/core'`.
+It may also have:
+
+- `#@notes`, then comment lines, then `#@end`: notes in markdown, added to the end of the library's API page. If they
+  start with a `## ` heading, the page links to it after the description.
+- `#@sort`: on the API page, list the functions of each section alphabetically, in its table and in its docs, rather
+  than in source order. Use it for a collection of utilities whose order is incidental (e.g. rayvn/core), not for a
+  library whose functions are in an order that helps a reader, such as the order of a workflow.
+- `#@internal`: the library is part of its project's own implementation (e.g. the libraries behind rayvn's commands),
+  not for other scripts. Its API page says so, and the function indexes mark it `(internal)`. List it under an
+  `Internals` category in the site's Libraries table.
+- `#@audience WHO: TEXT`: who the library is for, when it is neither for any script nor internal, shown at the top of
+  its API page and in the verbose function index as **WHO:** TEXT; e.g.
+  `#@audience For writing backup sources: the hooks a source defines, and the functions they call.`
+
+A category in a site's Libraries table (a `### ` heading on its home page) may have a paragraph between its heading
+and its table, which introduces the category on the API index and on the category's page.
+
+Sections are made by a comment block with a line in capitals, e.g. `# OUTPUT & ERROR FUNCTIONS`, between functions.
+
+---
+
 ## Empty / stub functions
 
 Functions with an empty or no-op body (e.g. `{ :; }` or `{ return 0; }`) are placeholders

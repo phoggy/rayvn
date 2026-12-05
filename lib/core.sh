@@ -3,9 +3,10 @@
 
 # Common core.
 # Use via: require 'rayvn/core'
+#@sort
 
 # ──────────────────────────────────────────────────────────────────────────────
-# OUTPUT & ERROR FUNCTIONS
+# OUTPUT FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
 # ◇ Enhanced echo with text colors, styles, and standard echo options.
@@ -126,10 +127,11 @@ show() {
     fi
 }
 
-# ◇ Shadows the bash builtin echo. Routes to the terminal device when stdout is a TTY and rayvn is interactive,
-#   enabling tty capture in tests; see startTtyCapture(). When not interactive (e.g. rayvnTest_NonInteractive with
-#   stdout a TTY, as in a container started with a tty), the terminal device is /dev/null, so it writes to stdout. Pass
-#   '-' as the first arg to write to stdout directly (bypasses TTY routing, e.g. when redirecting to another fd).
+# ◇ Like the builtin echo, but writes to rayvn's terminal device when stdout is a terminal, so that tests can capture it.
+#   It replaces the builtin, routing to the terminal device only when stdout is a TTY and rayvn is interactive; see
+#   startTtyCapture(). When not interactive (e.g. rayvnTest_NonInteractive with stdout a TTY, as in a container started
+#   with a tty), it writes to stdout. Pass '-' as the first arg to write to stdout directly (bypasses TTY routing, e.g.
+#   when redirecting to another fd).
 
 echo() {
     if [[ $1 == '-' ]]; then
@@ -145,7 +147,7 @@ echo() {
 #
 # · USAGE
 #
-#   header [-u] [colorIndex] header [subtitle...]
+#   showHeader [-u] [colorIndex] header [subtitle...]
 #
 #   -u                   Convert header to uppercase.
 #   colorIndex (int)     Color index: 0=bold, 1=primary, 2=accent, 3=secondary, 4=success, 5=warning, 6=error, 7=bold info.
@@ -154,11 +156,11 @@ echo() {
 #
 # · EXAMPLE
 #
-#   header "my header"                         # default bold header, no subtitle
-#   header -u "${text}" "my subtitle"          # uppercase bold header, plain subtitle
-#   header 1 "my header" italic "my subtitle"  # primary header, italic subtitle
+#   showHeader "my header"                         # default bold header, no subtitle
+#   showHeader -u "${text}" "my subtitle"          # uppercase bold header, plain subtitle
+#   showHeader 1 "my header" italic "my subtitle"  # primary header, italic subtitle
 
-header() {
+showHeader() {
     local toUpper=0 colorIndex=0
     local maxIndex=$(( ${#_headerColors[@]} - 1 ))
     parseOptionalArg '-u' "$1" toUpper 0 1 && shift
@@ -217,9 +219,9 @@ showCommonOptions() {
         done
     fi
     (( header )) && { echo; echo "Options"; echo; }
-    option "-v"               "Print the version." ${column}
-    option "--version"        "Print the version and release date." ${column}
-    option "-h, --help"       "Print this help message." ${column}
+    showOption "-v"               "Print the version." ${column}
+    showOption "--version"        "Print the version and release date." ${column}
+    showOption "-h, --help"       "Print this help message." ${column}
     [[ ${includeDebug} == true ]] && showDebugOptions ${column}
     [[ ${includeEnvVars} == true ]] && showEnvVarOptions ${column} "${envVarsMapName}"
 }
@@ -235,11 +237,11 @@ showDebugOptions() {
     echo
     echo "Debug Options"
     echo
-    option "--debug"          "Enable debug, write output to log file and show on exit." ${column}
-    option "--debug-new"      "Enable debug, clear log file, write output to log file and show on exit." ${column}
-    option "--debug-out"      "Enable debug, write output to the current terminal." ${column}
-    option "--debug-tty TTY"  "Enable debug, write output to the specified TTY (e.g., /dev/ttys001)." ${column}
-    option "--debug-tty ."    "Enable debug, write output to the TTY path read from the '~/.debug.tty' file." ${column}
+    showOption "--debug"          "Enable debug, write output to log file and show on exit." ${column}
+    showOption "--debug-new"      "Enable debug, clear log file, write output to log file and show on exit." ${column}
+    showOption "--debug-out"      "Enable debug, write output to the current terminal." ${column}
+    showOption "--debug-tty TTY"  "Enable debug, write output to the specified TTY (e.g., /dev/ttys001)." ${column}
+    showOption "--debug-tty ."    "Enable debug, write output to the TTY path read from the '~/.debug.tty' file." ${column}
 }
 
 # ◇ Prints environment variables section.
@@ -270,7 +272,7 @@ showEnvVarOptions() {
     local maxLen; maxLen=$(( ${ maxArrayElementLength keys; } + 4 ))
     (( maxLen >= column+1 )) && column="$(( maxLen + 2 ))"
     for key in "${keys[@]}"; do
-        option "${key}" "${_envVars["${key}"]}" "${column}"
+        showOption "${key}" "${_envVars["${key}"]}" "${column}"
     done
 }
 
@@ -281,13 +283,63 @@ showEnvVarOptions() {
 #   option (string)          The option name or flag to display.
 #   description (string)     The description text to print after padding.
 #   descriptionColumn (int)  Column position for the description (default: 21).
+#
+# · NOTES
+#
+#   A description that would pass column 100 is wrapped at a word break, its continuation lines aligned with it.
 
-option() {
+showOption() {
     local option="$1"
     local description="$2"
-    local descriptionColumn="${3-:21}"
-    padString "    ${option}" ${descriptionColumn}; echo "${description}"
+    local descriptionColumn="${3:-21}"
+    local -i width=$(( 100 - descriptionColumn ))
+    (( width < 40 )) && width=40
+    local -a words=()
+    read -ra words <<< "${description}"
+    local word line='' indent=''
+    padString "    ${option}" ${descriptionColumn}
+    for word in "${words[@]}"; do
+        if [[ -z ${line} ]]; then
+            line="${word}"
+        elif (( ${#line} + 1 + ${#word} <= width )); then
+            line+=" ${word}"
+        else
+            echo "${indent}${line}"
+            printf -v indent '%*s' ${descriptionColumn} ''
+            line="${word}"
+        fi
+    done
+    echo "${indent}${line}"
 }
+
+# ◇ Prints a numbered list of items, with right-aligned numbers padded to a consistent width.
+#
+# · USAGE
+#
+#   showList [--indent N] ...
+#
+#   --indent N (int)  Leading spaces before each item (default: 4).
+#   ... (string)      Items to list; each becomes one numbered line.
+
+showList() {
+    local indent=4
+    [[ $1 == --indent ]] && { indent=$2; shift 2; }
+    local -a items=("$@")
+    local count=${#items[@]}
+    (( count == 0 )) && return 0
+    local places; places=${ numericPlaces ${count} 1; }
+    local pad; pad=${ printf '%*s' "${indent}" ''; }
+    local num
+    local -i i
+    for (( i = 0; i < count; i++ )); do
+        num=${ padNumber $(( i + 1 )) ${places}; }
+        echo "${pad}${num}. ${items[${i}]}"
+    done
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# ERROR FUNCTIONS
+# ──────────────────────────────────────────────────────────────────────────────
 
 # ◇ Print a warning message to stderr with a ⚠️ prefix.
 #
@@ -445,6 +497,7 @@ stackTrace() {
         [[ ${caller} == "fail" || ${caller} == "bye" ]] && start=2
     fi
 
+    local i
     for (( i = start; i < depth; i++ )); do
         function="${FUNCNAME[${i}]}"
         line="${ show bold blue "${BASH_LINENO[${i} - 1]}" ;}"
@@ -470,9 +523,8 @@ errorStream() {
     done
 } >&${terminalErrFd}
 
-
 # ──────────────────────────────────────────────────────────────────────────────
-# ARGUMENT & VARIABLE FUNCTIONS
+# ARGUMENT FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
 # ◇ Parse and handle the common CLI options, help, version and debug, for scripts whose argument parsers were generated
@@ -529,8 +581,8 @@ parseOptionalArg() {
     local _argMatch=$1
     local _argValue=$2
     local -n _argResultRef=$3
-    local _argNoMatchResultValue="${4}"
-    local _argMatchResultValue="${5}"
+    local _argNoMatchResultValue="$4"
+    local _argMatchResultValue="$5"
     if [[ ${_argValue} == "${_argMatch}" ]]; then
         _argResultRef="${_argMatchResultValue}"
         return 0
@@ -563,16 +615,14 @@ booleanAsInteger() {
     fi
 }
 
+# ──────────────────────────────────────────────────────────────────────────────
+# VARIABLE FUNCTIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
 # ◇ Return 0 if a variable with the given name is defined, including empty or null-value vars.
 
 varDefined() {
     declare -p "$1" &> /dev/null
-}
-
-# ◇ Fail if a variable with the given name is not defined.
-
-assertVarDefined() {
-    varDefined "$1" || fail "var $1 not defined"
 }
 
 # ◇ Overwrite one or more security sensitive variables with spaces then unset.
@@ -643,7 +693,6 @@ exportGlobalMaps() {
         shift
     done
 }
-
 
 # ──────────────────────────────────────────────────────────────────────────────
 # ASSERTION FUNCTIONS
@@ -848,9 +897,14 @@ assertCommand() {
     fi
 }
 
+# ◇ Fail if a variable with the given name is not defined.
+
+assertVarDefined() {
+    varDefined "$1" || fail "var $1 not defined"
+}
 
 # ──────────────────────────────────────────────────────────────────────────────
-# STRING, ARRAY & MAP FUNCTIONS
+# STRING FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
 # ◇ Outputs a string with leading and trailing whitespace removed.
@@ -955,6 +1009,10 @@ containsAnsi() {
     [[ "$1" =~ $'\e[' ]]
 }
 
+# ──────────────────────────────────────────────────────────────────────────────
+# ARRAY FUNCTIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
 # ◇ Find the index of a matching element in an array, storing the result in resultRef (-1 if not found).
 #
 # · ARGS
@@ -1037,7 +1095,6 @@ copyMap() {
     done
 }
 
-
 # ──────────────────────────────────────────────────────────────────────────────
 # NUMBER & RANDOM VALUE FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1068,35 +1125,10 @@ numericPlaces() {
 #   number (int)  Number to output.
 #   places (int)  Minimum field width; defaults to 1.
 
-printNumber() {
+padNumber() {
     local number="$1"
     local places=${2-:1}
     printf '%*s' "${places}" "${number}"
-}
-
-# ◇ Prints a numbered list of items, with right-aligned numbers padded to a consistent width.
-#
-# · USAGE
-#
-#   printList [--indent N] ...
-#
-#   --indent N (int)  Leading spaces before each item (default: 4).
-#   ... (string)      Items to list; each becomes one numbered line.
-
-printList() {
-    local indent=4
-    [[ $1 == --indent ]] && { indent=$2; shift 2; }
-    local -a items=("$@")
-    local count=${#items[@]}
-    (( count == 0 )) && return 0
-    local places; places=${ numericPlaces ${count} 1; }
-    local pad; pad=${ printf '%*s' "${indent}" ''; }
-    local num
-    local -i i
-    for (( i = 0; i < count; i++ )); do
-        num=${ printNumber $(( i + 1 )) ${places}; }
-        echo "${pad}${num}. ${items[${i}]}"
-    done
 }
 
 # ◇ Set a variable to a random integer, optionally capped at maxValue (inclusive).
@@ -1170,7 +1202,6 @@ replaceRandomHex() {
     done
 }
 
-
 # ──────────────────────────────────────────────────────────────────────────────
 # TIME FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1214,7 +1245,6 @@ elapsedEpochSeconds() {
     local startTime="$1"
     echo "${ gawk "BEGIN {printf \"%.6f\", ${EPOCHREALTIME} - ${startTime}}"; }"
 }
-
 
 # ──────────────────────────────────────────────────────────────────────────────
 # FILE SYSTEM FUNCTIONS
@@ -1281,7 +1311,7 @@ tempDirPath() {
     _ensureRayvnTempDir
     if [[ $1 == '-r' ]]; then
         shift
-        local template="${1:-}" fileName
+        local template="${1:-}" fileName i
         for i in {0..15}; do
             fileName="${template}"
             if [[ -n "${template}" ]]; then
@@ -1426,7 +1456,6 @@ makeSecureTempDir() {
     fi
 }
 
-
 # ◇ Outputs the config directory path for the current or specified project, creating it if needed,
 #   optionally joined with fileName.
 #
@@ -1552,9 +1581,8 @@ setDirVar() {
     _setFileSystemVar "$1" "$2" "$3" true
 }
 
-
 # ──────────────────────────────────────────────────────────────────────────────
-# PROCESS & ENVIRONMENT FUNCTIONS
+# PROCESS FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
 # ◇ Push a new value onto the IFS stack and set IFS to that value.
@@ -1606,6 +1634,79 @@ addExitHandler() {
         _rayvnExitTasks+=("$1")
     fi
 }
+
+# ◇ Execute a command with rayvn internal variables unset, simulating a clean environment.
+
+executeClean() {
+    env "${_unsetVars[@]}" "$@"
+}
+
+# ◇ Enable debug mode.
+#
+# · USAGE
+#
+#   setDebug [OPTIONS]
+#
+#   --debug                   Enable debug, write output to log file and show on exit.
+#   --debug-new               Enable debug, clear log file, write output to log file and show on exit.
+#   --debug-out               Enable debug, write output to the current terminal.
+#   --debug-tty TTY (string)  Enable debug, write output to the specified TTY (e.g., /dev/ttys001).
+#   --debug-tty .   (string)  Enable debug, write output to the TTY path read from ~/.debug.tty.
+
+setDebug() {
+    local options=() extraShift=0 args=("$1")
+    case "$1" in
+        --debug)     options=('--showLogOnExit') ;;
+        --debug-new) options=('--clearLog' '--showLogOnExit') ;;
+        --debug-out) options=('--tty'); (( isInteractive )) && options+=("${ tty; }") || options+=("${terminal}") ;;
+        --debug-tty) shift; options=('--tty' "$1"); args+=("$1"); extraShift=1 ;;
+        --debug*) fail "unknown debug option: $1" ;;
+    esac
+    if (( ${#options[@]} )); then
+        require 'rayvn/debug'
+        _setDebug "${options[@]}"
+        declare -ga debugArgs=("${args[@]}")
+    fi
+    return ${extraShift}
+}
+
+# namespace-skip-start: placeholder stubs replaced by rayvn/debug when debug mode is enabled.
+debug() { :; }
+
+debugEnabled() { return 0; }
+
+debugDir() { :; }
+
+debugBinary() { :; }
+
+debugVar() { :; }
+
+debugVars() { :; }
+
+debugVarIsSet() { :; }
+
+debugVarIsNotSet() { :; }
+
+debugFile() { :; }
+
+debugJson() { :; }
+
+debugStack() { :; }
+
+debugTraceOn() { :; }
+
+debugTraceOff() { :; }
+
+debugEscapes() { :; }
+
+debugEnvironment() { :; }
+
+debugFileDescriptors() { :; }
+# namespace-skip-end
+
+# ──────────────────────────────────────────────────────────────────────────────
+# ENVIRONMENT FUNCTIONS
+# ──────────────────────────────────────────────────────────────────────────────
 
 # ◇ Outputs the version string for a rayvn project, reading its rayvn.pkg file.
 #
@@ -1742,59 +1843,6 @@ openUrl() {
     esac
 }
 
-# ◇ Execute a command with rayvn internal variables unset, simulating a clean environment.
-
-executeClean() {
-    env "${_unsetVars[@]}" "$@"
-}
-
-# ◇ Enable debug mode.
-#
-# · USAGE
-#
-#   setDebug [OPTIONS]
-#
-#   --debug                   Enable debug, write output to log file and show on exit.
-#   --debug-new               Enable debug, clear log file, write output to log file and show on exit.
-#   --debug-out               Enable debug, write output to the current terminal.
-#   --debug-tty TTY (string)  Enable debug, write output to the specified TTY (e.g., /dev/ttys001).
-#   --debug-tty .   (string)  Enable debug, write output to the TTY path read from ~/.debug.tty.
-
-setDebug() {
-    local options=() extraShift=0 args=("$1")
-    case "$1" in
-        --debug)     options=('--showLogOnExit') ;;
-        --debug-new) options=('--clearLog' '--showLogOnExit') ;;
-        --debug-out) options=('--tty'); (( isInteractive )) && options+=("${ tty; }") || options+=("${terminal}") ;;
-        --debug-tty) shift; options=('--tty' "$1"); args+=("$1"); extraShift=1 ;;
-        --debug*) fail "unknown debug option: $1" ;;
-    esac
-    if (( ${#options[@]} )); then
-        require 'rayvn/debug'
-        _setDebug "${options[@]}"
-        declare -ga debugArgs=("${args[@]}")
-    fi
-    return ${extraShift}
-}
-
-# namespace-skip-start: placeholder stubs replaced by rayvn/debug when debug mode is enabled.
-debug() { :; }
-debugEnabled() { return 0; }
-debugDir() { :; }
-debugBinary() { :; }
-debugVar() { :; }
-debugVars() { :; }
-debugVarIsSet() { :; }
-debugVarIsNotSet() { :; }
-debugFile() { :; }
-debugJson() { :; }
-debugStack() { :; }
-debugTraceOn() { :; }
-debugTraceOff() { :; }
-debugEscapes() { :; }
-debugEnvironment() { :; }
-debugFileDescriptors() { :; }
-# namespace-skip-end
 
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/core' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
@@ -2036,7 +2084,7 @@ _init_theme() {
         _setTheme ${index}
         require 'rayvn/config'
         sourceConfigFile "${_themeConfigFile}" theme # _setTheme only saves it: load it, so this run has its colors too
-        echo -e "\nUsing default theme '${_themeNames[${index}]}'. Run 'rayvn themes' to change.\n"
+        echo -e "\nUsing default theme '${_themeNames[${index}]}'. Run 'rayvn theme' to change.\n"
     else
         index=${theme[1]}
     fi
@@ -2339,6 +2387,7 @@ _onRayvnExit() {
 
     # Run any added tasks first (they may reposition the cursor and need the temp dir)
 
+    local task
     for task in "${_rayvnExitTasks[@]}" "${_rayvnLastExitTasks[@]}"; do
         eval "${task}"
     done
