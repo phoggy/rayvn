@@ -1844,6 +1844,29 @@ openUrl() {
 }
 
 
+# ──────────────────────────────────────────────────────────────────────────────
+# COMPATIBILITY FUNCTIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
+# The old names of functions renamed in rayvn 0.7, for scripts released before it (e.g. valt 0.4.0 and wardn 0.3.0,
+# whose generated parsers call option), which Homebrew may run with a newer rayvn. New code uses the new names.
+
+# ◇ Deprecated: the name of showOption before rayvn 0.7. Use showOption.
+
+option() { showOption "$@"; }
+
+# ◇ Deprecated: the name of showHeader before rayvn 0.7. Use showHeader.
+
+header() { showHeader "$@"; }
+
+# ◇ Deprecated: the name of showList before rayvn 0.7. Use showList.
+
+printList() { showList "$@"; }
+
+# ◇ Deprecated: the name of padNumber before rayvn 0.7. Use padNumber.
+
+printNumber() { padNumber "$@"; }
+
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/core' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_core() {
@@ -1857,15 +1880,6 @@ _init_rayvn_core() {
     # Restrict file creation permissions to owner only
 
     umask 0077
-
-    # The old names of functions renamed in rayvn 0.7, for scripts released before it (e.g. valt 0.4.0 and wardn 0.3.0,
-    # whose generated parsers call option), which Homebrew may run with a newer rayvn. Defined here, not as library
-    # functions, so that they are left out of the docs and indexes: new code uses the new names.
-
-    option() { showOption "$@"; }
-    header() { showHeader "$@"; }
-    printList() { showList "$@"; }
-    printNumber() { padNumber "$@"; }
 
     # IFS stack for pushIFS/popIFS
 
