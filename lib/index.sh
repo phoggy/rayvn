@@ -2576,7 +2576,17 @@ _findDepsExtractCommands() {
             n = split("if then else elif fi for while until do done case esac in select function return exit break continue declare local typeset readonly export unset eval exec source read readarray mapfile test bg fg jobs wait trap kill disown cd pwd pushd popd alias unalias type command which builtin true false shift set shopt time coproc getopts hash umask ulimit enable help history printf echo", arr, " ")
             for (i=1; i<=n; i++) skip[arr[i]] = 1 # lint-ok
         }
-        BEGINFILE { inSingleQuote = 0 }
+        BEGINFILE { inSingleQuote = 0; heredocEnd = "" }
+        # Skip the body of a heredoc (e.g. a script or page written to a file), up to its terminator line
+        heredocEnd != "" {
+            t = $0
+            if (heredocDash) sub(/^\t+/, "", t)
+            if (t == heredocEnd) heredocEnd = ""
+            next
+        }
+        !/^[[:space:]]*#/ && !/<<</ && match($0, /<<(-?)[[:space:]]*["\x27]?([A-Za-z_][A-Za-z0-9_]*)["\x27]?/, hd) {
+            heredocEnd = hd[2]; heredocDash = (hd[1] == "-") # the rest of this line is scanned below
+        }
         /^[[:space:]]*#/ { next }
         /^[[:space:]]*$/ { next }
         {
