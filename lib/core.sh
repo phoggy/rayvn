@@ -1858,6 +1858,15 @@ _init_rayvn_core() {
 
     umask 0077
 
+    # The old names of functions renamed in rayvn 0.7, for scripts released before it (e.g. valt 0.4.0 and wardn 0.3.0,
+    # whose generated parsers call option), which Homebrew may run with a newer rayvn. Defined here, not as library
+    # functions, so that they are left out of the docs and indexes: new code uses the new names.
+
+    option() { showOption "$@"; }
+    header() { showHeader "$@"; }
+    printList() { showList "$@"; }
+    printNumber() { padNumber "$@"; }
+
     # IFS stack for pushIFS/popIFS
 
     declare -ga _ifsStack=()
