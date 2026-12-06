@@ -24,6 +24,7 @@ Core utilities, assertions and error handling.
 | [**File System Functions**](#file-system-functions) | 17 functions |
 | [**Process Functions**](#process-functions) | 5 functions |
 | [**Environment Functions**](#environment-functions) | 5 functions |
+| [**Compatibility Functions**](#compatibility-functions) | 4 functions |
 {: .list-table}
 
 ## Output Functions
@@ -1312,6 +1313,7 @@ Open a URL in the default browser (macOS: open, Linux: xdg-open). Fails if it ca
 |---|---|
 | `url` *(string)* | The URL to open. |
 {: .args-table}
+
 ### projectVersion()
 
 Outputs the version string for a rayvn project, reading its rayvn.pkg file.
@@ -1325,3 +1327,28 @@ Outputs the version string for a rayvn project, reading its rayvn.pkg file.
 | `verbose` *(string)* | If non-empty, appends release date or "(development)" to output. |
 {: .args-table}
 
+## Compatibility Functions
+
+| | |
+|---|---|
+| [**header**](#header) | Deprecated: the name of showHeader before rayvn 0.7. |
+| [**option**](#option) | Deprecated: the name of showOption before rayvn 0.7. |
+| [**printList**](#printlist) | Deprecated: the name of showList before rayvn 0.7. |
+| [**printNumber**](#printnumber) | Deprecated: the name of padNumber before rayvn 0.7. |
+{: .list-table}
+
+### header()
+
+Deprecated: the name of showHeader before rayvn 0.7. Use showHeader.
+
+### option()
+
+Deprecated: the name of showOption before rayvn 0.7. Use showOption.
+
+### printList()
+
+Deprecated: the name of showList before rayvn 0.7. Use showList.
+
+### printNumber()
+
+Deprecated: the name of padNumber before rayvn 0.7. Use padNumber.
