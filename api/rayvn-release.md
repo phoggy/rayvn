@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/release"
-parent: "Project Tooling"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 14
 ---
@@ -10,7 +10,14 @@ nav_order: 14
 
 GitHub release workflow.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**release**](#release) | Perform a full release pipeline for a GitHub project. |
+{: .list-table}
 
 ### release()
 
@@ -35,4 +42,3 @@ the release of a version that rayvn.pkg already holds (an interrupted release) c
 | `project` *(string)* | The project name; must match the current repo's name. |
 | `version` *(string)* | Version string to release (e.g. '1.2.3'). |
 {: .usage-table}
-

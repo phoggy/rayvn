@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/namespace"
-parent: "Project Tooling"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 23
 ---
@@ -10,7 +10,14 @@ nav_order: 23
 
 Detect namespace collisions across registered rayvn project libraries.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**checkNamespaces**](#checknamespaces) | Check for function and global variable name collisions across all (or specified) registered rayvn project libraries. |
+{: .list-table}
 
 ### checkNamespaces()
 
@@ -36,4 +43,3 @@ rayvn convention for intentional globals. Implicit globals inside functions (mis
 local/declare) are caught by the lint implicit-global check.
 
 _init_* functions are excluded: they are ephemeral init functions, not part of the namespace.
-

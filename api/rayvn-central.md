@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/central"
-parent: "Project Tooling"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 15
 ---
@@ -10,7 +10,15 @@ nav_order: 15
 
 Project registry.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**registerProjectOnRayvnCentral**](#registerprojectonrayvncentral) | Request registration of a rayvn project name on rayvn-central. |
+| [**getProjectRegistryPath**](#getprojectregistrypath) | Returns the path to a project's registry file in the rayvn-central registry repo (may not exist). |
+{: .list-table}
 
 ### registerProjectOnRayvnCentral()
 
@@ -37,4 +45,3 @@ Assumes PWD is within the repo for the given rayvn project..
 ### getProjectRegistryPath()
 
 Returns the path to a project's registry file in the rayvn-central registry repo (may not exist).
-

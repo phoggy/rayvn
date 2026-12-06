@@ -12,6 +12,16 @@ Terminal spinners.
 
 ## Functions
 
+| | |
+|---|---|
+| [**spinnerTypes**](#spinnertypes) | Populates an array with the names of all available spinner types. |
+| [**startSpinner**](#startspinner) | Start a spinner at the current cursor position, storing its assigned ID via nameref. |
+| [**updateSpinner**](#updatespinner) | Replace the label of a spinner started with one (see startSpinner), in place. |
+| [**stopSpinner**](#stopspinner) | Stop a spinner, optionally replacing it with the given text. |
+| [**addSpinner**](#addspinner) | Add a spinner at a specific terminal position, storing its assigned id via nameref. |
+| [**removeSpinner**](#removespinner) | Remove a spinner by id; prefer stopSpinner for typical use. |
+{: .list-table}
+
 ### spinnerTypes()
 
 Populates an array with the names of all available spinner types.
@@ -56,6 +66,32 @@ doWork
 stopSpinner spinnerId "Done"
 ```
 
+### updateSpinner()
+
+Replace the label of a spinner started with one (see startSpinner), in place: the new label is drawn where the old
+one began, with the spinner after it, and the rest of the line erased. Unlike stopping a spinner and starting
+another, the cursor stays hidden, so nothing flashes. The label must fit on the line.
+
+
+*args*
+
+| | |
+|---|---|
+| `idVarName` *(stringRef)* | Name of var holding the spinner ID (from startSpinner). |
+| `label` *(string)* | The new label. |
+{: .args-table}
+
+*example*
+
+```bash
+startSpinner spinnerId "Uploading"
+for (( i = 1; i <= total; i++ )); do
+    updateSpinner spinnerId "Uploading ${i} of ${total}"
+    upload "${i}"
+done
+stopSpinner spinnerId "Uploaded ${total}"
+```
+
 ### stopSpinner()
 
 Stop a spinner, optionally replacing it with the given text.
@@ -96,6 +132,7 @@ Add a spinner at a specific terminal position, storing its assigned id via namer
 | `row` *(int)* | Terminal row (1-based). |
 | `col` *(int)* | Terminal column (1-based). |
 | `color` *(string)* | Color name for the spinner (default: 'secondary'). |
+| `labelCol` *(int)* | Column its label starts at, so that updateSpinner can replace it (default: 0, no label). |
 {: .args-table}
 
 ### removeSpinner()
@@ -112,10 +149,3 @@ Remove a spinner by id; prefer stopSpinner for typical use.
 | `newline` *(bool)* | Emit a newline after replacement (default: true). |
 | `backup` *(int)* | Characters to back up before writing replacement (default: 0). |
 {: .args-table}
-
-### spinnerCloseInheritedFds()
-
-Close the inherited spinner client fds in a subshell forked from the spinner owner.
-Call this at the start of any ( ) & subshell that inherits these fds, to prevent
-accidental writes that would corrupt the spinner FIFO protocol.
-

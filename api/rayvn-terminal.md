@@ -12,6 +12,32 @@ Cursor control and terminal output.
 
 ## Functions
 
+| | |
+|---|---|
+| [**cursorHide**](#cursorhide) | Hide the terminal cursor. |
+| [**cursorShow**](#cursorshow) | Show the terminal cursor. |
+| [**terminalSize**](#terminalsize) | Read the current terminal size. |
+| [**cursorPosition**](#cursorposition) | Read the current cursor position. |
+| [**cursorSave**](#cursorsave) | Save the current cursor position. |
+| [**cursorRestore**](#cursorrestore) | Restore the cursor to the position saved by `cursorSave()`. |
+| [**cursorUp**](#cursorup) | Move the cursor up N rows (default: 1). |
+| [**cursorUpToLineStart**](#cursoruptolinestart) | Move cursor up N rows and back to line start (default: 1). |
+| [**cursorUpToColumn**](#cursoruptocolumn) | Move the cursor up N rows and place it at a 1-based column. |
+| [**cursorDown**](#cursordown) | Move the cursor down by the given number of rows (default: 1). |
+| [**cursorDownToLineStart**](#cursordowntolinestart) | Move the cursor down N rows and to the start of the line (default: 1). |
+| [**cursorDownToColumn**](#cursordowntocolumn) | Move the cursor down N rows then to a 1-based column position. |
+| [**cursorTo**](#cursorto) | Move the cursor to an absolute terminal position. |
+| [**cursorToColumn**](#cursortocolumn) | Move the cursor to an absolute 1-based column on the current row. |
+| [**cursorToLineStart**](#cursortolinestart) | Move the cursor to column 1 of the current row. |
+| [**cursorToColumnAndEraseToEndOfLine**](#cursortocolumnanderasetoendofline) | Move cursor to column N (1-based) and erase to end of line. |
+| [**cursorUpOneAndEraseLine**](#cursoruponeanderaseline) | Move the cursor up one row and erase the entire line. |
+| [**cursorDownOneAndEraseLine**](#cursordownoneanderaseline) | Move the cursor down one row and erase the entire line. |
+| [**eraseToEndOfLine**](#erasetoendofline) | Erase from the cursor position to the end of the current line. |
+| [**eraseCurrentLine**](#erasecurrentline) | Erase the entire current line and move the cursor to column 1. |
+| [**clearTerminal**](#clearterminal) | Clear the entire terminal and move the cursor to the top-left. |
+| [**reserveRows**](#reserverows) | Scroll the terminal to ensure requiredRows are available below the cursor, adjusting the cursor position to account for any scrolling that occurred. |
+{: .list-table}
+
 ### cursorHide()
 
 Hide the terminal cursor.
@@ -168,4 +194,3 @@ adjusting the cursor position to account for any scrolling that occurred.
 |---|---|
 | `requiredRows` *(int)* | Rows needed below the cursor (default: 2). |
 {: .args-table}
-

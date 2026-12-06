@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/screenshot"
-parent: "Project Tooling"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 21
 ---
@@ -12,7 +12,16 @@ Terminal screenshots: command output, with its colors and styles, as SVG images.
 
 See [Declaring screenshots](#declaring-screenshots) below for details.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**ansiToSvg**](#ansitosvg) | Write a file of terminal output, with its ANSI escape sequences, as an SVG image of a terminal. |
+| [**terminalScreenshot**](#terminalscreenshot) | Run a command, and write its output, as a terminal shows it, as an SVG image (see ansiToSvg). |
+| [**updateProjectScreenshots**](#updateprojectscreenshots) | Update the screenshots a project declares in its rayvn.pkg (see Declaring screenshots), saying which changed, and copy each to a directory if one is given, e.g. a site's assets/images. |
+{: .list-table}
 
 ### ansiToSvg()
 
@@ -64,7 +73,6 @@ and copy each to a directory if one is given, e.g. a site's assets/images. Does 
 | `projectRoot` *(dir)* | The project's root directory. |
 | `[copyDir]` *(string)* | A directory to copy each screenshot to. |
 {: .args-table}
-
 
 ## Declaring screenshots
 

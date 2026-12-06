@@ -10,7 +10,45 @@ nav_order: 12
 
 Test assertions.
 
+| | |
+|---|---|
+| [**Assert Functions**](#assert-functions) | 26 functions |
+| [**Path Functions**](#path-functions) | 8 functions |
+| [**Tty Capture Functions**](#tty-capture-functions) | 8 functions |
+| [**Input Simulation Functions**](#input-simulation-functions) | 2 functions |
+{: .list-table}
+
 ## Assert Functions
+
+| | |
+|---|---|
+| [**assertNotInFile**](#assertnotinfile) | Fail if a pattern is found in a file. |
+| [**assertInFile**](#assertinfile) | Fail if a grep pattern is not found in a file. |
+| [**assertEqual**](#assertequal) | Fails with a message if two strings are not equal. |
+| [**assertNotEqual**](#assertnotequal) | Fails with a message if two strings are equal. |
+| [**assertEqualStripped**](#assertequalstripped) | Fail if expected does not equal actual after stripping ANSI escape codes from actual. |
+| [**assertEqualEscapeCodes**](#assertequalescapecodes) | Assert two strings are equal, printing both with cat -v (escape codes visible) on failure. |
+| [**assertTrue**](#asserttrue) | Fail with msg if a command exits non-zero. |
+| [**assertFalse**](#assertfalse) | Fail with msg if a command exits zero. |
+| [**assertContains**](#assertcontains) | Fail if actual does not contain expected as a substring. |
+| [**assertInRange**](#assertinrange) | Fail if a numeric value is not within the inclusive range [min, max]. |
+| [**assertEqualIgnoreCase**](#assertequalignorecase) | Fail if two strings are not equal, ignoring case. |
+| [**assertNotInPath**](#assertnotinpath) | Fails if an executable is found in PATH. |
+| [**assertInPath**](#assertinpath) | Fail if an executable is not found in PATH, or optionally at an unexpected path. |
+| [**assertFunctionIsNotDefined**](#assertfunctionisnotdefined) | Fail if a function with the given name is currently defined. |
+| [**assertVarIsNotDefined**](#assertvarisnotdefined) | Fail if a variable with the given name is currently defined. |
+| [**assertFunctionIsDefined**](#assertfunctionisdefined) | Fail if a function with the given name is not currently defined. |
+| [**assertVarIsDefined**](#assertvarisdefined) | Fail if a variable with the given name is not currently defined. |
+| [**assertVarType**](#assertvartype) | Fail if a variable's declare flags do not match the expected set (order-independent). |
+| [**assertVarEquals**](#assertvarequals) | Fail if a named variable's value does not equal the expected string. |
+| [**assertVarContains**](#assertvarcontains) | Fail if the variable named varName does not contain expected as a substring. |
+| [**assertArrayEquals**](#assertarrayequals) | Fail if an indexed array's contents do not exactly match the expected values. |
+| [**assertHashTableIsDefined**](#asserthashtableisdefined) | Fail if a variable is not defined as an associative array (hash table). |
+| [**assertHashTableIsNotDefined**](#asserthashtableisnotdefined) | Fail if an associative array variable is currently defined. |
+| [**assertHashKeyIsDefined**](#asserthashkeyisdefined) | Fail if a key is not present in an associative array. |
+| [**assertHashKeyIsNotDefined**](#asserthashkeyisnotdefined) | Fail if a key is present in an associative array. |
+| [**assertHashValue**](#asserthashvalue) | Fail if the value at a key in an associative array does not equal the expected value. |
+{: .list-table}
 
 ### assertNotInFile()
 
@@ -336,6 +374,18 @@ Fail if the value at a key in an associative array does not equal the expected v
 
 ## Path Functions
 
+| | |
+|---|---|
+| [**prependPath**](#prependpath) | Prepend a directory to a PATH-style variable, removing any existing occurrence first. |
+| [**appendPath**](#appendpath) | Append a directory to a PATH-style variable, removing any existing occurrence first. |
+| [**removePath**](#removepath) | Remove all occurrences of a directory from a colon-separated path variable. |
+| [**printPath**](#printpath) | Print a PATH-style variable with each directory on its own numbered line. |
+| [**addRayvnProject**](#addrayvnproject) | Register a rayvn project by name and root directory, resolving symlinks via realpath. |
+| [**removeRayvnProject**](#removerayvnproject) | Unregister a project previously added with `addRayvnProject()`. |
+| [**requireAndAssertFailureContains**](#requireandassertfailurecontains) | Require a library and assert the failure message contains an expected substring. |
+| [**benchmark**](#benchmark) | Run a function N times and print timing results including ops/sec. |
+{: .list-table}
+
 ### prependPath()
 
 Prepend a directory to a PATH-style variable, removing any existing occurrence first.
@@ -450,6 +500,18 @@ Run a function N times and print timing results including ops/sec.
 
 ## Tty Capture Functions
 
+| | |
+|---|---|
+| [**startTtyCapture**](#startttycapture) | Begin capturing terminal UI output to a temp file. |
+| [**stopTtyCapture**](#stopttycapture) | Stop capturing and restore terminal UI output to the original terminal device. |
+| [**clearTtyCapture**](#clearttycapture) | Clear the tty capture file content without stopping capture. |
+| [**getTtyOutput**](#getttyoutput) | Return raw tty capture content including all ANSI escape sequences. |
+| [**getTtyText**](#getttytext) | Return tty capture content with all ANSI escape sequences stripped. |
+| [**assertTtyRawContains**](#assertttyrawcontains) | Fail if raw (ANSI-encoded) tty capture content does not contain expected as a substring. |
+| [**assertTtyContains**](#assertttycontains) | Fail if captured tty text does not contain expected as a substring. |
+| [**assertTtyNotContains**](#assertttynotcontains) | Fail if captured tty text contains expected as a substring. |
+{: .list-table}
+
 ### startTtyCapture()
 
 Begin capturing terminal UI output to a temp file. Access captured output via
@@ -513,6 +575,12 @@ Fail if captured tty text contains expected as a substring.
 
 ## Input Simulation Functions
 
+| | |
+|---|---|
+| [**startInputSimulation**](#startinputsimulation) | Begin simulating user input from a string. |
+| [**stopInputSimulation**](#stopinputsimulation) | Stop simulating user input and restore stdinFd to the real stdin. |
+{: .list-table}
+
 ### startInputSimulation()
 
 Begin simulating user input from a string. Redirects stdinFd to a temp file
@@ -530,4 +598,3 @@ terminal. Pair with `stopInputSimulation()` to restore.
 ### stopInputSimulation()
 
 Stop simulating user input and restore stdinFd to the real stdin.
-

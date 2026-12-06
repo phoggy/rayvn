@@ -23,19 +23,21 @@ Documentation for all public functions in rayvn's shared libraries.
 | [rayvn/theme](/rayvn/api/rayvn-theme) | Color themes. |
 | [rayvn/config](/rayvn/api/rayvn-config) | Configuration file support. |
 | [rayvn/process](/rayvn/api/rayvn-process) | Process management. |
-| [rayvn/args](/rayvn/api/rayvn-args) | Spec-driven argument parsing, usage, and shell completion generation, for scripts and CLIs alike. |
+| [rayvn/args](/rayvn/api/rayvn-args) | Spec-driven argument parsing, usage, and shell completion generation, for CLI programs with subcommands or many options. |
 
 ### Testing
 
 | Library | Description |
 |---|---|
 | [rayvn/test](/rayvn/api/rayvn-test) | Test assertions. |
-| [rayvn/test-harness](/rayvn/api/rayvn-test-harness) | Test runner. |
 
-### Project Tooling
+### Internals
+
+These libraries implement rayvn's own commands, such as `rayvn lint` and `rayvn release`. They are documented for working on rayvn itself: their functions are not meant to be called from your scripts, and may change in any release.
 
 | Library | Description |
 |---|---|
+| [rayvn/test-harness](/rayvn/api/rayvn-test-harness) | Test runner. |
 | [rayvn/release](/rayvn/api/rayvn-release) | GitHub release workflow. |
 | [rayvn/central](/rayvn/api/rayvn-central) | Project registry. |
 | [rayvn/dependencies](/rayvn/api/rayvn-dependencies) | Dependency checking and Homebrew formula generation. |

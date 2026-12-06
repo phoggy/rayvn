@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/claude"
-parent: "Project Tooling"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 24
 ---
@@ -10,7 +10,15 @@ nav_order: 24
 
 The guide for Claude Code on working with rayvn projects.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**updateClaudeGuide**](#updateclaudeguide) | Render the rayvn guide for Claude Code into the rayvn config directory, from etc/claude/rayvn.md with a table of the rayvn projects on this system (development checkouts whose bin directory is on PATH). |
+| [**claudeGuideFile**](#claudeguidefile) | Output the path of the rendered rayvn guide for Claude Code. |
+{: .list-table}
 
 ### updateClaudeGuide()
 
@@ -33,4 +41,3 @@ upgrading rayvn. A project's CLAUDE.md loads the guide with an import: @~/.confi
 ### claudeGuideFile()
 
 Output the path of the rendered rayvn guide for Claude Code.
-

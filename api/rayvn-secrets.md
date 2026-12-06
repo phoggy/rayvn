@@ -12,6 +12,14 @@ System keychain credential storage.
 
 ## Functions
 
+| | |
+|---|---|
+| [**secretStore**](#secretstore) | Store a secret in the system keychain (macOS Keychain or Linux secret-tool). |
+| [**secretRetrieve**](#secretretrieve) | Retrieve a secret from the system keychain for the given service and account. |
+| [**secretDelete**](#secretdelete) | Delete a secret from the system keychain. |
+| [**secretExists**](#secretexists) | Return 0 if a secret exists in the system keychain for the given service and account. |
+{: .list-table}
+
 ### secretStore()
 
 Store a secret in the system keychain (macOS Keychain or Linux secret-tool).
@@ -64,4 +72,3 @@ Return 0 if a secret exists in the system keychain for the given service and acc
 | `service` *(string)* | Service name used to identify the credential group. |
 | `account` *(string)* | Account name (key) within the service. |
 {: .args-table}
-

@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/dependencies"
-parent: "Project Tooling"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 16
 ---
@@ -10,7 +10,17 @@ nav_order: 16
 
 Dependency checking and Homebrew formula generation.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**checkProjectDependencies**](#checkprojectdependencies) | Check that all required dependencies for a project are available in PATH, printing install hints and failing if any are missing. |
+| [**checkGemDependencies**](#checkgemdependencies) | Check that all Ruby gem dependencies for a project are available in PATH, printing install hints and failing if any are missing. |
+| [**getBrewDependencies**](#getbrewdependencies) | Outputs 'depends_on' formula lines for a project's brew dependencies. |
+| [**getLocalFlakeDependencies**](#getlocalflakedependencies) | Outputs, one per line, the names of the local packages in a project's flake.nix runtimeDeps. |
+{: .list-table}
 
 ### checkProjectDependencies()
 
@@ -93,4 +103,3 @@ has no flake.nix.
 local name
 for name in ${ getLocalFlakeDependencies "${projectRoot}"; }; do ...; done
 ```
-

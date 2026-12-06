@@ -6,26 +6,40 @@ nav_order: 1
 
 # rayvn
 
-rayvn lets you create and maintain bash 5.3+ programs the way you would in other languages:
+rayvn is an SDK for bash 5.3+, enabling you to create and maintain bash programs the way you would in other
+languages:
 
 - use shared libraries, loaded with one line: built-in, your own or from other projects
 - create projects, scripts, libraries and tests from templates
 - run tests and lint
-- generate docs and web sites
+- try functions interactively in a [rayvn shell](#trying-rayvn-functions)
+- generate and update function doc comments with Claude, and audit them for missing or stale ones
+- generate documentation sites for GitHub Pages from doc comments, like those for [rayvn](https://rayvn.ink/rayvn/),
+  [valt](https://rayvn.ink/valt/) and [wardn](https://rayvn.ink/wardn/)
 - release to GitHub, Homebrew and Nix
 
-bash is everywhere, stable and small, and has been maintained and improved for decades; rayvn adds what larger
-programs need, and makes it easy to write polished, high-quality ones, with:
+rayvn also adds what larger programs need, and makes it easy to write polished, high-quality ones, with built-in
+libraries for:
 
 - styled output with color themes
 - interactive prompts and spinners
-- generated argument parsing, with usage and shell completions
 - configuration files
 - keychain secrets and OAuth
 - secure (RAM-backed) temporary files
 - error handling and debug tracing
-- documentation sites on GitHub Pages, generated from doc comments, like those for [rayvn](https://rayvn.ink/rayvn/),
-  [valt](https://rayvn.ink/valt/) and [wardn](https://rayvn.ink/wardn/)
+- argument parsing for larger CLI programs (subcommands and many options), generated from a spec, with usage and
+  shell completions
+
+**Why bash?** It is used everywhere, is stable and small, and has been maintained and improved for decades. Programming
+languages come and go, but bash is reliably available: programs written in it can be counted on to work far into the
+future (an important design goal for secure archives and backups created by [valt](https://rayvn.ink/valt/) and
+[wardn](https://rayvn.ink/wardn/)).
+
+**Why bash 5.3?** This release added some important performance improvements, most notably the new command substitution
+syntax `${ cmd; }`. The old syntax `$( cmd )` *always* creates a pipe and forks a subshell (the really expensive step)
+while the new syntax does not: it runs builtins and functions in the current shell (so, unlike `$( )`, they can change
+its state), only forking for external commands and pipelines. rayvn's `lint` command flags any uses of the old syntax,
+and with `--fix` converts those where that is safe.
 
 ## First Look
 
@@ -66,6 +80,23 @@ main "$@"
   [rayvn/prompt](/rayvn/api/rayvn-prompt), for `request`, which asks for the name if none was given.
   [rayvn/core](/rayvn/api/rayvn-core), with `show` for styled text output, is always loaded.
 - All functions are defined before `source rayvn.up` so the file is fully parsed before `main` runs.
+
+## Trying rayvn functions
+
+The quickest way to experiment with rayvn functions is a rayvn shell: a bash shell, started from yours, with rayvn
+and any libraries you name already loaded (`rayvn/core` always is):
+
+```bash
+rayvn shell rayvn/prompt
+```
+
+Call functions at its prompt to see what they do. Its prompt and the terminal's title start with `rayvn`. Functions such as `fail`
+exit, so one that fails ends the rayvn shell rather than yours, and you are back in your own shell, told why; `exit` or ctrl-d
+leaves it too.
+
+Use `rayvn functions <library>` to list functions in a library. The unqualified name is ok here, so `rayvn functions prompt` works.
+
+{% include asciinema.html id="shell" src="/assets/casts/shell.cast" autoplay=false %}
 
 ## A Project Script
 
@@ -137,19 +168,22 @@ For installation, IDE setup, and development guidance, see the [README](https://
 | [rayvn/theme](/rayvn/api/rayvn-theme) | Color themes. |
 | [rayvn/config](/rayvn/api/rayvn-config) | Configuration file support. |
 | [rayvn/process](/rayvn/api/rayvn-process) | Process management. |
-| [rayvn/args](/rayvn/api/rayvn-args) | Spec-driven argument parsing, usage, and shell completion generation, for scripts and CLIs alike. |
+| [rayvn/args](/rayvn/api/rayvn-args) | Spec-driven argument parsing, usage, and shell completion generation, for CLI programs with subcommands or many options. |
 
 ### Testing
 
 | Library | Description |
 |---|---|
 | [rayvn/test](/rayvn/api/rayvn-test) | Test assertions. |
-| [rayvn/test-harness](/rayvn/api/rayvn-test-harness) | Test runner. |
 
-### Project Tooling
+### Internals
+
+These libraries implement rayvn's own commands, such as `rayvn lint` and `rayvn release`. They are documented for
+working on rayvn itself: their functions are not meant to be called from your scripts, and may change in any release.
 
 | Library | Description |
 |---|---|
+| [rayvn/test-harness](/rayvn/api/rayvn-test-harness) | Test runner. |
 | [rayvn/release](/rayvn/api/rayvn-release) | GitHub release workflow. |
 | [rayvn/central](/rayvn/api/rayvn-central) | Project registry. |
 | [rayvn/dependencies](/rayvn/api/rayvn-dependencies) | Dependency checking and Homebrew formula generation. |

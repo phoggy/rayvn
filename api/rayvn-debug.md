@@ -12,6 +12,26 @@ Debug logging and tracing.
 
 ## Functions
 
+| | |
+|---|---|
+| [**isDebugEnabled**](#isdebugenabled) | Return 0 if debug mode is enabled, non-zero otherwise. |
+| [**debug**](#debug) | Log args. |
+| [**debugDir**](#debugdir) | Log the debug output directory path to debug output. |
+| [**debugBinary**](#debugbinary) | Log a binary string as hex bytes. |
+| [**debugVar**](#debugvar) | Log variable declaration(s). |
+| [**debugVars**](#debugvars) | Log declarations of one or more variables. |
+| [**debugVarIsSet**](#debugvarisset) | Assert and log that a variable is set, logging a stack trace if not. |
+| [**debugVarIsNotSet**](#debugvarisnotset) | Assert and log that a variable is not set, logging a stack trace if it is. |
+| [**debugFile**](#debugfile) | Copy a file into the debug directory or log it's contents. |
+| [**debugJson**](#debugjson) | Write a variable's JSON content as a file in the debug directory. |
+| [**debugStack**](#debugstack) | Log a stack trace if enabled, with an optional message to log first. |
+| [**debugTraceOn**](#debugtraceon) | Enable bash xtrace (set -x), directing output to the debug stream, with an optional message to log first. |
+| [**debugTraceOff**](#debugtraceoff) | Disable bash xtrace (set +x) previously enabled by debugTraceOn, optionally logging a message afterward. |
+| [**debugEscapes**](#debugescapes) | Log each argument shell-quoted via 'printf %q'. |
+| [**debugEnvironment**](#debugenvironment) | Log the full process environment (variables and functions) to '<name>.env' in the debug directory. |
+| [**debugFileDescriptors**](#debugfiledescriptors) | Log the open/closed status and mode of one or more file descriptors. |
+{: .list-table}
+
 ### isDebugEnabled()
 
 Return 0 if debug mode is enabled, non-zero otherwise.
@@ -147,4 +167,3 @@ Log the open/closed status and mode of one or more file descriptors. No-op if de
 |---|---|
 | `fd` | \| string  Numeric fd or nameref variable holding an fd; repeatable. |
 {: .args-table}
-

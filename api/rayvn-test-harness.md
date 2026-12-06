@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/test-harness"
-parent: "Testing"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 13
 ---
@@ -10,7 +10,15 @@ nav_order: 13
 
 Test runner.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**executeTests**](#executetests) | Execute tests for one or more rayvn projects, running test files in parallel. |
+| [**executeNixBuild**](#executenixbuild) | Build the Nix flake for one or more rayvn projects, skipping any without a flake.nix. |
+{: .list-table}
 
 ### executeTests()
 
@@ -38,4 +46,3 @@ Build the Nix flake for one or more rayvn projects, skipping any without a flake
 |---|---|
 | `projectsRef` *(arrayRef)* | Project names to build. |
 {: .args-table}
-

@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/asciinema"
-parent: "Project Tooling"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 20
 ---
@@ -10,7 +10,19 @@ nav_order: 20
 
 Asciinema cast recording and post-processing.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**asciinemaRecord**](#asciinemarecord) | Record one or more commands with asciinema and post-process the cast in-place. |
+| [**typistAsciinemaEvents**](#typistasciinemaevents) | Output asciinema event lines simulating TEXT typed at WPM words per minute. |
+| [**asciinemaTypingFile**](#asciinematypingfile) | Generate a typing events file for use as a cast prelude. |
+| [**asciinemaPostProcess**](#asciinemapostprocess) | Post-process an asciinema cast file in-place. |
+| [**asciinemaApplyTransform**](#asciinemaapplytransform) | Apply a single named post-processing transform to a cast file in-place. |
+| [**asciinemaMarkup**](#asciinemamarkup) | Print a Jekyll asciinema include tag for a cast file. |
+{: .list-table}
 
 ### asciinemaRecord()
 
@@ -38,6 +50,14 @@ correctly. Falls back to 220x24 if the terminal size cannot be detected.
 --post CMD      Shell command to run after recording (optional; runs in current shell).
 --wpm N         Typing speed in words per minute (default: 120).
 --prompt TEXT   Shell prompt text (default: '[COMMAND]$ ').
+--keys KEYS     Keys to press in the running command, space separated: up, down, left,
+                right, enter, esc (single --cmd only).
+--type TEXT     A line to type into the running command, e.g. a shell, once its output
+                has paused, followed by enter (repeatable; single --cmd only). TEXT made
+                only of keys in braces, e.g. '{right} {enter}', presses those keys instead,
+                e.g. to answer a prompt; the keys are those of --keys.
+--env NAME=VALUE  Set an environment variable for the recorded commands only, e.g. HOME
+                (repeatable).
 --no-trim       Skip trimming terminal dimensions to content.
 
 *notes*
@@ -45,6 +65,7 @@ correctly. Falls back to 220x24 if the terminal size cannot be detected.
 
 Requires asciinema in PATH. The cast file is overwritten if it exists.
 --pre and --post run once, wrapping all --cmd recordings as a group.
+With --type, the last line should end the command (e.g. exit), which must then end on its own.
 
 ### typistAsciinemaEvents()
 
@@ -173,4 +194,3 @@ A `<!-- record id="..." cmd="..." -->` comment and
 ```bash
 asciinemaMarkup /path/to/assets/casts/test.cast
 ```
-

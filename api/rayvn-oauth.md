@@ -12,6 +12,13 @@ OAuth authorization code flow.
 
 ## Functions
 
+| | |
+|---|---|
+| [**getOAuthService**](#getoauthservice) | Build and populate an OAuth service map for the given provider. |
+| [**setupOAuthService**](#setupoauthservice) | Run the full OAuth authorization code flow and store tokens in the keychain. |
+| [**getOAuthAccessToken**](#getoauthaccesstoken) | Outputs a valid access token for the service, refreshing it automatically if expired. |
+{: .list-table}
+
 ### getOAuthService()
 
 Build and populate an OAuth service map for the given provider.
@@ -52,4 +59,3 @@ Outputs a valid access token for the service, refreshing it automatically if exp
 |---|---|
 | `serviceVarName` *(mapRef)* | Name of an OAuth service map populated by getOAuthService. |
 {: .args-table}
-

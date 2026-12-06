@@ -10,7 +10,43 @@ nav_order: 1
 
 Core utilities, assertions and error handling.
 
-## Output & Error Functions
+| | |
+|---|---|
+| [**Output Functions**](#output-functions) | 8 functions |
+| [**Error Functions**](#error-functions) | 8 functions |
+| [**Argument Functions**](#argument-functions) | 3 functions |
+| [**Variable Functions**](#variable-functions) | 3 functions |
+| [**Assertion Functions**](#assertion-functions) | 15 functions |
+| [**String Functions**](#string-functions) | 6 functions |
+| [**Array Functions**](#array-functions) | 4 functions |
+| [**Number & Random Value Functions**](#number--random-value-functions) | 6 functions |
+| [**Time Functions**](#time-functions) | 3 functions |
+| [**File System Functions**](#file-system-functions) | 17 functions |
+| [**Process Functions**](#process-functions) | 5 functions |
+| [**Environment Functions**](#environment-functions) | 5 functions |
+{: .list-table}
+
+## Output Functions
+
+| | |
+|---|---|
+| [**echo**](#echo) | Like the builtin echo, but writes to rayvn's terminal device when stdout is a terminal, so that tests can capture it. |
+| [**show**](#show) | Enhanced echo with text colors, styles, and standard echo options. |
+| [**showCommonOptions**](#showcommonoptions) | Prints the common CLI options (version and help), then the debug options and environment variables sections. |
+| [**showDebugOptions**](#showdebugoptions) | Prints debug options section. |
+| [**showEnvVarOptions**](#showenvvaroptions) | Prints environment variables section. |
+| [**showHeader**](#showheader) | Print a styled section header with an optional subtitle. |
+| [**showList**](#showlist) | Prints a numbered list of items, with right-aligned numbers padded to a consistent width. |
+| [**showOption**](#showoption) | Prints a formatted option line with the option name padded to a description column. |
+{: .list-table}
+
+### echo()
+
+Like the builtin echo, but writes to rayvn's terminal device when stdout is a terminal, so that tests can capture it.
+It replaces the builtin, routing to the terminal device only when stdout is a TTY and rayvn is interactive; see
+`startTtyCapture()`. When not interactive (e.g. rayvnTest_NonInteractive with stdout a TTY, as in a container started
+with a tty), it writes to stdout. Pass '-' as the first arg to write to stdout directly (bypasses TTY routing, e.g.
+when redirecting to another fd).
 
 ### show()
 
@@ -39,12 +75,19 @@ Multiple FORMAT tokens before a TEXT arg accumulate for that one TEXT arg.
 Available formats:
 
 - **Theme** `primary` `secondary` `accent` `success` `error` `warning` `info` `muted`
+- **Semantic** `path` (a file system path: bright blue, with your home shown as ~, see tildePath),
+  `url` (a URL, or a path that must be shown in full, e.g. to open in a browser: bright blue)
 - **Style** `bold` `dim` `italic` `underline` `blink` `reverse` `strikethrough`
 - **Foreground** `black` `red` `green` `yellow` `blue` `magenta` `cyan` `white` (and `bright-*` variants)
 - **Background** `bg-black` `bg-red` `bg-green` `bg-yellow` `bg-blue` `bg-magenta` `bg-cyan` `bg-white` (and `bg-bright-*` variants)
 - **256-color** `IDX` \<0-255\>
 - **true-color** `RGB` \<R:G:B\>
-- **Special** `nl` (insert newline), `glue` (suppress space before next arg)
+- **Special** `nl` (insert newline), `glue` (suppress space before next arg), `literal` (the next arg is text,
+  even if it is a format name or, as the first arg, starts with '-')
+
+Any arg that is a format name is taken as a format, so put `literal` before a value that could be one: a
+variable holding a name, a message or other data from outside your code, or a literal word such as "error".
+The arg after `path` or `url` is always text, so it needs no `literal`.
 
 While most modern terminals support 256-color or true-color (24 bit), stick to theme colors if
 compatibility is a concern — they automatically fall back to 16-color. Also be aware that some terminals
@@ -66,60 +109,10 @@ show cyan "colored" dim "dim, no color"                   # each arg gets its ow
 show "Line 1" nl "Line 2"                                 # newline between args
 show bg-blue white "white on blue"
 show IDX 42 "256-color #42" RGB 52:208:88 "truecolor"
-show "(default:" blue "${configDir}" glue ")."            # suppress space before closing paren
+show "Wrote" path "${file}"                               # e.g. Wrote ~/notes/today.md
+show "(default:" path "${configDir}" glue ")."            # suppress space before closing paren
+show "Restored" bold literal "${itemName}"                # even if the name is, say, "error"
 result="${ show bold green "ok"; }"                       # in command substitution
-```
-
-### echo()
-
-Shadows the bash builtin echo. Routes to the terminal device when stdout is a TTY and rayvn is interactive,
-enabling tty capture in tests; see `startTtyCapture()`. When not interactive (e.g. rayvnTest_NonInteractive with
-stdout a TTY, as in a container started with a tty), the terminal device is /dev/null, so it writes to stdout. Pass
-'-' as the first arg to write to stdout directly (bypasses TTY routing, e.g. when redirecting to another fd).
-
-### header()
-
-Print a styled section header with an optional subtitle.
-
-
-*usage*
-
-`header [-u] [colorIndex] header [subtitle...]`
-{: .usage-signature}
-
-| | |
-|---|---|
-| `-u` | Convert header to uppercase. |
-| `colorIndex` *(int)* | Color index: 0=bold, 1=primary, 2=accent, 3=secondary, 4=success, 5=warning, 6=error, 7=bold info. |
-| `header` *(string)* | Header text printed in index color. |
-| `[subtitle]` *(string)* | Subtitle text/formats printed via show. |
-{: .usage-table}
-
-*example*
-
-```bash
-header "my header"                         # default bold header, no subtitle
-header -u "${text}" "my subtitle"          # uppercase bold header, plain subtitle
-header 1 "my header" italic "my subtitle"  # primary header, italic subtitle
-```
-
-### parseCommonOptions()
-
-Parse and handle common CLI options: help, version and debug. Help and version will not return. Calls your `usage()` function
-for help (which is assumed to exit). Returns the number of remaining args, so call shift $? immediately on return
-
-
-*args*
-
-| | |
-|---|---|
-| `projectName` *(string)* | The project name, used to show version. |
-{: .args-table}
-
-*example*
-
-```bash
-parseCommonOptions myProject "$@; shift $?
 ```
 
 ### showCommonOptions()
@@ -173,7 +166,49 @@ Prints environment variables section.
 | `envMap` *(mapRef)* | Optional additional env vars map. |
 {: .args-table}
 
-### option()
+### showHeader()
+
+Print a styled section header with an optional subtitle.
+
+
+*usage*
+
+`showHeader [-u] [colorIndex] header [subtitle...]`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `-u` | Convert header to uppercase. |
+| `colorIndex` *(int)* | Color index: 0=bold, 1=primary, 2=accent, 3=secondary, 4=success, 5=warning, 6=error, 7=bold info. |
+| `header` *(string)* | Header text printed in index color. |
+| `[subtitle]` *(string)* | Subtitle text/formats printed via show. |
+{: .usage-table}
+
+*example*
+
+```bash
+showHeader "my header"                         # default bold header, no subtitle
+showHeader -u "${text}" "my subtitle"          # uppercase bold header, plain subtitle
+showHeader 1 "my header" italic "my subtitle"  # primary header, italic subtitle
+```
+
+### showList()
+
+Prints a numbered list of items, with right-aligned numbers padded to a consistent width.
+
+
+*usage*
+
+`showList [--indent N] ...`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `--indent N` *(int)* | Leading spaces before each item (default: 4). |
+| `...` *(string)* | Items to list; each becomes one numbered line. |
+{: .usage-table}
+
+### showOption()
 
 Prints a formatted option line with the option name padded to a description column.
 
@@ -187,19 +222,39 @@ Prints a formatted option line with the option name padded to a description colu
 | `descriptionColumn` *(int)* | Column position for the description (default: 21). |
 {: .args-table}
 
-### warn()
+*notes*
 
-Print a warning message to stderr with a ⚠️ prefix.
+
+A description that would pass column 100 is wrapped at a word break, its continuation lines aligned with it.
+
+## Error Functions
+
+| | |
+|---|---|
+| [**bye**](#bye) | Exit, showing the stack if in debug mode: with status 0, or with an error message and status 1. |
+| [**error**](#error) | Print an error message to stderr with a 🔺 prefix. |
+| [**errorStream**](#errorstream) | Print each line of a piped stream in error color to stderr. |
+| [**fail**](#fail) | Print an error and exit 1, optionally with a stack trace if in debug mode or explicitly with --trace. |
+| [**invalidArgs**](#invalidargs) | Fail with a stack trace. |
+| [**stackTrace**](#stacktrace) | Print a formatted call stack, optionally preceded by a message. |
+| [**unknownArg**](#unknownarg) | Fail with "unknown argument: ARG". |
+| [**warn**](#warn) | Print a warning message to stderr with a ⚠️ prefix. |
+{: .list-table}
+
+### bye()
+
+Exit, showing the stack if in debug mode: with status 0, or with an error message and status 1. This is how usage
+functions end, so that 'usage' (help) succeeds and 'usage "unknown argument: x"' fails.
 
 
 *usage*
 
-`warn message [FORMAT|TEXT]...`
+`bye [message [FORMAT|TEXT]...]`
 {: .usage-signature}
 
 | | |
 |---|---|
-| `message` *(string)* | Warning message text. |
+| `[message]` *(string)* | Error message text; if given, the exit status is 1. |
 | `[FORMAT]` *(string)* | A show format token; applies to the next [TEXT] arg. |
 | `[TEXT]` *(string)* | Text to print with the preceding format applied. |
 {: .usage-table}
@@ -221,22 +276,16 @@ Print an error message to stderr with a 🔺 prefix.
 | `[TEXT]` *(string)* | Text to print with the preceding format applied. |
 {: .usage-table}
 
-### invalidArgs()
+### errorStream()
 
-Fail with a stack trace. Shorthand for fail --trace on invalid arguments.
+Print each line of a piped stream in error color to stderr.
 
 
-*usage*
+*example*
 
-`invalidArgs message [FORMAT|TEXT]...`
-{: .usage-signature}
-
-| | |
-|---|---|
-| `message` *(string)* | Error message text. |
-| `[FORMAT]` *(string)* | A show format token; applies to the next [TEXT] arg. |
-| `[TEXT]` *(string)* | Text to print with the preceding format applied. |
-{: .usage-table}
+```bash
+someCommand 2> >( errorStream )
+```
 
 ### fail()
 
@@ -263,32 +312,19 @@ generated parsers.
 | `[TEXT]` *(string)* | Text to print with the preceding format applied. |
 {: .usage-table}
 
-### unknownArg()
+### invalidArgs()
 
-Fail with "unknown argument: ARG".
-
-
-*args*
-
-| | |
-|---|---|
-| `arg` *(string)* | The unrecognized argument value. |
-{: .args-table}
-
-### bye()
-
-Exit, showing the stack if in debug mode: with status 0, or with an error message and status 1. This is how usage
-functions end, so that 'usage' (help) succeeds and 'usage "unknown argument: x"' fails.
+Fail with a stack trace. Shorthand for fail --trace on invalid arguments.
 
 
 *usage*
 
-`bye [message [FORMAT|TEXT]...]`
+`invalidArgs message [FORMAT|TEXT]...`
 {: .usage-signature}
 
 | | |
 |---|---|
-| `[message]` *(string)* | Error message text; if given, the exit status is 1. |
+| `message` *(string)* | Error message text. |
 | `[FORMAT]` *(string)* | A show format token; applies to the next [TEXT] arg. |
 | `[TEXT]` *(string)* | Text to print with the preceding format applied. |
 {: .usage-table}
@@ -310,18 +346,84 @@ Print a formatted call stack, optionally preceded by a message.
 | `[TEXT]` *(string)* | Text to print with the preceding format applied. |
 {: .usage-table}
 
-### errorStream()
+### unknownArg()
 
-Print each line of a piped stream in error color to stderr.
+Fail with "unknown argument: ARG".
 
+
+*args*
+
+| | |
+|---|---|
+| `arg` *(string)* | The unrecognized argument value. |
+{: .args-table}
+
+### warn()
+
+Print a warning message to stderr with a ⚠️ prefix.
+
+
+*usage*
+
+`warn message [FORMAT|TEXT]...`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `message` *(string)* | Warning message text. |
+| `[FORMAT]` *(string)* | A show format token; applies to the next [TEXT] arg. |
+| `[TEXT]` *(string)* | Text to print with the preceding format applied. |
+{: .usage-table}
+
+## Argument Functions
+
+| | |
+|---|---|
+| [**booleanAsInteger**](#booleanasinteger) | Maps a boolean argument to 1 for true, 0 for false so that it can subsequently be tested using (( flag )). |
+| [**parseCommonOptions**](#parsecommonoptions) | Parse and handle the common CLI options, help, version and debug, for scripts whose argument parsers were generated by rayvn before 0.6, which call it. |
+| [**parseOptionalArg**](#parseoptionalarg) | Check if an argument matches an expected value, setting a result var via nameref. |
+{: .list-table}
+
+### booleanAsInteger()
+
+Maps a boolean argument to 1 for true, 0 for false so that it can subsequently be tested using (( flag )).
+
+
+*args*
+
+| | |
+|---|---|
+| `arg` *(bool)* | The boolean argument: 'true' or 'false' (case in-sensitive), 1 or 0. |
+| `resultRef` *(stringRef)* | Name of var to set result. |
+{: .args-table}
 
 *example*
 
 ```bash
-someCommand 2> >( errorStream )
+local doX; booleanAsInteger "$1" doX           # Set doX
+local doY; booleanAsInteger "${1:-true}" doY   # Set doY with default value.
 ```
 
-## Argument & Variable Functions
+### parseCommonOptions()
+
+Parse and handle the common CLI options, help, version and debug, for scripts whose argument parsers were generated
+by rayvn before 0.6, which call it; parsers generated since handle them themselves, so new code should not. Help
+and version do not return: help calls your `usage()` function, which is assumed to exit, as it is when no args
+remain. Returns the number of args it handled, so call shift $? immediately on return.
+
+
+*args*
+
+| | |
+|---|---|
+| `projectName` *(string)* | The project name, used to show the version. |
+{: .args-table}
+
+*example*
+
+```bash
+parseCommonOptions myProject "$@"; shift $?
+```
 
 ### parseOptionalArg()
 
@@ -354,33 +456,14 @@ local flag; parseOptionalArg '-n' "$1" flag 0 1 && shift          # sets flag to
 local bool; parseOptionalArg '-n' "$1" bool false true && shift   # sets bool to 'true' and shifts on match, else sets to 'false'
 ```
 
-### booleanAsInteger()
-
-Maps a boolean argument to 1 for true, 0 for false so that it can subsequently be tested using (( flag )).
-
-
-*args*
+## Variable Functions
 
 | | |
 |---|---|
-| `arg` *(bool)* | The boolean argument: 'true' or 'false' (case in-sensitive), 1 or 0. |
-| `resultRef` *(stringRef)* | Name of var to set result. |
-{: .args-table}
-
-*example*
-
-```bash
-local doX; booleanAsInteger "$1" doX           # Set doX
-local doY; booleanAsInteger "${1:-true}" doY   # Set doY with default value.
-```
-
-### varDefined()
-
-Return 0 if a variable with the given name is defined, including empty or null-value vars.
-
-### assertVarDefined()
-
-Fail if a variable with the given name is not defined.
+| [**eraseVars**](#erasevars) | Overwrite one or more security sensitive variables with spaces then unset. |
+| [**exportGlobalMaps**](#exportglobalmaps) | Register one or more associative arrays (passed by name) for export to child processes. |
+| [**varDefined**](#vardefined) | Return 0 if a variable with the given name is defined, including empty or null-value vars. |
+{: .list-table}
 
 ### eraseVars()
 
@@ -421,111 +504,34 @@ declare -gA myLookup=([foo]=1 [bar]=2)
 exportGlobalMaps myLookup
 ```
 
+### varDefined()
+
+Return 0 if a variable with the given name is defined, including empty or null-value vars.
+
 ## Assertion Functions
 
-### assertIsInteractive()
-
-Fail with an error if not running interactively.
-
-### assertInt()
-
-Fail if the given argument is not a positive or negative integer.
-
-### assertPositiveInt()
-
-Fail if the given argument is not a positive integer.
+| | |
+|---|---|
+| [**assertBool**](#assertbool) | Fail if the given argument is not "true", "false", 1 or 0. |
+| [**assertCommand**](#assertcommand) | Run a command and fail if it exits non-zero or produces any stderr output. |
+| [**assertDirectory**](#assertdirectory) | Fail if the given path does not exist or is not a directory. |
+| [**assertExecutable**](#assertexecutable) | Fail if the given value is neither an executable file path nor the name of an executable found on PATH. |
+| [**assertFile**](#assertfile) | Fail if the given path does not exist or is not a regular file. |
+| [**assertFileDoesNotExist**](#assertfiledoesnotexist) | Fail if the given path already exists. |
+| [**assertFileExists**](#assertfileexists) | Fails if the given path does not exist. |
+| [**assertGitRepo**](#assertgitrepo) | Fail if the given directory (or PWD) is not within a git repository. |
+| [**assertInt**](#assertint) | Fail if the given argument is not a positive or negative integer. |
+| [**assertIsInteractive**](#assertisinteractive) | Fail with an error if not running interactively. |
+| [**assertPathWithinDirectory**](#assertpathwithindirectory) | Fails if filePath is not located within dirPath, resolving symlinks before checking. |
+| [**assertPositiveInt**](#assertpositiveint) | Fail if the given argument is not a positive integer. |
+| [**assertValidFileName**](#assertvalidfilename) | Fail if name is not a valid cross-platform filename component. |
+| [**assertVarDefined**](#assertvardefined) | Fail if a variable with the given name is not defined. |
+| [**assertVersion**](#assertversion) | Fail if the given argument is not a semantic version. |
+{: .list-table}
 
 ### assertBool()
 
 Fail if the given argument is not "true", "false", 1 or 0.
-
-### assertVersion()
-
-Fail if the given argument is not a semantic version: MAJOR.MINOR.PATCH with optional
-pre-release and/or build metadata suffixes (e.g. 1.2.3, 1.2.3-alpha.1, 1.2.3+build.5).
-
-### assertFileExists()
-
-Fails if the given path does not exist.
-
-### assertFile()
-
-Fail if the given path does not exist or is not a regular file.
-
-
-*args*
-
-| | |
-|---|---|
-| `file` *(string)* | Path that must exist and be a regular file. |
-| `description` *(string)* | Label used in the error message (default: "file"). |
-{: .args-table}
-
-### assertDirectory()
-
-Fail if the given path does not exist or is not a directory.
-
-### assertExecutable()
-
-Fail if the given value is neither an executable file path nor the name of an executable
-found on PATH — a path (containing '/') is checked with assertFile plus the executable
-bit; a bare name is resolved via PATH, which only ever finds executables. Lets a CLI
-argument accept either a script path (e.g. bin/rayvn) or a plain executable name (e.g.
-rayvn), matching how projects are named everywhere else.
-
-
-*args*
-
-| | |
-|---|---|
-| `value` *(string)* | A file path or bare executable name. |
-{: .args-table}
-
-### assertFileDoesNotExist()
-
-Fail if the given path already exists.
-
-### assertPathWithinDirectory()
-
-Fails if filePath is not located within dirPath, resolving symlinks before checking.
-
-
-*args*
-
-| | |
-|---|---|
-| `filePath` *(string)* | Path to verify. |
-| `dirPath` *(string)* | Directory that must contain filePath. |
-{: .args-table}
-
-### assertValidFileName()
-
-Fail if name is not a valid cross-platform filename component.
-
-
-*args*
-
-| | |
-|---|---|
-| `name` *(string)* | Filename component to validate (not a full path). |
-{: .args-table}
-
-*notes*
-
-
-Rejects: empty string, . .. / control characters <>:"\|?*
-
-### assertGitRepo()
-
-Fail if the given directory (or PWD) is not within a git repository.
-
-
-*args*
-
-| | |
-|---|---|
-| `dir` *(string)* | Directory to check (default: ${PWD}). |
-{: .args-table}
 
 ### assertCommand()
 
@@ -554,22 +560,125 @@ session="${ assertCommand --error "Failed to unlock" bw unlock --raw; }"
 assertCommand --transform myStderrTransform --error "Failed" eval 'cmd1 | cmd2 > "${file}"'
 ```
 
-### trim()
+### assertDirectory()
 
-Outputs a string with leading and trailing whitespace removed.
+Fail if the given path does not exist or is not a directory.
 
-### repeat()
+### assertExecutable()
 
-Outputs a string repeated N times, without a trailing newline.
+Fail if the given value is neither an executable file path nor the name of an executable
+found on PATH — a path (containing '/') is checked with assertFile plus the executable
+bit; a bare name is resolved via PATH, which only ever finds executables. Lets a CLI
+argument accept either a script path (e.g. bin/rayvn) or a plain executable name (e.g.
+rayvn), matching how projects are named everywhere else.
 
 
 *args*
 
 | | |
 |---|---|
-| `str` *(string)* | String to repeat. |
-| `count` *(int)* | Number of repetitions. |
+| `value` *(string)* | A file path or bare executable name. |
 {: .args-table}
+
+### assertFile()
+
+Fail if the given path does not exist or is not a regular file.
+
+
+*args*
+
+| | |
+|---|---|
+| `file` *(string)* | Path that must exist and be a regular file. |
+| `description` *(string)* | Label used in the error message (default: "file"). |
+{: .args-table}
+
+### assertFileDoesNotExist()
+
+Fail if the given path already exists.
+
+### assertFileExists()
+
+Fails if the given path does not exist.
+
+### assertGitRepo()
+
+Fail if the given directory (or PWD) is not within a git repository.
+
+
+*args*
+
+| | |
+|---|---|
+| `dir` *(string)* | Directory to check (default: ${PWD}). |
+{: .args-table}
+
+### assertInt()
+
+Fail if the given argument is not a positive or negative integer.
+
+### assertIsInteractive()
+
+Fail with an error if not running interactively.
+
+### assertPathWithinDirectory()
+
+Fails if filePath is not located within dirPath, resolving symlinks before checking.
+
+
+*args*
+
+| | |
+|---|---|
+| `filePath` *(string)* | Path to verify. |
+| `dirPath` *(string)* | Directory that must contain filePath. |
+{: .args-table}
+
+### assertPositiveInt()
+
+Fail if the given argument is not a positive integer.
+
+### assertValidFileName()
+
+Fail if name is not a valid cross-platform filename component.
+
+
+*args*
+
+| | |
+|---|---|
+| `name` *(string)* | Filename component to validate (not a full path). |
+{: .args-table}
+
+*notes*
+
+
+Rejects: empty string, . .. / control characters <>:"\|?*
+
+### assertVarDefined()
+
+Fail if a variable with the given name is not defined.
+
+### assertVersion()
+
+Fail if the given argument is not a semantic version: MAJOR.MINOR.PATCH with optional
+pre-release and/or build metadata suffixes (e.g. 1.2.3, 1.2.3-alpha.1, 1.2.3+build.5).
+
+## String Functions
+
+| | |
+|---|---|
+| [**containsAnsi**](#containsansi) | Return 0 if a string contains ANSI escape sequences, 1 otherwise. |
+| [**padString**](#padstring) | Outputs a string padded to a given width, measuring visible length by stripping ANSI codes. |
+| [**plural**](#plural) | Outputs a count and a noun, singular only if the count is 1, e.g. '1 item', '3 items', '0 items'. |
+| [**repeat**](#repeat) | Outputs a string repeated N times, without a trailing newline. |
+| [**stripAnsi**](#stripansi) | Outputs a string with any ANSI escape sequences removed. |
+| [**trim**](#trim) | Outputs a string with leading and trailing whitespace removed. |
+{: .list-table}
+
+### containsAnsi()
+
+Return 0 if a string contains ANSI escape sequences, 1 otherwise.
 
 ### padString()
 
@@ -585,13 +694,75 @@ Outputs a string padded to a given width, measuring visible length by stripping 
 | `position` *(string)* | Optional padding side: 'after'/'left' (default), 'before'/'right', or 'center'. |
 {: .args-table}
 
+### plural()
+
+Outputs a count and a noun, singular only if the count is 1, e.g. '1 item', '3 items', '0 items'.
+
+
+*usage*
+
+`plural [-n] count noun [pluralNoun]`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `-n` | Output only the noun, e.g. when the count is shown formatted. |
+| `count` *(int)* | How many. |
+| `noun` *(string)* | The singular noun. |
+| `pluralNoun` *(string)* | The plural, if not the noun with an 's' added, e.g. 'entries'. |
+{: .usage-table}
+
+*example*
+
+```bash
+echo "Uploaded ${ plural "${count}" attachment; }"   # Uploaded 1 attachment
+echo "${ plural 2 entry entries; }"                    # 2 entries
+echo "${ printf "%'d" 1200; } ${ plural -n 1200 breach breaches; }"  # 1,200 breaches
+```
+
+### repeat()
+
+Outputs a string repeated N times, without a trailing newline.
+
+
+*args*
+
+| | |
+|---|---|
+| `str` *(string)* | String to repeat. |
+| `count` *(int)* | Number of repetitions. |
+{: .args-table}
+
 ### stripAnsi()
 
 Outputs a string with any ANSI escape sequences removed.
 
-### containsAnsi()
+### trim()
 
-Return 0 if a string contains ANSI escape sequences, 1 otherwise.
+Outputs a string with leading and trailing whitespace removed.
+
+## Array Functions
+
+| | |
+|---|---|
+| [**copyMap**](#copymap) | Copy all key-value pairs from one associative array to another. |
+| [**indexOf**](#indexof) | Find the index of a matching element in an array, storing the result in resultRef (-1 if not found). |
+| [**maxArrayElementLength**](#maxarrayelementlength) | Outputs the length of the longest element in an array. |
+| [**memberOf**](#memberof) | Return 0 if item is a member of an array, 1 otherwise. |
+{: .list-table}
+
+### copyMap()
+
+Copy all key-value pairs from one associative array to another.
+
+
+*args*
+
+| | |
+|---|---|
+| `src` *(mapRef)* | Name of the source map. |
+| `dest` *(mapRef)* | Name of the destination map (must already be declared with `-A`). |
+{: .args-table}
 
 ### indexOf()
 
@@ -615,6 +786,18 @@ Find the index of a matching element in an array, storing the result in resultRe
 | `1` | no match found |
 {: .args-table}
 
+### maxArrayElementLength()
+
+Outputs the length of the longest element in an array.
+
+
+*args*
+
+| | |
+|---|---|
+| `arrayRef` *(arrayRef)* | Name of the indexed array to measure. |
+{: .args-table}
+
 ### memberOf()
 
 Return 0 if item is a member of an array, 1 otherwise.
@@ -628,32 +811,17 @@ Return 0 if item is a member of an array, 1 otherwise.
 | `arrayRef` *(arrayRef)* | Name of the indexed array to search. |
 {: .args-table}
 
-### maxArrayElementLength()
-
-Outputs the length of the longest element in an array.
-
-
-*args*
-
-| | |
-|---|---|
-| `arrayRef` *(arrayRef)* | Name of the indexed array to measure. |
-{: .args-table}
-
-### copyMap()
-
-Copy all key-value pairs from one associative array to another.
-
-
-*args*
-
-| | |
-|---|---|
-| `src` *(mapRef)* | Name of the source map. |
-| `dest` *(mapRef)* | Name of the destination map (must already be declared with `-A`). |
-{: .args-table}
-
 ## Number & Random Value Functions
+
+| | |
+|---|---|
+| [**numericPlaces**](#numericplaces) | Outputs the number of decimal digits needed to represent integers up to maxValue. |
+| [**padNumber**](#padnumber) | Outputs a number right-aligned within a fixed-width field. |
+| [**randomHexChar**](#randomhexchar) | Set a random hex character (0–9, a–f) via nameref. |
+| [**randomHexString**](#randomhexstring) | Generate a random hex string of count characters, stored via nameref. |
+| [**randomInteger**](#randominteger) | Set a variable to a random integer, optionally capped at maxValue (inclusive). |
+| [**replaceRandomHex**](#replacerandomhex) | Replace every occurrence of a placeholder character in a string with random hex chars, in-place. |
+{: .list-table}
 
 ### numericPlaces()
 
@@ -668,7 +836,7 @@ Outputs the number of decimal digits needed to represent integers up to maxValue
 | `startValue` *(int)* | Index base: 0 (zero-indexed, default) or 1 (one-indexed). |
 {: .args-table}
 
-### printNumber()
+### padNumber()
 
 Outputs a number right-aligned within a fixed-width field.
 
@@ -679,35 +847,6 @@ Outputs a number right-aligned within a fixed-width field.
 |---|---|
 | `number` *(int)* | Number to output. |
 | `places` *(int)* | Minimum field width; defaults to 1. |
-{: .args-table}
-
-### printList()
-
-Prints a numbered list of items, with right-aligned numbers padded to a consistent width.
-
-
-*usage*
-
-`printList [--indent N] ...`
-{: .usage-signature}
-
-| | |
-|---|---|
-| `--indent N` *(int)* | Leading spaces before each item (default: 4). |
-| `...` *(string)* | Items to list; each becomes one numbered line. |
-{: .usage-table}
-
-### randomInteger()
-
-Set a variable to a random integer, optionally capped at maxValue (inclusive).
-
-
-*args*
-
-| | |
-|---|---|
-| `intResult` *(stringRef)* | Variable to receive the result. |
-| `maxValue` *(int)* | Optional inclusive upper bound; omits for full SRANDOM range. |
 {: .args-table}
 
 ### randomHexChar()
@@ -735,6 +874,19 @@ Generate a random hex string of count characters, stored via nameref.
 | `_resultRef` *(stringRef)* | Name of the variable to receive the result. |
 {: .args-table}
 
+### randomInteger()
+
+Set a variable to a random integer, optionally capped at maxValue (inclusive).
+
+
+*args*
+
+| | |
+|---|---|
+| `intResult` *(stringRef)* | Variable to receive the result. |
+| `maxValue` *(int)* | Optional inclusive upper bound; omits for full SRANDOM range. |
+{: .args-table}
+
 ### replaceRandomHex()
 
 Replace every occurrence of a placeholder character in a string with random hex chars, in-place.
@@ -757,21 +909,12 @@ replaceRandomHex "X" myStr  # myStr becomes e.g. "3a7f-c209"
 
 ## Time Functions
 
-### timeStamp()
-
-Outputs the current timestamp as a sortable string: YYYY-MM-DD_HH.MM.SS_TZ
-
-
-*args*
-
 | | |
 |---|---|
-| `timeZone` *(string)* | Optional time zone: 'local' (the system time zone), 'UTC', or a zone name such as 'America/Los_Angeles' (default: UTC). Fails for an unknown zone name, rather than silently using UTC as date does (e.g. for an abbreviation such as 'PDT'). |
-{: .args-table}
-
-### epochSeconds()
-
-Outputs the current epoch time with microsecond precision via EPOCHREALTIME.
+| [**elapsedEpochSeconds**](#elapsedepochseconds) | Outputs elapsed seconds since a previously captured EPOCHREALTIME value (6 decimal places). |
+| [**epochSeconds**](#epochseconds) | Outputs the current epoch time with microsecond precision via EPOCHREALTIME. |
+| [**timeStamp**](#timestamp) | Outputs the current timestamp as a sortable string: YYYY-MM-DD_HH.MM.SS_TZ |
+{: .list-table}
 
 ### elapsedEpochSeconds()
 
@@ -785,24 +928,48 @@ Outputs elapsed seconds since a previously captured EPOCHREALTIME value (6 decim
 | `startTime` *(string)* | Value previously captured from EPOCHREALTIME. |
 {: .args-table}
 
-## File System Functions
+### epochSeconds()
 
-### withDefaultUmask()
+Outputs the current epoch time with microsecond precision via EPOCHREALTIME.
 
-Execute a command with umask 0022 (files readable by all, writable only by owner).
+### timeStamp()
 
-### withUmask()
-
-Execute a command with a temporary umask, restoring the original afterward.
+Outputs the current timestamp as a sortable string: YYYY-MM-DD_HH.MM.SS_TZ
 
 
 *args*
 
 | | |
 |---|---|
-| `newUmask` *(string)* | Umask to set for the duration (e.g. 0022, 0077). |
-| `command` *(string)* | Command and arguments to execute. |
+| `timeZone` *(string)* | Optional time zone: 'local' (the system time zone), 'UTC', or a zone name such as 'America/Los_Angeles' (default: UTC). Fails for an unknown zone name, rather than silently using UTC as date does (e.g. for an abbreviation such as 'PDT'). |
 {: .args-table}
+
+## File System Functions
+
+| | |
+|---|---|
+| [**baseName**](#basename) | Outputs the final component of a path, equivalent to basename. |
+| [**binaryPath**](#binarypath) | Outputs the path to a binary, or fails with an optional custom error message if not found. |
+| [**configDirPath**](#configdirpath) | Outputs the config directory path for the current or specified project, creating it if needed, optionally joined with fileName. |
+| [**dirName**](#dirname) | Outputs the directory component of a path, equivalent to dirname. |
+| [**ensureDir**](#ensuredir) | Create directory if it does not already exist. |
+| [**makeDir**](#makedir) | Create a directory (and any missing parents), outputting the final path. |
+| [**makeSecureTempDir**](#makesecuretempdir) | Create a unique temp directory backed by RAM when possible, storing the path in dirRef. |
+| [**makeTempDir**](#maketempdir) | Create a unique temp directory in the session temp directory, outputting its path. |
+| [**makeTempFifo**](#maketempfifo) | Creates a unique named pipe (FIFO) in the session temp dir, outputting its path. |
+| [**makeTempFile**](#maketempfile) | Creates a unique temp file in the session temp dir, outputting its path. |
+| [**readFile**](#readfile) | Read the entire contents of a file into a variable, without forking a subprocess. |
+| [**setDirVar**](#setdirvar) | Set a nameref variable to the realpath of a directory, failing if the path is not a directory. |
+| [**setFileVar**](#setfilevar) | Set a nameref variable to the realpath of a file, failing if the path is not a regular file. |
+| [**tempDirPath**](#tempdirpath) | Outputs the session temp directory path, optionally appended with a file name. |
+| [**tildePath**](#tildepath) | Outputs a path with the home directory prefix replaced by '~'. |
+| [**withDefaultUmask**](#withdefaultumask) | Execute a command with umask 0022 (files readable by all, writable only by owner). |
+| [**withUmask**](#withumask) | Execute a command with a temporary umask, restoring the original afterward. |
+{: .list-table}
+
+### baseName()
+
+Outputs the final component of a path, equivalent to basename.
 
 ### binaryPath()
 
@@ -817,56 +984,39 @@ Outputs the path to a binary, or fails with an optional custom error message if 
 | `errMsg` *(string)* | Error message if not found; defaults to "'${name}' not found". |
 {: .args-table}
 
-### tempDirPath()
+### configDirPath()
 
-Outputs the session temp directory path, optionally appended with a file name. Does not create the file or dir.
-
-
-*usage*
-
-`tempDirPath [-r] [fileName]`
-{: .usage-signature}
-
-| | |
-|---|---|
-| `-r` | Replace 'X' chars in fileName with random hex chars, or generate an 8-char hex name if fileName is omitted. Ensures that no name collisions occur, regenerating name up to 16 times if required. |
-| `fileName` *(string)* | Optional file name to append to the temp dir path. |
-{: .usage-table}
-
-### makeTempFile()
-
-Creates a unique temp file in the session temp dir, outputting its path.
+Outputs the config directory path for the current or specified project, creating it if needed,
+optionally joined with fileName.
 
 
 *args*
 
 | | |
 |---|---|
-| `fileName` *(string)* | Optional; see tempDirPath `-r`. |
+| `-p PROJECT` *(string)* | Specify project name (default: ${currentProjectName}) |
+| `fileName` *(string)* | Optional name of a file to append to the config dir path. |
 {: .args-table}
 
-### makeTempFifo()
+### dirName()
 
-Creates a unique named pipe (FIFO) in the session temp dir, outputting its path.
+Outputs the directory component of a path, equivalent to dirname.
 
+### ensureDir()
 
-*args*
+Create directory if it does not already exist.
 
-| | |
-|---|---|
-| `fileName` *(string)* | Optional; see tempDirPath `-r`. |
-{: .args-table}
+### makeDir()
 
-### makeTempDir()
-
-Create a unique temp directory in the session temp directory, outputting its path.
+Create a directory (and any missing parents), outputting the final path.
 
 
 *args*
 
 | | |
 |---|---|
-| `dirName` *(string)* | Optional; see tempDirPath `-r`. |
+| `dir` *(string)* | Base directory path. |
+| `subDir` *(string)* | Optional subdirectory to append before creating. |
 {: .args-table}
 
 ### makeSecureTempDir()
@@ -888,56 +1038,50 @@ Create a unique temp directory backed by RAM when possible, storing the path in 
 
 Strategy, in order of preference:
   1. Existing tmpfs/shm (set by rayvn-tmp or Linux /dev/shm): zero overhead.
-  2. hdiutil RAM disk (macOS only, no sudo required): ~1–2s overhead to format and mount.
-     It is detached automatically when the process (or subshell) that made it exits.
+  2. hdiutil RAM disk (macOS only, no sudo required): ~1–2s overhead to format and mount. It is APFS, which keeps
+     file names as given, and at least 8 MB. It is detached automatically when the process (or subshell) that made
+     it exits. Making it is given 30 seconds a step; if a step takes longer, the disk is detached and 3. is used.
   3. Regular mktemp: no overhead, but not RAM-backed; isRamBackedRef receives 0.
 
 Callers that require RAM-backing (e.g. to ensure sensitive data never touches disk) should
 check isRamBackedRef and warn or abort when it is 0. rayvnTest_NoRamTemp skips 1 and 2, so that
 callers' handling of disk-backed storage can be tried and tested.
 
-### configDirPath()
+### makeTempDir()
 
-Outputs the config directory path for the current or specified project, creating it if needed,
-optionally joined with fileName.
-
-
-*args*
-
-| | |
-|---|---|
-| `-p PROJECT` *(string)* | Specify project name (default: ${currentProjectName}) |
-| `fileName` *(string)* | Optional name of a file to append to the config dir path. |
-{: .args-table}
-
-### ensureDir()
-
-Create directory if it does not already exist.
-
-### makeDir()
-
-Create a directory (and any missing parents), outputting the final path.
+Create a unique temp directory in the session temp directory, outputting its path.
 
 
 *args*
 
 | | |
 |---|---|
-| `dir` *(string)* | Base directory path. |
-| `subDir` *(string)* | Optional subdirectory to append before creating. |
+| `dirName` *(string)* | Optional; see tempDirPath `-r`. |
 {: .args-table}
 
-### dirName()
+### makeTempFifo()
 
-Outputs the directory component of a path, equivalent to dirname.
+Creates a unique named pipe (FIFO) in the session temp dir, outputting its path.
 
-### baseName()
 
-Outputs the final component of a path, equivalent to basename.
+*args*
 
-### tildePath()
+| | |
+|---|---|
+| `fileName` *(string)* | Optional; see tempDirPath `-r`. |
+{: .args-table}
 
-Outputs a path with the home directory prefix replaced by '~'.
+### makeTempFile()
+
+Creates a unique temp file in the session temp dir, outputting its path.
+
+
+*args*
+
+| | |
+|---|---|
+| `fileName` *(string)* | Optional; see tempDirPath `-r`. |
+{: .args-table}
 
 ### readFile()
 
@@ -957,20 +1101,6 @@ Trailing newlines are stripped, matching command substitution behavior.
 | `resultVar` *(stringRef)* | Name of variable to receive the file contents. |
 {: .usage-table}
 
-### setFileVar()
-
-Set a nameref variable to the realpath of a file, failing if the path is not a regular file.
-
-
-*args*
-
-| | |
-|---|---|
-| `resultVar` *(stringRef)* | Name of variable to receive the resolved file path. |
-| `filePath` *(string)* | Path to the file (must exist and be a regular file). |
-| `description` *(string)* | Label used in error messages. |
-{: .args-table}
-
 ### setDirVar()
 
 Set a nameref variable to the realpath of a directory, failing if the path is not a directory.
@@ -985,7 +1115,100 @@ Set a nameref variable to the realpath of a directory, failing if the path is no
 | `description` *(string)* | Label used in error messages. |
 {: .args-table}
 
-## Process & Environment Functions
+### setFileVar()
+
+Set a nameref variable to the realpath of a file, failing if the path is not a regular file.
+
+
+*args*
+
+| | |
+|---|---|
+| `resultVar` *(stringRef)* | Name of variable to receive the resolved file path. |
+| `filePath` *(string)* | Path to the file (must exist and be a regular file). |
+| `description` *(string)* | Label used in error messages. |
+{: .args-table}
+
+### tempDirPath()
+
+Outputs the session temp directory path, optionally appended with a file name. Does not create the file or dir.
+
+
+*usage*
+
+`tempDirPath [-r] [fileName]`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `-r` | Replace 'X' chars in fileName with random hex chars, or generate an 8-char hex name if fileName is omitted. Ensures that no name collisions occur, regenerating name up to 16 times if required. |
+| `fileName` *(string)* | Optional file name to append to the temp dir path. |
+{: .usage-table}
+
+### tildePath()
+
+Outputs a path with the home directory prefix replaced by '~'.
+
+### withDefaultUmask()
+
+Execute a command with umask 0022 (files readable by all, writable only by owner).
+
+### withUmask()
+
+Execute a command with a temporary umask, restoring the original afterward.
+
+
+*args*
+
+| | |
+|---|---|
+| `newUmask` *(string)* | Umask to set for the duration (e.g. 0022, 0077). |
+| `command` *(string)* | Command and arguments to execute. |
+{: .args-table}
+
+## Process Functions
+
+| | |
+|---|---|
+| [**addExitHandler**](#addexithandler) | Register a shell command to be executed at exit, in registration order. |
+| [**executeClean**](#executeclean) | Execute a command with rayvn internal variables unset, simulating a clean environment. |
+| [**popIFS**](#popifs) | Pop a previously pushed IFS value, restoring IFS to its prior state. |
+| [**pushIFS**](#pushifs) | Push a new value onto the IFS stack and set IFS to that value. |
+| [**setDebug**](#setdebug) | Enable debug mode. |
+{: .list-table}
+
+### addExitHandler()
+
+Register a shell command to be executed at exit, in registration order; with --last, after all the others (in
+registration order among those), e.g. to close a log that the others may still write to.
+
+
+*usage*
+
+`addExitHandler [--last] command`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `--last` | Run it after the handlers registered without `--last`. |
+| `command` *(string)* | The command to run. |
+{: .usage-table}
+
+### executeClean()
+
+Execute a command with rayvn internal variables unset, simulating a clean environment.
+
+### popIFS()
+
+Pop a previously pushed IFS value, restoring IFS to its prior state.
+
+
+*example*
+
+```bash
+pushIFS $'\n'
+popIFS
+```
 
 ### pushIFS()
 
@@ -1008,58 +1231,6 @@ for item in ${list}; do ...
 popIFS
 ```
 
-### popIFS()
-
-Pop a previously pushed IFS value, restoring IFS to its prior state.
-
-
-*example*
-
-```bash
-pushIFS $'\n'
-popIFS
-```
-
-### addExitHandler()
-
-Register a shell command to be executed at exit, in registration order.
-
-### projectVersion()
-
-Outputs the version string for a rayvn project, reading its rayvn.pkg file.
-
-
-*args*
-
-| | |
-|---|---|
-| `projectName` *(string)* | Name of the project (e.g. 'rayvn', 'valt'). |
-| `verbose` *(string)* | If non-empty, appends release date or "(development)" to output. |
-{: .args-table}
-
-### canOpenUrls()
-
-Succeeds if a URL or file can be opened for the user to see (see openUrl): not in an SSH session, where it would
-open on the remote machine's screen if anywhere, and on Linux only with a graphical display and xdg-open. Setting
-rayvnTest_NoDisplay makes it fail, as without a display.
-
-### openUrl()
-
-Open a URL in the default browser (macOS: open, Linux: xdg-open). Fails if it cannot be opened for the user to see
-(see canOpenUrls), e.g. in an SSH session.
-
-
-*args*
-
-| | |
-|---|---|
-| `url` *(string)* | The URL to open. |
-{: .args-table}
-
-### executeClean()
-
-Execute a command with rayvn internal variables unset, simulating a clean environment.
-
 ### setDebug()
 
 Enable debug mode.
@@ -1078,4 +1249,79 @@ Enable debug mode.
 | `--debug-tty TTY` *(string)* | Enable debug, write output to the specified TTY (e.g., /dev/ttys001). |
 | `--debug-tty .` | (string)  Enable debug, write output to the TTY path read from ~/.debug.tty. |
 {: .usage-table}
+
+## Environment Functions
+
+| | |
+|---|---|
+| [**canOpenUrls**](#canopenurls) | Succeeds if a URL or file can be opened for the user to see (see openUrl). |
+| [**downloadsDir**](#downloadsdir) | Outputs your downloads directory, where browsers and file transfers put files (it may not exist). |
+| [**listRayvnProjects**](#listrayvnprojects) | Set the named associative array to the rayvn projects found from the PATH, as each project's name to the directory holding its rayvn.pkg and lib. |
+| [**openUrl**](#openurl) | Open a URL in the default browser (macOS: open, Linux: xdg-open). |
+| [**projectVersion**](#projectversion) | Outputs the version string for a rayvn project, reading its rayvn.pkg file. |
+{: .list-table}
+
+### canOpenUrls()
+
+Succeeds if a URL or file can be opened for the user to see (see openUrl): not in an SSH session, where it would
+open on the remote machine's screen if anywhere, and on Linux only with a graphical display and xdg-open. Setting
+rayvnTest_NoDisplay makes it fail, as without a display.
+
+### downloadsDir()
+
+Outputs your downloads directory, where browsers and file transfers put files (it may not exist): on macOS,
+~/Downloads; on Linux, XDG_DOWNLOAD_DIR, from the environment or else from ~/.config/user-dirs.dirs, where desktops
+set it (e.g. with a name in your language), and otherwise ~/Downloads. The file is read, never run.
+
+### listRayvnProjects()
+
+Set the named associative array to the rayvn projects found from the PATH, as each project's name to the directory
+holding its rayvn.pkg and lib. A project is found from a PATH directory DIR as a checkout (DIR/../rayvn.pkg) or as
+installed by Homebrew or Nix (DIR/../share/NAME/rayvn.pkg). One found more than once keeps the first, as the PATH
+would find its command.
+
+
+*usage*
+
+`listRayvnProjects [-c] projectsRef`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `-c` | Only checkouts, not installed projects. |
+| `projectsRef` *(mapRef)* | The associative array to set. |
+{: .usage-table}
+
+*example*
+
+```bash
+local -A projects=()
+listRayvnProjects projects
+for name in "${!projects[@]}"; do echo "${name}: ${projects[${name}]}"; done
+```
+
+### openUrl()
+
+Open a URL in the default browser (macOS: open, Linux: xdg-open). Fails if it cannot be opened for the user to see
+(see canOpenUrls), e.g. in an SSH session.
+
+
+*args*
+
+| | |
+|---|---|
+| `url` *(string)* | The URL to open. |
+{: .args-table}
+### projectVersion()
+
+Outputs the version string for a rayvn project, reading its rayvn.pkg file.
+
+
+*args*
+
+| | |
+|---|---|
+| `projectName` *(string)* | Name of the project (e.g. 'rayvn', 'valt'). |
+| `verbose` *(string)* | If non-empty, appends release date or "(development)" to output. |
+{: .args-table}
 

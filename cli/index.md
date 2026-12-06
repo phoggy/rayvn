@@ -8,6 +8,30 @@ nav_order: 2
 
 rayvn is the command-line tool for managing shared libraries and projects. It handles project scaffolding, testing, documentation, publishing, and more.
 
+## Commands
+
+| |                                                             |
+|---|-------------------------------------------------------------|
+| [**new**](#new) | Create a project, script, library, or test from a template. |
+| [**projects**](#projects) | List rayvn projects.                                        |
+| [**libraries**](#libraries) | List available libraries.                                   |
+| [**functions**](#functions) | List public functions.                                      |
+| [**test**](#test) | Run tests.                                                  |
+| [**theme**](#theme) | Select a color theme.                                       |
+| [**lint**](#lint) | Scan source files for requirement violations.               |
+| [**collisions**](#collisions) | Check for namespace collisions.                             |
+| [**dependencies**](#dependencies) | Verify external command dependencies are declared.          |
+| [**index**](#index) | Generate function indexes for AI agent use.                 |
+| [**docs**](#docs) | Audit or update function documentation.                     |
+| [**pages**](#pages) | Generate, preview, and publish the GitHub Pages site.       |
+| [**build**](#build) | Run nix build.                                              |
+| [**release**](#release) | Create a versioned GitHub release.                          |
+| [**register**](#register) | Stake a claim on a project name.                            |
+| [**shell**](#shell) | Start a shell with rayvn and any specified libraries loaded. |
+| [**args**](#args) | Regenerate the argument parser in a script from its spec. |
+| [**screenshots**](#screenshots) | Update a project's terminal screenshots (SVG images of commands' output). |
+{: .list-table}
+
 ## Usage
 
 ```
@@ -16,18 +40,23 @@ Create and manage rayvn projects, shared libraries, scripts and tests.
 Usage: rayvn COMMAND [PROJECT] [PROJECT...] <options>
 
 Commands
-    new TYPE NAME    Create a new project, library, script or test, or a kind of file a dependency offers.
-    new TYPE NAME    Create a new project, library script or test with the specified NAME.
+
+    new TYPE NAME    Create a project, library, script or test, or a file a dependency offers.
+    projects         List rayvn projects.
     libraries        List libraries.
     functions        List functions.
     test             Run tests.
+    shell            Start a shell with rayvn and any specified libraries loaded.
     theme            Select theme.
+    args             Regenerate the argument parser in a script from its spec.
     lint             Scan source files for requirement violations.
     collisions       Check for namespace collisions within and across projects.
     dependencies     Scan source files and ensure dependency tracking is up to date.
     index            Generate function indexes for AI agent use.
-    docs             Audit or update function documentation.
+    docs audit       Audit function documentation.
+    docs update      Update function documentation.
     pages            Generate and preview project gh-pages site.
+    screenshots      Update a project's terminal screenshots (SVG images of commands' output).
     build            Run nix build.
     release          Create a new release.
     register         Stake a claim on a project name, if available.
@@ -49,9 +78,12 @@ Debug Options
     --debug-out      Enable debug, write output to the current terminal.
     --debug-tty TTY  Enable debug, write output to the specified TTY (e.g., /dev/ttys001).
     --debug-tty .    Enable debug, write output to the TTY path read from the '~/.debug.tty' file.
-```
 
-Note: All examples below assume rayvn as the working directory so omit `PROJECT`.
+Environment Variables
+
+    RAYVN_DEFAULT_PROJECT  Default project name (default: rayvn).
+    RAYVN_PROMPT_TIMEOUT   Default prompt timeout seconds (default: 30).
+```
 
 ## Shell Completions
 
@@ -68,25 +100,10 @@ Project names are discovered dynamically by scanning `PATH` for `rayvn.pkg` file
 rayvn project in your `PATH` is completed automatically. The `functions` command also
 completes `project/library` pairs on `/`.
 
-## Commands
+## Command Reference
 
-| |                                                             |
-|---|-------------------------------------------------------------|
-| [**new**](#new) | Create a project, script, library, or test from a template. |
-| [**libraries**](#libraries) | List available libraries.                                   |
-| [**functions**](#functions) | List public functions.                                      |
-| [**test**](#test) | Run tests.                                                  |
-| [**theme**](#theme) | Select a color theme.                                       |
-| [**lint**](#lint) | Scan source files for requirement violations.               |
-| [**collisions**](#collisions) | Check for namespace collisions.                             |
-| [**dependencies**](#dependencies) | Verify external command dependencies are declared.          |
-| [**index**](#index) | Generate function indexes for AI agent use.                 |
-| [**docs**](#docs) | Audit or update function documentation.                     |
-| [**pages**](#pages) | Generate, preview, and publish the GitHub Pages site.       |
-| [**build**](#build) | Run nix build.                                              |
-| [**release**](#release) | Create a versioned GitHub release.                          |
-| [**register**](#register) | Stake a claim on a project name.                            |
-{: .list-table}
+Most commands take project names, and default to the project of the current directory. The recordings below were made
+in rayvn's directory, so they name no project.
 
 ### new
 
@@ -161,6 +178,18 @@ A file created in `bin/` or `test/` is made executable.
      post="rm -rf /tmp/foo" 
 -->
 {% include asciinema.html id="new" src="/assets/casts/new.cast" autoplay=false %} <!-- scrollable="500px" -->
+
+### projects
+
+```
+List the rayvn projects found from the PATH, checked out or installed, with their versions and
+roots.
+
+Usage: rayvn projects [PROJECT...]
+
+    PROJECT...  Project names (default: all of them).
+    -h, --help  Print this help message.
+```
 
 ### libraries
 
@@ -245,8 +274,13 @@ rayvn lint [PROJECT...] [--fix] [--ask]
 `--ask`
 : Interactively prompt whether to fix each file with violations.
 
-Note: The old `$( cmd )` command substitution syntax is detected but not auto-fixed.
-The current `${ cmd; }` syntax is significantly more efficient.
+To lint only some files of a project, name them as `PROJECT/NAME`, or `NAME` alone in the current directory's
+project, where NAME is a library (`rayvn/core`), else a script in `bin` (`wardn/wardn`), else a test
+(`rayvn/test-lint`).
+
+The old `$( cmd )` and backtick command substitutions are fixed only when that is safe: `${ cmd; }` runs the command
+in the current shell rather than a subshell, so one that changes the shell's state (e.g. `cd`, `exit`, an assignment)
+is left for you to change by hand. The `${ cmd; }` syntax is significantly more efficient.
 
 <!-- record id="lint" pre="cd ~/dev/rayvn" cmd="rayvn lint" -->
 {% include asciinema.html id="lint" src="/assets/casts/lint.cast" autoplay=false %}
@@ -313,6 +347,9 @@ Audit or update function documentation comments using the Claude API.
 rayvn docs audit | update [PROJECT...] [OPTIONS]
 ```
 
+Each PROJECT may also name a single library, as `PROJECT/LIBRARY` (e.g. `rayvn/core`), or as `LIBRARY` alone
+in the current directory's project.
+
 **`audit`** reports missing/stale doc comments:
 
 ```
@@ -330,7 +367,7 @@ rayvn docs audit [PROJECT...] [--release]
 
 ```
 rayvn docs update [PROJECT...] [--dry-run] [--regen] [--missing-only|--stale-only]
-                  [--lib NAME] [--since DUR] [--delay N]
+                  [--since DUR] [--delay N]
 ```
 
 `--dry-run`
@@ -345,9 +382,6 @@ rayvn docs update [PROJECT...] [--dry-run] [--regen] [--missing-only|--stale-onl
 `--stale-only`
 : only process functions with potentially stale docs.
 
-`--lib NAME`
-: limit to a single library by name.
-
 `--since DURATION`
 : skip functions updated within this duration (e.g. `30m`, `2h`, `1d`).
 
@@ -360,10 +394,10 @@ rayvn docs update [PROJECT...] [--dry-run] [--regen] [--missing-only|--stale-onl
 Generate, preview, and publish the project's GitHub Pages documentation site. Like this one.
 
 ```
-rayvn pages [PROJECT] [--dir DIR] [--setup | --record [ID...] | --publish | --view]
+rayvn pages [PROJECT...] [--dir DIR] [--setup | --record [ID...] | --publish | --view [--port PORT]]
 ```
 
-PROJECT defaults to the current directory's project; only one may be specified.
+PROJECT defaults to the current directory's project. Only one may be specified, except with `--view`.
 
 `--setup`
 : first-time setup: create `gh-pages` branch, worktree, and workflow. After setup, enable
@@ -378,7 +412,12 @@ PROJECT defaults to the current directory's project; only one may be specified.
 
 `--view`
 : generate pages, then serve locally with Jekyll at `http://localhost:4000` for live preview
-  before publishing.
+  before publishing. With several projects, e.g. `rayvn pages rayvn valt wardn --view`, their sites are served
+  together, as rayvn.ink serves them: each at `/PROJECT/` on one server, so that links between them work, with a page
+  at `/` linking to each. Each site is rebuilt when its files change; refresh the browser to see the changes.
+
+`--port PORT`
+: the port to serve on with `--view` (default: 4000).
 
 `--dir DIR`
 : output directory (default: project's configured worktree).
@@ -390,13 +429,22 @@ Record markup — a `<!-- record -->` comment paired with an include tag in any 
 
 {% raw %}
 ```
-<!-- record id="NAME" cmd="COMMAND" [cmd="COMMAND" ...] [pre="CMD"] [post="CMD"] [prompt="PS1"] -->
+<!-- record id="NAME" cmd="COMMAND" [cmd="COMMAND" ...] [pre="CMD"] [post="CMD"] [prompt="PS1"]
+             [env="NAME=VALUE" ...] [type="TEXT" ...] [keys="KEYS"] -->
 {% include asciinema.html id="NAME" src="..." %}
 ```
 {% endraw %}
 
 `cmd=` is repeatable; commands are recorded sequentially. `pre=`/`post=` run before/after
 recording but are not captured. `prompt=` sets the shell prompt (PS1) shown during recording.
+`env=` sets an environment variable for the recorded commands only, e.g. `HOME=/tmp/demo` to record with a demo home
+directory, and is repeatable.
+
+To record an interactive command, give it a single `cmd=`. Each `type=` is a line typed into it, a character at a
+time, once its output pauses (e.g. at a shell's prompt), followed by enter; the last line should end it (e.g. `exit`).
+A `type=` made only of keys in braces, e.g. `{right} {enter}`, presses them instead, e.g. to
+answer a prompt along the way. `keys=` instead presses keys in it, e.g. to answer a prompt: `up`, `down`, `left`, `right`, `enter` or `esc`, space
+separated. Attribute values cannot contain double quotes: use single quotes inside them.
 
 <!-- record id="pages" pre="cd ~/dev/rayvn" cmd="rayvn pages" -->
 {% include asciinema.html id="pages" src="/assets/casts/pages.cast" autoplay=false %}
@@ -446,15 +494,15 @@ project name must match the GitHub repo name.
 ### args
 
 ```
-
 Regenerate the parser block in SCRIPT from its spec, or with --check report whether the committed
 block is stale without modifying the file.
 
 Usage: rayvn args SCRIPT [--check]
 
-    SCRIPT      Path to the script to update; must contain a rayvn:args or rayvn:cli annotation.
+    SCRIPT      Path to the script to update, or a bare executable name (e.g. 'rayvn'); must contain
+                a rayvn:args or rayvn:cli annotation.
     --check     Report drift without updating the file.
-    --help, -h  Print this help message.
+    -h, --help  Print this help message.
 
 Annotation formats:
 
@@ -467,7 +515,6 @@ The spec variable must be defined at global scope (not inside a function).
 ### screenshots
 
 ```
-
 Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands' output,
 with the colors and styles a terminal shows, e.g. for a README (see Declaring screenshots in
 rayvn/screenshot). Each is written only if it changed. 'rayvn pages' updates them too, and copies
@@ -479,3 +526,46 @@ Usage: rayvn screenshots [PROJECT...]
     -h, --help  Print this help message.
 ```
 
+### shell
+
+```
+Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail
+(or exit) returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt
+starts with rayvn. (If you instead source rayvn.up into your own shell, ctrl-c still just cancels
+the command line, but a fail exits it.)
+
+Usage: rayvn shell [LIBRARY...] [-t]
+
+    LIBRARY...  Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded.
+    -t, --tty   Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the
+                debug output of a script run with '--debug-tty .' appears here.
+    -h, --help  Print this help message.
+```
+
+With `--tty`, the rayvn shell is also where debug output goes. It writes its terminal's tty to `~/.debug.tty`, and a
+script run in another terminal with `--debug-tty .` sends its [debug output](https://github.com/phoggy/rayvn#debugging-rayvn-applications)
+there. You can then try the script's functions in the same terminal where you read its debug output:
+
+```bash
+# Terminal 1: a rayvn shell, which also shows debug output
+rayvn shell --tty valt/keys
+
+# Terminal 2: run the script, sending its debug output to terminal 1
+valt --debug-tty . ...
+```
+
+<!-- record id="shell"
+     prompt="~$ "
+     env="HOME=/tmp/rayvn-demo"
+     pre="rm -rf /tmp/rayvn-demo; mkdir -p /tmp/rayvn-demo/.config/rayvn && cp ~/.config/rayvn/current.theme /tmp/rayvn-demo/.config/rayvn && printf 'PS1=\x27\\W\\$ \x27\n' > /tmp/rayvn-demo/.bashrc && cd /tmp/rayvn-demo"
+     post="rm -rf /tmp/rayvn-demo"
+     cmd="rayvn shell"
+     type="show 'Saved' bold 'report.txt' 'to' path ${HOME}/Documents"
+     type="rayvn functions prompt"
+     type="require 'rayvn/prompt'"
+     type="confirm 'Keep report?' yes no answer"
+     type="{right} {enter}"
+     type="(( answer )) && show 'Deleted' bold 'report.txt'"
+     type="fail 'Something went wrong'"
+-->
+{% include asciinema.html id="shell" src="/assets/casts/shell.cast" autoplay=false %}

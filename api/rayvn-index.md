@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "rayvn/index"
-parent: "Project Tooling"
+parent: "Internals"
 grand_parent: API Reference
 nav_order: 18
 ---
@@ -10,7 +10,17 @@ nav_order: 18
 
 Generate function indexes for AI agent use.
 
+> **Internal:** this library is part of rayvn's own implementation. Its functions are not meant to be called from your scripts, and may change in any release.
+
 ## Functions
+
+| | |
+|---|---|
+| [**runIndex**](#runindex) | Generate verbose and optional compact function indexes for rayvn libraries. |
+| [**runPages**](#runpages) | Generate Jekyll pages for a single project's gh-pages site. |
+| [**viewSites**](#viewsites) | Generate the pages of several projects and serve them together, as rayvn.ink serves them. |
+| [**findDependencies**](#finddependencies) | Scan a project's source files for external command dependencies and check that they are declared in flake.nix. |
+{: .list-table}
 
 ### runIndex()
 
@@ -38,7 +48,7 @@ Generate Jekyll pages for a single project's gh-pages site.
 
 *usage*
 
-`runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view]`
+`runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view [--port PORT]]`
 {: .usage-signature}
 
 | | |
@@ -49,11 +59,30 @@ Generate Jekyll pages for a single project's gh-pages site.
 | `--record [ID...]` | Re-record asciinema casts with cmd= attributes in markdown files; optional IDs filter to specific casts. |
 | `--publish` | Commit and push changes to gh-pages after generating. |
 | `--view` | Serve pages locally with Jekyll after generating (mutually exclusive with `--publish`). |
+| `--port PORT` *(int)* | The port to serve on with `--view` (default: 4000). To serve several projects' sites together, see viewSites. |
 | `The` | project's terminal screenshots, if its rayvn.pkg declares any, are updated first and copied to the site's |
 | `assets/images` | (see updateProjectScreenshots in rayvn/screenshot). |
 | `The` | project's pagesHook, if its rayvn.pkg sets one, is run after the docs are generated (see _runPagesHook). |
 | `Libraries` | named in its pagesExclude array, e.g. pagesExclude=('security-kit'), are left out of its pages (see |
 | `_excludePagesLibraries),` | e.g. until they work. |
+{: .usage-table}
+
+### viewSites()
+
+Generate the pages of several projects and serve them together, as rayvn.ink serves them: each project's site at
+/PROJECT/ on one local server, so that links between the sites work, with an index page at / linking to each. Each
+site is rebuilt when its files change (refresh the browser to see it). Runs until interrupted (ctrl-c).
+
+
+*usage*
+
+`viewSites [--port PORT] PROJECT...`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `--port PORT` *(int)* | The port to serve on (default: 4000). |
+| `PROJECT` *(string)* | The projects whose sites to serve, each set up with 'rayvn pages PROJECT `--setup`'. |
 {: .usage-table}
 
 ### findDependencies()
@@ -71,4 +100,3 @@ packages such as coreutils map to that package). Reports missing entries and por
 | `projectName` *(string)* | Name of the rayvn project to scan (e.g. 'valt', 'rayvn'). |
 | `fixMode` *(string)* | Optional. Pass 'fix' to add missing entries to flake.nix, replace awk→gawk and sed→gsed in source, and let plugins apply their fixes. |
 {: .args-table}
-

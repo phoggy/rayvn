@@ -12,6 +12,11 @@ Process management.
 
 ## Functions
 
+| | |
+|---|---|
+| [**waitForProcessExit**](#waitforprocessexit) | Wait for a process to exit, escalating SIGTERM then SIGKILL if needed. |
+{: .list-table}
+
 ### waitForProcessExit()
 
 Wait for a process to exit, escalating SIGTERM then SIGKILL if needed.
@@ -42,4 +47,3 @@ is reached regardless of which signals have been sent.
 | `0` | process exited |
 | `1` | timeout expired |
 {: .args-table}
-

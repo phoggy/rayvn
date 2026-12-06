@@ -12,6 +12,14 @@ Interactive user prompts.
 
 ## Functions
 
+| | |
+|---|---|
+| [**request**](#request) | Read user input into a variable. |
+| [**secureRequest**](#securerequest) | Read user input without echoing it to the terminal. |
+| [**confirm**](#confirm) | Ask the user to confirm a side-by-side choice, e.g. 'yes' or 'no'. |
+| [**choose**](#choose) | Choose from a list of options using the arrow keys. |
+{: .list-table}
+
 ### request()
 
 Read user input into a variable.
@@ -149,4 +157,3 @@ local chosenIndex
 choose "Pick a fruit:" choices chosenIndex
 echo "You picked index: ${chosenIndex}"
 ```
-

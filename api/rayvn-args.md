@@ -8,11 +8,18 @@ nav_order: 11
 
 # rayvn/args
 
-Spec-driven argument parsing, usage, and shell completion generation, for scripts and CLIs alike.
+Spec-driven argument parsing, usage, and shell completion generation, for CLI programs with subcommands or many options.
 
 See [Argument Specification](#argument-specification) below for details.
 
 ## Functions
+
+| | |
+|---|---|
+| [**parseArgsWithSpec**](#parseargswithspec) | Generate a parser for an argument spec and parse the args with it, in one call. |
+| [**generateParser**](#generateparser) | Generate a parser from an argument or CLI spec. |
+| [**updateParser**](#updateparser) | Regenerate parser block in a script file in-place. |
+{: .list-table}
 
 ### parseArgsWithSpec()
 
@@ -72,7 +79,6 @@ Annotation formats:
 | `--check` | Report drift instead of updating. |
 | `scriptFile` *(exe)* | Path to the script to update, or the bare name of an executable on PATH (e.g. 'rayvn' resolves the same as 'bin/rayvn' would from its project root). |
 {: .usage-table}
-
 
 ## Argument Specification
 
