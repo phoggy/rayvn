@@ -139,7 +139,7 @@ runPages() {
         _recordCasts "${dir}" "${recordIds[@]}"
     fi
 
-    _ensurePagesFiles "${projectName}" "${projectRoot}" "${dir}" "${publish}"
+    _ensurePagesFiles "${projectName}" "${projectRoot}" "${dir}" 0 # a publish commits them with the docs, below
 
     require 'rayvn/screenshot'
     updateProjectScreenshots "${projectRoot}" "${dir}/assets/images"
@@ -157,8 +157,12 @@ runPages() {
         assertGitRepo "${dir}"
         local changedFiles; changedFiles=${ git -C "${dir}" status --porcelain; }
         if [[ -n "${changedFiles}" ]]; then
+            local message; message="Update docs ${ date '+%Y-%m-%d'; }"
+            # The files every site shares (from rayvn's etc/pages) or its basics, e.g. after a change to rayvn's styles
+            gawk '{ print $NF }' <<< "${changedFiles}" | grep -qE '^(\.github/|_includes/|_plugins/|_sass/|Gemfile|_config\.yml)' &&
+                message+=" (and shared pages files)"
             git -C "${dir}" add -A || fail "git add failed"
-            git -C "${dir}" commit -m "Update docs ${ date '+%Y-%m-%d'; }" || fail "git commit failed"
+            git -C "${dir}" commit -m "${message}" || fail "git commit failed"
             git -C "${dir}" push || fail "git push failed"
             pushed=1
             show success "${projectName} pages published"
@@ -467,11 +471,14 @@ _ensurePagesWorktree() {
     show success "Worktree created:" path "${worktreePath}"
 }
 
+# Creates a site's basic files if missing (Gemfile, _config.yml, index.md) and copies in the files every site shares,
+# from rayvn's etc/pages. With commit 1 (for --setup), commits and pushes any change; a publish commits them with the
+# docs instead. Args: projectName projectRoot worktreePath [commit]
 _ensurePagesFiles() {
     local projectName="$1"
     local projectRoot="$2"
     local worktreePath="$3"
-    local publish=${4:-0}
+    local commit=${4:-0}
 
     local remoteUrl; remoteUrl=${ git -C "${projectRoot}" remote get-url origin 2> /dev/null; }
     local githubUser; githubUser=${ echo "${remoteUrl}" | gsed -E 's|.*github\.com[:/]([^/]+)/.*|\1|'; }
@@ -498,7 +505,7 @@ _ensurePagesFiles() {
 
     _syncSharedPagesFiles "${worktreePath}"
 
-    if (( publish )); then
+    if (( commit )); then
         local changedFiles; changedFiles=${ git -C "${worktreePath}" status --porcelain; }
         if [[ -n "${changedFiles}" ]]; then
             git -C "${worktreePath}" add -A || fail "git add failed"
