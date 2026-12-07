@@ -520,6 +520,7 @@ _startLocalTask() {
 
     if [[ -x "${testFile}" ]]; then
         local exports=()
+        _testHomeEnv exports
         if [[ ${testName} == "rayvn-up" ]]; then
             local testFunctionNames; testFunctionNames=${ grep -E '^\s*[a-zA-Z_][a-zA-Z0-9_]*\s*\(\)' "${testFile}" | \
               gawk '{gsub(/\(\)/, "", $1); printf "%s ", $1}'; }
@@ -644,11 +645,15 @@ _startNixTask() {
             } > "${nixTestFile}"
             chmod +x "${nixTestFile}"
         fi
+        # nix itself keeps the real HOME (for its caches); only the test gets a temp one
+
+        local homeEnv=()
+        _testHomeEnv homeEnv
         (
             _spinnerCloseInheritedFds
             executeClean rayvnTest_NonInteractive=1 \
                 nix develop --no-warn-dirty "${projectRoot}" \
-                --command "${BASH}" --noprofile --norc "${nixTestFile}" "${debugArgs[@]}" \
+                --command env "${homeEnv[@]}" "${BASH}" --noprofile --norc "${nixTestFile}" "${debugArgs[@]}" \
                 &> "${logFile}"
             echo $? > "${resultFile}"
         ) &
@@ -809,6 +814,24 @@ _setPadding() {
     local adjust="${2:-0}"
     local count=$(( ${columnRef} - ${#project} + ${adjust} - 1 ))
     (( count >= 0 )) && printf -v _testPadding '\e[0m%*s' "${count}" '' || _testPadding=$'\e[0m'
+}
+
+# Adds to the named array the env assignments that give a test its own temp HOME, with the XDG base directories in it, so
+# that no test can read or change the real user's files, e.g. a project's config. The real HOME is passed as
+# rayvnTest_RealHome, for a test that must find something there (e.g. a tool's login). The temp HOME has only the user's
+# rayvn theme, a display preference, so that tests show the same colors as before, rather than each first rayvn script
+# choosing a default theme and saying so.
+_testHomeEnv() {
+    local -n _theEnvRef=$1
+    local home; home=${ makeTempDir test-home-XXXXXX; } || fail
+    local themeFile="${_rayvnConfigDir}/current.theme" # as _init_theme names it (which runs only once colors are used)
+    if [[ -f ${themeFile} ]]; then
+        ensureDir "${home}/.config/rayvn"
+        cp "${themeFile}" "${home}/.config/rayvn/" || fail
+    fi
+    _theEnvRef+=(HOME="${home}" rayvnTest_RealHome="${HOME}"
+                 XDG_CONFIG_HOME="${home}/.config" XDG_DATA_HOME="${home}/.local/share"
+                 XDG_STATE_HOME="${home}/.local/state" XDG_CACHE_HOME="${home}/.cache")
 }
 
 _executeTestFile() {

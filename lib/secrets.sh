@@ -87,7 +87,8 @@ _init_rayvn_secrets() {
     :
 }
 
-# macOS keychain operations using security command
+# macOS keychain operations using security command. A test sets rayvnTest_Keychain to the path of a keychain of its own,
+# so that the user's login keychain is never used (nor looked for, under a test's temp HOME).
 
 _secretStoreMacOS() {
     local service="$1"
@@ -102,7 +103,7 @@ _secretStoreMacOS() {
         -a "${account}" \
         -s "${service}" \
         -w "${secret}" \
-        -U > /dev/null 2>&1 || fail "Failed to store secret in macOS keychain"
+        -U ${rayvnTest_Keychain:+"${rayvnTest_Keychain}"} > /dev/null 2>&1 || fail "Failed to store secret in macOS keychain"
 }
 
 _secretRetrieveMacOS() {
@@ -113,7 +114,7 @@ _secretRetrieveMacOS() {
     secret=${ security find-generic-password \
         -a "${account}" \
         -s "${service}" \
-        -w 2> /dev/null; }
+        -w ${rayvnTest_Keychain:+"${rayvnTest_Keychain}"} 2> /dev/null; }
 
     echo "${secret}"
 }
@@ -125,7 +126,7 @@ _secretDeleteMacOS() {
     security delete-generic-password \
         -a "${account}" \
         -s "${service}" \
-        > /dev/null 2>&1 || true
+        ${rayvnTest_Keychain:+"${rayvnTest_Keychain}"} > /dev/null 2>&1 || true
 }
 
 # Linux secret-tool operations using libsecret

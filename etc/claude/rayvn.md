@@ -277,5 +277,9 @@ All test flags that modify default rayvn behavior use the `rayvnTest_` prefix:
   (and `openUrl` failing) can be tried and tested
 - `rayvnTest_NoRamTemp` - makes `makeSecureTempDir` use a temp directory on disk, as when no RAM-backed storage is
   available, so that code for that case can be tried and tested
+- `rayvnTest_RealHome` - set by `rayvn test`, which runs every test file with its own empty temp `HOME` (and the XDG
+  base directories inside it), so that no test can read or change the real user's files: the real `HOME`, for a test
+  that must find something there, e.g. a tool's login. Run a test file directly (`bash test/test-x.sh`) and it has the
+  real `HOME`, so a test that writes a config path should still set its own temp `HOME` before `source rayvn.up`
 
 Projects may add their own `rayvnTest_` hooks; see their CLAUDE.md.

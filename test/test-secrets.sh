@@ -28,8 +28,24 @@ init() {
     declare -gx testService="rayvn_test_secrets_${ date +%s; }"
     declare -gx testAccount="test_account"
 
+    # On macOS, use a keychain of our own rather than the user's login keychain (see lib/secrets.sh)
+
+    if [[ ${OSTYPE} == darwin* ]]; then
+        declare -gx rayvnTest_Keychain; rayvnTest_Keychain="${ makeTempDir; }/test.keychain-db"
+        security create-keychain -p '' "${rayvnTest_Keychain}" || fail "could not create a test keychain"
+        addExitHandler removeTestKeychain
+        security unlock-keychain -p '' "${rayvnTest_Keychain}" || fail "could not unlock the test keychain"
+    fi
+
     # Clean up any existing test secrets
     secretDelete "${testService}" "${testAccount}" 2> /dev/null || true
+}
+
+# Deletes the test keychain, which also removes it from the keychain search list (an exit handler).
+
+removeTestKeychain() {
+    security delete-keychain "${rayvnTest_Keychain}" 2> /dev/null
+    return 0
 }
 
 testStoreAndRetrieve() {
