@@ -26,14 +26,23 @@ init() {
 testWriteReleaseVersion() {
     local dir; dir="${ makeTempDir; }"
     printf "projectName='demo'\nprojectVersion='0.4.0+'\nprojectReleaseDate=''\n" > "${dir}/rayvn.pkg"
-    printf '{\n  outputs = {\n    version = "0.4.0";\n  };\n}\n' > "${dir}/flake.nix"
+    printf '%s\n' '{' '  dep = pkgs.dep.overrideAttrs (old: rec {' '    version = "2.0.0";' '  });' \
+        '  demo = mkDerivation {' '    pname = "demo";' '    version = "0.4.0";' '  };' \
+        '  demoRecover = mkDerivation {' '    pname = "demo-recover";' '    version = "0.4.0";' '  };' \
+        '  tool = mkDerivation {' '    pname = "tool";' '    version = "1.2.3";' '  };' '}' > "${dir}/flake.nix"
 
     _writeReleaseVersion "${dir}/rayvn.pkg" "${dir}/flake.nix" '0.5.0' '2026-11-08 12:00:00 PST'
 
     assertInFile "projectVersion='0.5.0'" "${dir}/rayvn.pkg"
     assertInFile "projectReleaseDate='2026-11-08 12:00:00 PST'" "${dir}/rayvn.pkg"
     assertInFile "projectName='demo'" "${dir}/rayvn.pkg"
-    assertInFile 'version = "0.5.0";' "${dir}/flake.nix"
+    assertEqual 2 "${ grep -c 'version = "0.5.0";' "${dir}/flake.nix"; }" "the project's packages get the version"
+    assertInFile 'version = "2.0.0";' "${dir}/flake.nix"   # a dependency's own version is left alone
+    assertInFile 'version = "1.2.3";' "${dir}/flake.nix"   # as is another package's
+
+    printf '{\n  version = "0.4.0";\n}\n' > "${dir}/flake.nix"
+    assertFalse "a flake with no version of the project's package must fail" \
+        eval '( _writeReleaseVersion "${dir}/rayvn.pkg" "${dir}/flake.nix" 0.5.0 today ) 2> /dev/null'
 }
 
 # Only root inputs that are the owner's GitHub projects are listed, not other owners' or followed inputs

@@ -277,13 +277,28 @@ _setReleaseVersion() {
 }
 
 # Writes a release version and date to a rayvn.pkg file (projectVersion, projectReleaseDate) and the version to a
-# flake.nix file.
+# flake.nix file: only to the project's own packages, each a 'version = "..."' after a 'pname = "PROJECT"' or
+# 'pname = "PROJECT-..."' (e.g. valt-recover), so that other versions in it, e.g. of a dependency built from source
+# there, are left alone (changing one once broke its download). Fails if there is no such version. The project is
+# rayvn.pkg's projectName.
 # Args: pkgFile flakeFile version releaseDate
 _writeReleaseVersion() {
     local pkgFile="$1" flakeFile="$2" version="$3" releaseDate="$4"
+    local project; project="${ gawk -F"'" '/^projectName=/ { print $2; exit }' "${pkgFile}"; }"
+    [[ -n ${project} ]] || fail "no projectName in" path "${pkgFile}"
     gsed -i -e "s/^projectVersion='[^']*'/projectVersion='${version}'/" \
             -e "s/^projectReleaseDate='[^']*'/projectReleaseDate='${releaseDate}'/" "${pkgFile}" || fail
-    gsed -i "s/version = \"[^\"]*\"/version = \"${version}\"/" "${flakeFile}" || fail
+    local temp="${flakeFile}.new" count
+    count="${ gawk -v project="${project}" -v version="${version}" -v out="${temp}" '
+        match($0, /pname = "([^"]*)"/, m) { pname = m[1] }
+        /version = "[^"]*"/ && (pname == project || index(pname, project "-") == 1) {
+            sub(/version = "[^"]*"/, "version = \"" version "\""); count++; pname = ""
+        }
+        { print > out }
+        END { print count + 0 }
+    ' "${flakeFile}"; }" || fail
+    (( count > 0 )) || { rm -f "${temp}"; fail "no version of a ${project} package (after its pname) in" path "${flakeFile}"; }
+    mv "${temp}" "${flakeFile}" || fail
 }
 
 _doRelease() {
