@@ -818,20 +818,28 @@ _setPadding() {
 
 # Adds to the named array the env assignments that give a test its own temp HOME, with the XDG base directories in it, so
 # that no test can read or change the real user's files, e.g. a project's config. The real HOME is passed as
-# rayvnTest_RealHome, for a test that must find something there (e.g. a tool's login). The temp HOME has only the user's
-# rayvn theme, a display preference, so that tests show the same colors as before, rather than each first rayvn script
-# choosing a default theme and saying so.
+# rayvnTest_RealHome, for a test that must find something there (e.g. a tool's login). The temp HOME has a rayvn theme,
+# the user's if any (a display preference, so that tests show the same colors as before), else the default (as chosen
+# for a 24-bit color terminal, since without color support no theme is chosen), so that no
+# rayvn script in a test chooses one and says so, which would change its output (e.g. on a CI runner). Git commits by
+# tests get a made-up identity, since git cannot always guess one (e.g. on Linux) without the user's config.
 _testHomeEnv() {
     local -n _theEnvRef=$1
     local home; home=${ makeTempDir test-home-XXXXXX; } || fail
     local themeFile="${_rayvnConfigDir}/current.theme" # as _init_theme names it (which runs only once colors are used)
+    ensureDir "${home}/.config/rayvn"
     if [[ -f ${themeFile} ]]; then
-        ensureDir "${home}/.config/rayvn"
         cp "${themeFile}" "${home}/.config/rayvn/" || fail
+    else
+        HOME="${home}" rayvnTest_NonInteractive=1 rayvnTest_Force24BitColor=1 "${BASH}" --noprofile --norc \
+            -c "source rayvn.up 'rayvn/core' && show 'theme'" &> /dev/null
+        [[ -f ${home}/.config/rayvn/current.theme ]] || fail "could not set the default theme for tests"
     fi
     _theEnvRef+=(HOME="${home}" rayvnTest_RealHome="${HOME}"
                  XDG_CONFIG_HOME="${home}/.config" XDG_DATA_HOME="${home}/.local/share"
-                 XDG_STATE_HOME="${home}/.local/state" XDG_CACHE_HOME="${home}/.cache")
+                 XDG_STATE_HOME="${home}/.local/state" XDG_CACHE_HOME="${home}/.cache"
+                 GIT_AUTHOR_NAME='rayvn test' GIT_AUTHOR_EMAIL='test@example.com'
+                 GIT_COMMITTER_NAME='rayvn test' GIT_COMMITTER_EMAIL='test@example.com')
 }
 
 _executeTestFile() {
