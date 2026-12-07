@@ -374,28 +374,42 @@ _preprocessLintFile() {
     # Track double-quoted strings too so a ' inside "..." does not corrupt the sq state.
     # Comments (whole-line, or trailing: a # starting a word outside a string) are passed through
     # unchanged, so that apostrophes in natural-language comments don't corrupt the sq state.
-    # Backslash in normal mode (outside strings) skips the next char (e.g. \' is a literal
-    # apostrophe, not a string-open), matching bash unquoted-context escape semantics.
+    # Backslash outside single quotes skips the next char (e.g. \' is a literal apostrophe, not
+    # a string-open), matching bash escape semantics.
+    # Within a command substitution ($(...) or ${ ...; }), even inside double quotes, quoting starts
+    # afresh (e.g. "${ echo "it's"; }"), so, like _lintSingleQuotedBlanker, it keeps a stack of the
+    # open contexts: each with its closing char, whether it was opened in double quotes, and whether
+    # it is a parameter expansion (${...}), which (unlike a command) keeps the double quotes around it.
     local _ppStrippedFile; _ppStrippedFile=${ makeTempFile; }
-    gawk 'BEGIN { sq = 0; dq = 0 }
+    gawk 'function push(closer, isParam) { sp++; closers[sp] = closer; params[sp] = isParam; saved[sp] = dq }
+    BEGIN { sq = 0; dq = 0; sp = 0 }
     {
         if (!sq && !dq && /^[[:space:]]*#/) { print $0; next }
-        r = ""
-        for (i = 1; i <= length($0); i++) {
+        r = ""; n = length($0)
+        for (i = 1; i <= n; i++) {
             c = substr($0, i, 1)
             if (sq) {
                 if (c == "\047") { sq = 0; r = r c } else r = r " "
-            } else if (dq) {
-                if (c == "\"") { dq = 0; r = r c }
-                else if (c == "\\") { r = r c; i++; if (i <= length($0)) r = r substr($0, i, 1) }
-                else r = r c
-            } else {
-                if      (c == "\\")   { r = r c; i++; if (i <= length($0)) r = r substr($0, i, 1) }
-                else if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[[:space:];]/)) { r = r substr($0, i); break }
-                else if (c == "\047") { sq = 1; r = r c }
-                else if (c == "\"")   { dq = 1; r = r c }
-                else r = r c
+                continue
             }
+            if (c == "\\") { r = r c; i++; if (i <= n) r = r substr($0, i, 1); continue }
+            next1 = substr($0, i + 1, 1); next2 = substr($0, i + 2, 1)
+            if (c == "$" && next1 == "(") { push(")", 0); dq = 0; r = r "$("; i++; continue }
+            if (c == "$" && next1 == "{") {
+                if (next2 == " " || next2 == "\t" || next2 == "|") { push("}", 0); dq = 0 } else push("}", 1)
+                r = r "${"; i++; continue
+            }
+            if (sp > 0 && c == closers[sp] && (params[sp] || !dq)) { dq = saved[sp]; sp--; r = r c; continue }
+            if (dq) {
+                if (c == "\"") dq = 0
+                r = r c; continue
+            }
+            if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[[:space:];]/)) { r = r substr($0, i); break }
+            if (c == "\047") sq = 1
+            else if (c == "\"") dq = 1
+            else if (sp > 0 && c == "(") push(")", 0)
+            else if (sp > 0 && c == "{") push("}", 0)
+            r = r c
         }
         print r
     }' "${_ppFile}" > "${_ppStrippedFile}"

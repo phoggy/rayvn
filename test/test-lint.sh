@@ -34,6 +34,7 @@ main() {
     testLintImplicitGlobalLintOk
     testLintAllowsMultipleDeclareGlobals
     testLintTrailingCommentApostrophe
+    testLintCommandSubstitutionApostrophe
     testLintDetectsExpansionsInDoubleQuotes
     testLintAllowsLiteralExpansions
 }
@@ -281,6 +282,31 @@ testLintTrailingCommentApostrophe() {
     myVar="hello"
 }' > /dev/null
     assertTrue "runLint ignores apostrophes in trailing comments" runLint "${lintTestProject}" 2> /dev/null
+}
+
+# Quoting starts afresh in a command substitution, even within double quotes, so an apostrophe in a double-quoted
+# string there is not a string-open either, and must not hide the lines after it.
+
+testLintCommandSubstitutionApostrophe() {
+    local cmdSub
+    for cmdSub in '${ echo "it'\''s here"; }' '${ echo "${ printf "it'\''s"; }"; }' '${ echo "$(( 1 + 2 )) it'\''s"; }'; do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        _writeLintFixture "cmd-sub-apostrophe.sh" "publicFunc() {
+    local myVar
+    myVar=\"${cmdSub}\" || return 1
+    local other
+    other=\"\${myVar}\"
+}" > /dev/null
+        assertTrue "runLint allows an apostrophe in a quoted command substitution: ${cmdSub}" \
+            runLint "${lintTestProject}" 2> /dev/null
+        _writeLintFixture "cmd-sub-apostrophe.sh" "publicFunc() {
+    local myVar
+    myVar=\"${cmdSub}\" || return 1
+"'    implicitVar="${myVar}"
+}' > /dev/null
+        assertFalse "runLint still checks the lines after an apostrophe in: ${cmdSub}" \
+            runLint "${lintTestProject}" 2> /dev/null
+    done
 }
 
 testLintDetectsExpansionsInDoubleQuotes() {
