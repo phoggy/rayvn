@@ -35,6 +35,7 @@ main() {
     testLintAllowsMultipleDeclareGlobals
     testLintTrailingCommentApostrophe
     testLintCommandSubstitutionApostrophe
+    testLintDetectsShadowedFunction
     testLintDetectsExpansionsInDoubleQuotes
     testLintAllowsLiteralExpansions
 }
@@ -270,6 +271,55 @@ publicFunc() {
     thirdGlobal="hello"
 }' > /dev/null
     assertTrue "runLint allows assignment to every name in a declare -g" runLint "${lintTestProject}" 2> /dev/null
+}
+
+# A function a script defines before 'source rayvn.up' is replaced when a library defining one of the same name loads,
+# silently; one defined after it is a deliberate override, and one in a heredoc (e.g. a fake command) is not the
+# script's.
+
+testLintDetectsShadowedFunction() {
+    rm -f "${lintTestRoot}"/lib/*.sh
+    _writeLintFixture "helpers.sh" 'projectHelper() {
+    echo "from the library"
+}' > /dev/null
+    local name
+    for name in showHeader projectHelper; do
+        _writeBinFixture 'main() {
+    '"${name}"'
+}
+
+'"${name}"'() {
+    echo "mine"
+}
+
+source rayvn.up '"'rayvn/core'"'
+main "$@"'
+        assertFalse "runLint detects a script function replaced by the library function ${name}" \
+            runLint "${lintTestProject}/shadow" 2> /dev/null
+    done
+
+    _writeBinFixture 'main() {
+    showBackupHeader
+    cat > fake <<'"'EOF'"'
+showHeader() { echo "fake"; }
+EOF
+}
+
+showBackupHeader() {
+    showHeader "mine"
+}
+
+source rayvn.up '"'rayvn/core'"'
+main "$@"'
+    assertTrue "runLint allows other names, and functions in a heredoc" runLint "${lintTestProject}/shadow" 2> /dev/null
+    rm -f "${lintTestRoot}/bin/shadow"
+}
+
+# Writes an executable script, bin/shadow, in the test project.
+
+_writeBinFixture() {
+    ensureDir "${lintTestRoot}/bin"
+    printf '#!/usr/bin/env bash\n\n%s\n' "$1" > "${lintTestRoot}/bin/shadow" && chmod +x "${lintTestRoot}/bin/shadow" || fail
 }
 
 # An apostrophe in a trailing comment must not be treated as opening a string.

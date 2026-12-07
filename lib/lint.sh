@@ -99,6 +99,21 @@ _init_rayvn_lint() {
     }'
     # lint-skip-end
 
+    # A gawk program that prints the line number and name of each function a script defines (at the start of a line)
+    # before 'source rayvn.up' (nothing, if it has no such line, as rayvn.up itself), skipping heredocs: from <<WORD,
+    # <<'WORD' or <<"WORD" (or <<- with tabs before WORD) to the line that is WORD, but not here-strings (<<<).
+
+    # lint-skip-start (a gawk program)
+    declare -gr _lintScriptFunctionsScript='
+    here != "" { line = $0; if (stripTabs) sub(/^\t+/, "", line); if (line == here) here = ""; next }
+    /^source[[:space:]]+rayvn\.up([[:space:]]|$)/ { printf "%s", defs; exit }
+    match($0, /^(function[[:space:]]+)?([a-zA-Z_][a-zA-Z0-9_-]*)[[:space:]]*\(\)/, m) { defs = defs FNR " " m[2] "\n" }
+    match($0, /(^|[^<])<<(-?)[[:space:]]*[\047"]?([a-zA-Z_][a-zA-Z0-9_]*)[\047"]?/, m) { here = m[3]; stripTabs = (m[2] == "-") }
+    '
+    # lint-skip-end
+
+    declare -gA _lintLibraryFunctions=() # see _lintLoadLibraryFunctions
+
     # A gawk program that converts the old-style command substitutions on a line, $(...) and `...`, to ${ ...; }, but
     # only when that is safe: ${ ...; } runs the command in the current shell rather than a subshell, so a command
     # that changes the shell's state (cd, exit, an assignment, set, read, ...) would change the caller's. Each must also
@@ -288,7 +303,7 @@ _lintFile() {
     local lintFile
     _preprocessLintFile "${file}" lintFile
     _lintRunChecks "${lintFile}" findings fixes
-    _lintStructureCheck "${lintFile}" "${relPath}" findings fixes
+    _lintStructureCheck "${lintFile}" "${relPath}" findings fixes "${file}" "${projectRoot}"
     _lintParserDriftCheck "${file}" "${relPath}" findings
 
     if (( ${#findings[@]} == 0 )); then
@@ -319,7 +334,7 @@ _lintFile() {
                 fixes=()
                 _preprocessLintFile "${file}" lintFile
                 _lintRunChecks "${lintFile}" findings fixes
-                _lintStructureCheck "${lintFile}" "${relPath}" findings fixes
+                _lintStructureCheck "${lintFile}" "${relPath}" findings fixes "${file}" "${projectRoot}"
                 count=${#findings[@]}
             else
                 show warning "  Fix reverted: bash syntax check failed"
@@ -332,7 +347,7 @@ _lintFile() {
             fixes=()
             _preprocessLintFile "${file}" lintFile
             _lintRunChecks "${lintFile}" findings fixes
-            _lintStructureCheck "${lintFile}" "${relPath}" findings fixes
+            _lintStructureCheck "${lintFile}" "${relPath}" findings fixes "${file}" "${projectRoot}"
             count=${#findings[@]}
         else
             show warning "  Fix reverted: bash syntax check failed"
@@ -419,17 +434,71 @@ _preprocessLintFile() {
 }
 
 # Dispatch file-type-specific structure checks (lib vs executable).
+# Args: lintFile relPath findingsRef fixesRef originalFile projectRoot
 _lintStructureCheck() {
     local _lscFile=$1
     local _lscRelPath=$2
     local -n _lscFindingsRef=$3
     local -n _lscFixesRef=$4
+    local _lscOriginalFile=$5
+    local _lscProjectRoot=$6
 
     if [[ "${_lscRelPath}" == lib/* || "${_lscRelPath}" == plugins/* ]]; then
         _lintLibStructure "${_lscFile}" _lscFindingsRef
     elif [[ "${_lscRelPath}" == bin/* || "${_lscRelPath}" == test/* || "${_lscRelPath}" == tests/* ]]; then
         _lintExecStructure "${_lscFile}" _lscFindingsRef
+        _lintShadowedFunctions "${_lscOriginalFile}" "${_lscProjectRoot}" _lscFindingsRef
     fi
+}
+
+# Executable check: a function that a script defines before 'source rayvn.up' is replaced, silently, when rayvn.up loads
+# a library that defines one of the same name (e.g. a script's own showHeader, once rayvn/core had one). Checks the
+# libraries of the script's project, of rayvn, and of the projects it names in quoted PROJECT/LIBRARY args (as in its
+# source line and require calls). Reads the original file, since heredocs (e.g. a test's fake command) are skipped by
+# their delimiter word, which stripping strings would blank.
+_lintShadowedFunctions() {
+    local _lsfFile=$1
+    local _lsfProjectRoot=$2
+    local -n _lsfFindingsRef=$3
+    local -a defs=()
+    mapfile -t defs < <(gawk "${_lintScriptFunctionsScript}" "${_lsfFile}")
+    (( ${#defs[@]} )) || return 0
+
+    local -A projects=([rayvn]=1)
+    local key project
+    for key in "${!_rayvnProjects[@]}"; do
+        [[ ${key} == *::project && ${_rayvnProjects[${key}]} == "${_lsfProjectRoot}" ]] && projects[${key%::project}]=1
+    done
+    for project in ${ grep -oE "['\"][a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+['\"]" "${_lsfFile}" | tr -d "'\"" | cut -d/ -f1 | sort -u; }; do
+        [[ -n ${_rayvnProjects[${project}::project]:-} ]] && projects[${project}]=1
+    done
+
+    local def lineNum name library
+    for def in "${defs[@]}"; do
+        lineNum=${def%% *}
+        name=${def#* }
+        for project in "${!projects[@]}"; do
+            _lintLoadLibraryFunctions "${project}"
+            library="${_lintLibraryFunctions[${project}::${name}]:-}"
+            [[ -n ${library} ]] || continue
+            _lsfFindingsRef+=("    line ${lineNum}  ${name}() is replaced by ${library}'s when rayvn.up loads it — rename it")
+            break
+        done
+    done
+}
+
+# Adds the functions that a project's libraries define to _lintLibraryFunctions, as PROJECT::NAME -> PROJECT/LIBRARY, once.
+_lintLoadLibraryFunctions() {
+    local project=$1
+    [[ -n ${_lintLibraryFunctions[${project}::]:-} ]] && return 0
+    _lintLibraryFunctions[${project}::]=1
+    local root="${_rayvnProjects[${project}::project]}" file name
+    for file in "${root}/lib/"*.sh; do
+        [[ -f ${file} ]] || continue
+        while read -r name; do
+            _lintLibraryFunctions[${project}::${name}]="${project}/${ baseName "${file%.sh}"; }"
+        done < <(gawk 'match($0, /^(function[[:space:]]+)?([a-zA-Z_][a-zA-Z0-9_-]*)[[:space:]]*\(\)/, m) { print m[2] }' "${file}")
+    done
 }
 
 # Parser drift check: for files with a rayvn:args/rayvn:cli annotation, verify the
