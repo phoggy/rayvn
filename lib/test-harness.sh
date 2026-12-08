@@ -873,7 +873,9 @@ _processTree() {
 # the user's if any (a display preference, so that tests show the same colors as before), else the default (as chosen
 # for a 24-bit color terminal, since without color support no theme is chosen), so that no
 # rayvn script in a test chooses one and says so, which would change its output (e.g. on a CI runner). Git commits by
-# tests get a made-up identity, since git cannot always guess one (e.g. on Linux) without the user's config.
+# tests get a made-up identity, since git cannot always guess one (e.g. on Linux) without the user's config. Keys that
+# tests protect with a passphrase through age's batchpass plugin (as valt does) use a low scrypt work factor: at age's
+# default each unlock takes about a third of a second, which made tests that unlock keys hundreds of times too slow.
 _testHomeEnv() {
     local -n _theEnvRef=$1
     local home; home=${ makeTempDir test-home-XXXXXX; } || fail
@@ -890,7 +892,8 @@ _testHomeEnv() {
                  XDG_CONFIG_HOME="${home}/.config" XDG_DATA_HOME="${home}/.local/share"
                  XDG_STATE_HOME="${home}/.local/state" XDG_CACHE_HOME="${home}/.cache"
                  GIT_AUTHOR_NAME='rayvn test' GIT_AUTHOR_EMAIL='test@example.com'
-                 GIT_COMMITTER_NAME='rayvn test' GIT_COMMITTER_EMAIL='test@example.com')
+                 GIT_COMMITTER_NAME='rayvn test' GIT_COMMITTER_EMAIL='test@example.com'
+                 AGE_PASSPHRASE_WORK_FACTOR=10)
 }
 
 _executeTestFile() {
