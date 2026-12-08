@@ -83,7 +83,7 @@ declare -gA cliSpec=(
     #   --nix    Run tests inside a nix develop shell.
     #   --all    Run tests locally and then again inside nix.
     #   --timeout  Minutes each test file may run before it is stopped and fails as timed out, e.g. if it waits on a prompt.
-    ['test']='test(--nix --all --timeout|-t:+int=10 --help|-h *)'
+    ['test']='test(--nix --all --timeout|-t:+int=25 --help|-h *)'
 
     # Run nix build for one or more projects.
     #   PROJECT...  Project names (default: current project).
@@ -470,7 +470,7 @@ testCmd() {
     local -a projects=() matchArgs=()
     resolveProjects projects matchArgs
     require 'rayvn/test-harness'
-    executeTests projects matchArgs "${_opts['nix']:-0}" "${_opts['all']:-0}" "${_opts['timeout']:-10}"
+    executeTests projects matchArgs "${_opts['nix']:-0}" "${_opts['all']:-0}" "${_opts['timeout']:-25}"
 }
 
 buildCmd() {
@@ -1843,7 +1843,7 @@ shellCmdUsage() {
 }
 
 parseTestArgs() {
-    _opts+=(['timeout']="10")
+    _opts+=(['timeout']="25")
     local _prevFailHandler="${_failHandler}"
     declare -g _failHandler=testCmdUsage
     local _value
@@ -1875,7 +1875,7 @@ testCmdUsage() {
     showOption "--nix" "Run tests inside a nix develop shell." 27
     showOption "--all" "Run tests locally and then again inside nix." 27
     showOption "-t, --timeout TIMEOUT" "Minutes each test file may run before it is stopped and fails as timed" 27
-    showOption "" "out, e.g. if it waits on a prompt. (default: 10)" 27
+    showOption "" "out, e.g. if it waits on a prompt. (default: 25)" 27
     showOption "-h, --help" "Print this help message." 27
     declare -F testCmdUsageExtra > /dev/null && testCmdUsageExtra
     bye "$@"

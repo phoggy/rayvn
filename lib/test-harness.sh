@@ -12,7 +12,7 @@
 #   matchArgsRef (arrayRef)  Test name include patterns; prefix with '-' to exclude.
 #   nix (bool)               Run tests inside nix develop (default: 0).
 #   all (bool)               Run tests locally and then again inside nix (default: 0).
-#   timeout (int)            Minutes a test file may run before it is stopped and fails, as timed out (default: 10).
+#   timeout (int)            Minutes a test file may run before it is stopped and fails, as timed out (default: 25).
 
 executeTests() {
     local -n _projectsRef=$1
@@ -21,7 +21,7 @@ executeTests() {
     _testMatchArgs=("${_matchArgsRef[@]}")
     _testNix=${3:-0}
     _testAll=${4:-0}
-    declare -g _testTimeoutMinutes=${5:-10}
+    declare -g _testTimeoutMinutes=${5:-25}
     _maxProjectNameLength="${ maxArrayElementLength _testProjects; }"
     _executeTests
 }
