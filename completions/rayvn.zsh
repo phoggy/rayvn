@@ -193,6 +193,7 @@ _rayvn() {
                     '(--all)'--all'[Run tests locally and then again inside nix.]' \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
                     '(--nix)'--nix'[Run tests inside a nix develop shell.]' \
+                    '(--timeout -t)'{--timeout,-t}'[Minutes each test file may run before it is stopped and fails as timed out, e.g. if it waits on a prompt.]:timeout:' \
                     '*:ARGS...:'
                     ;;
                 theme)

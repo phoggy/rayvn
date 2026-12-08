@@ -125,7 +125,7 @@ __rayvnComplete() {
                     local _relIdx=$(( cword - 2 ))
                     ;;
                 test)
-                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--all --help --nix -h" -- "${cur}")); return; }
+                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--all --help --nix --timeout -h -t" -- "${cur}")); return; }
                     local _relIdx=$(( cword - 2 ))
                     ;;
                 theme)

@@ -12,6 +12,7 @@
 #   matchArgsRef (arrayRef)  Test name include patterns; prefix with '-' to exclude.
 #   nix (bool)               Run tests inside nix develop (default: 0).
 #   all (bool)               Run tests locally and then again inside nix (default: 0).
+#   timeout (int)            Minutes a test file may run before it is stopped and fails, as timed out (default: 10).
 
 executeTests() {
     local -n _projectsRef=$1
@@ -20,6 +21,7 @@ executeTests() {
     _testMatchArgs=("${_matchArgsRef[@]}")
     _testNix=${3:-0}
     _testAll=${4:-0}
+    declare -g _testTimeoutMinutes=${5:-10}
     _maxProjectNameLength="${ maxArrayElementLength _testProjects; }"
     _executeTests
 }
@@ -53,6 +55,7 @@ PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/test-harness'
 _init_rayvn_test-harness() {
     require 'rayvn/terminal'
 
+    declare -gri _testTimedOutStatus=124 # see _withTestTimeLimit
     declare -g _testPadding
     declare -g _maxProjectNameLength
     declare -g _testDisplayEndRow
@@ -531,7 +534,7 @@ _startLocalTask() {
         fi
         (
             _spinnerCloseInheritedFds
-            _executeTestFile "${testFile}" "${exports[@]}" &> "${logFile}"
+            _withTestTimeLimit _executeTestFile "${testFile}" "${exports[@]}" &> "${logFile}"
             echo $? > "${resultFile}"
         ) &
         _taskPids+=($!)
@@ -651,7 +654,7 @@ _startNixTask() {
         _testHomeEnv homeEnv
         (
             _spinnerCloseInheritedFds
-            executeClean rayvnTest_NonInteractive=1 \
+            _withTestTimeLimit executeClean rayvnTest_NonInteractive=1 \
                 nix develop --no-warn-dirty "${projectRoot}" \
                 --command env "${homeEnv[@]}" "${BASH}" --noprofile --norc "${nixTestFile}" "${debugArgs[@]}" \
                 &> "${logFile}"
@@ -754,6 +757,9 @@ _displayTaskResult() {
             local displayLogFile; displayLogFile=${ tildePath "${logFile}"; }
             if (( result == 0 )); then
                 show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" " ${mark}" dim "log at ${displayLogFile}"
+            elif (( result == _testTimedOutStatus )); then
+                show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" " ${mark}" \
+                     error "timed out" "log at ${displayLogFile}"
             else
                 show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" " ${mark}" "log at ${displayLogFile}"
             fi
@@ -764,6 +770,9 @@ _displayTaskResult() {
             local displayLogFile; displayLogFile=${ tildePath "${logFile}"; }
             if (( result == 0 )); then
                 show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" " ${mark}" dim "log at ${displayLogFile}"
+            elif (( result == _testTimedOutStatus )); then
+                show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" " ${mark}" \
+                     error "timed out" "log at ${displayLogFile}"
             else
                 show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" " ${mark}" "log at ${displayLogFile}"
             fi
@@ -814,6 +823,48 @@ _setPadding() {
     local adjust="${2:-0}"
     local count=$(( ${columnRef} - ${#project} + ${adjust} - 1 ))
     (( count >= 0 )) && printf -v _testPadding '\e[0m%*s' "${count}" '' || _testPadding=$'\e[0m'
+}
+
+# Runs a test's command, stopping it, with every process it started, if it runs longer than _testTimeoutMinutes, so
+# that a test that hangs (e.g. waiting on a prompt no one sees) fails by name rather than holding up the whole run until
+# something else (e.g. a CI step's own time limit) stops it with no word of which test it was. Says so on stdout (the
+# test's log) and returns _testTimedOutStatus when it stops one; otherwise returns the command's status.
+# Args: command [arg...]
+_withTestTimeLimit() {
+    local deadline=$(( EPOCHSECONDS + _testTimeoutMinutes * 60 )) pid status=0
+    "$@" &
+    pid=$!
+    while kill -0 "${pid}" 2> /dev/null; do
+        if (( EPOCHSECONDS >= deadline )); then
+            local -a tree=()
+            _processTree "${pid}" tree
+            kill -TERM "${tree[@]}" 2> /dev/null
+            sleep 2
+            kill -KILL "${tree[@]}" 2> /dev/null
+            wait "${pid}" 2> /dev/null
+            echo
+            echo "🔺 Timed out after ${ plural ${_testTimeoutMinutes} minute; }, so it was stopped (see rayvn test --timeout)."
+            return ${_testTimedOutStatus}
+        fi
+        sleep 1
+    done
+    wait "${pid}" || status=$?
+    return ${status}
+}
+
+# Sets the named array to a process's id and those of all of its descendants. Args: pid treeRef
+_processTree() {
+    local -n _ptTreeRef=$2
+    local -a pending=("$1")
+    local pid child
+    while (( ${#pending[@]} )); do
+        pid=${pending[0]}
+        pending=("${pending[@]:1}")
+        _ptTreeRef+=("${pid}")
+        for child in ${ pgrep -P "${pid}" 2> /dev/null; }; do
+            pending+=("${child}")
+        done
+    done
 }
 
 # Adds to the named array the env assignments that give a test its own temp HOME, with the XDG base directories in it, so

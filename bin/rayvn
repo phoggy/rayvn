@@ -82,7 +82,8 @@ declare -gA cliSpec=(
     #   ARGS...  Project names and/or test name patterns; prefix a pattern with '-' to exclude it.
     #   --nix    Run tests inside a nix develop shell.
     #   --all    Run tests locally and then again inside nix.
-    ['test']='test(--nix --all --help|-h *)'
+    #   --timeout  Minutes each test file may run before it is stopped and fails as timed out, e.g. if it waits on a prompt.
+    ['test']='test(--nix --all --timeout|-t:+int=10 --help|-h *)'
 
     # Run nix build for one or more projects.
     #   PROJECT...  Project names (default: current project).
@@ -469,7 +470,7 @@ testCmd() {
     local -a projects=() matchArgs=()
     resolveProjects projects matchArgs
     require 'rayvn/test-harness'
-    executeTests projects matchArgs "${_opts['nix']:-0}" "${_opts['all']:-0}"
+    executeTests projects matchArgs "${_opts['nix']:-0}" "${_opts['all']:-0}" "${_opts['timeout']:-10}"
 }
 
 buildCmd() {
@@ -1842,8 +1843,10 @@ shellCmdUsage() {
 }
 
 parseTestArgs() {
+    _opts+=(['timeout']="10")
     local _prevFailHandler="${_failHandler}"
     declare -g _failHandler=testCmdUsage
+    local _value
     while (( $# > 0 )); do
         case "$1" in
             --all) _opts+=(['all']="1"); shift ;;
@@ -1852,6 +1855,8 @@ parseTestArgs() {
             --help=*) fail "--help does not accept a value" ;;
             --nix) _opts+=(['nix']="1"); shift ;;
             --nix=*) fail "--nix does not accept a value" ;;
+            --timeout | -t) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(-t|-h|--nix|--timeout|--help|--all)$ ) ]] && fail "missing value for --timeout"; assertPositiveInt "$2"; _opts+=(['timeout']="$2"); shift 2 ;;
+            --timeout=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --timeout"; assertPositiveInt "${_value}"; _opts+=(['timeout']="${_value}"); shift ;;
             --) shift; _args+=("$@"); break ;;
             *) _args+=("$1"); shift ;;
         esac
@@ -1863,12 +1868,15 @@ testCmdUsage() {
     echo
     show bold "Run tests for one or more projects."
     echo
-    show "Usage:" bold blue "rayvn test" "[ARGS...] [--all] [--nix]"
+    show "Usage:" bold blue "rayvn test" "[ARGS...] [--all] [--nix] [-t TIMEOUT]"
     echo
-    showOption "ARGS..." "Project names and/or test name patterns; prefix a pattern with '-' to exclude it." 16
-    showOption "--nix" "Run tests inside a nix develop shell." 16
-    showOption "--all" "Run tests locally and then again inside nix." 16
-    showOption "-h, --help" "Print this help message." 16
+    showOption "ARGS..." "Project names and/or test name patterns; prefix a pattern with '-' to" 27
+    showOption "" "exclude it." 27
+    showOption "--nix" "Run tests inside a nix develop shell." 27
+    showOption "--all" "Run tests locally and then again inside nix." 27
+    showOption "-t, --timeout TIMEOUT" "Minutes each test file may run before it is stopped and fails as timed" 27
+    showOption "" "out, e.g. if it waits on a prompt. (default: 10)" 27
+    showOption "-h, --help" "Print this help message." 27
     declare -F testCmdUsageExtra > /dev/null && testCmdUsageExtra
     bye "$@"
 }
