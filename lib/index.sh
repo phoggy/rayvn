@@ -53,7 +53,7 @@ runIndex() {
 #
 #   runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view [--port PORT]]
 #
-#   PROJECT (string)       The project to generate pages for (e.g. rayvn, valt, wardn).
+#   PROJECT (string)       The project to generate pages for (e.g. rayvn, valt).
 #   --dir DIR (string)     Output directory (default: project's configured worktree).
 #   --setup                First-time setup: create gh-pages branch, worktree, and workflow.
 #   --record [ID...]       Re-record asciinema casts with cmd= attributes in markdown files; optional IDs filter to specific casts.

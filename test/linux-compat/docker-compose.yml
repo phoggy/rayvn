@@ -6,10 +6,9 @@ services:
     tty: true
     stdin_open: true
     volumes:
-      # Mount all three projects as read-only for safety
+      # Mount both projects as read-only for safety
       - ../..:/workspace/rayvn:ro
       - ../../../valt:/workspace/valt:ro
-      - ../../../wardn:/workspace/wardn:ro
       # Mount test runner script as read-only
       - ./run-tests.sh:/workspace/run-tests.sh:ro
       # Mount host log directory for test results (writable for testuser)

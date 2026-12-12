@@ -1,4 +1,4 @@
-# Installs the released rayvn, valt and wardn from the Homebrew tap, as users do, on an Apple Silicon Mac, and runs the
+# Installs the released rayvn and valt from the Homebrew tap, as users do, on an Apple Silicon Mac, and runs the
 # formulas' tests and each command. Not on Intel: Homebrew has no bottles for it, so dependencies such as openssl are
 # built from source, which takes far longer than the rest (tests.yml still tests Intel Macs, with Nix). Unlike
 # tests.yml, this tests the releases rather than a commit, so it runs weekly, by hand, and after each release (rayvn
@@ -27,15 +27,14 @@ jobs:
           brew tap rayvn-central/tap
           # Homebrew loads formulae from other taps only once they are trusted
           brew trust --tap rayvn-central/tap
-          brew install wardn
+          brew install valt
 
       - name: Run the formula tests
-        run: brew test rayvn valt wardn phraze
+        run: brew test rayvn valt phraze
 
       - name: Run the installed commands
         run: |
           set -x
           rayvn --version
           valt --version
-          wardn --version
           valt passphrase

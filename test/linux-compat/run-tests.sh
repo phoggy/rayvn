@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Linux Compatibility Test Runner
-# Runs tests for rayvn, valt, and wardn on Linux to verify cross-platform compatibility
+# Runs tests for rayvn and valt on Linux to verify cross-platform compatibility
 
 set -euo pipefail
 
@@ -171,7 +171,7 @@ source /workspace/rayvn/test/linux-compat/start-keyring.sh
 
 # Collect available projects
 available_projects=()
-for project in rayvn valt wardn; do
+for project in rayvn valt; do
     if [[ -d "/workspace/${project}" ]]; then
         available_projects+=("${project}")
     else
@@ -182,7 +182,7 @@ done
 # Run tests for all available projects at once using rayvn test
 if [[ ${#available_projects[@]} -gt 0 ]]; then
     # Note: Testing all projects together with a single command
-    # This runs: rayvn test rayvn valt wardn
+    # This runs: rayvn test rayvn valt
     run_rayvn_test "${available_projects[@]}"
 else
     echo -e "${RED}✗ No projects found to test${NC}"

@@ -1,4 +1,4 @@
-# System Requirements for rayvn, valt, and wardn
+# System Requirements for rayvn and valt
 
 ## Bash Version
 

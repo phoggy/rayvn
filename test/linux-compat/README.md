@@ -2,7 +2,7 @@
 
 This test suite is part of the **rayvn** project and is located at `rayvn/test/linux-compat/`.
 
-Automated testing environment for verifying that **rayvn**, **valt**, and **wardn** work correctly on Linux (GNU coreutils) as well as macOS (BSD coreutils).
+Automated testing environment for verifying that **rayvn** and **valt** work correctly on Linux (GNU coreutils) as well as macOS (BSD coreutils).
 
 ## Overview
 
@@ -19,7 +19,7 @@ This Docker-based test suite ensures cross-platform compatibility by running tes
 
 ### Bash Version Requirement
 
-**rayvn**, **valt**, and **wardn** require **Bash 5.2 or later** due to the use of modern command substitution syntax:
+**rayvn** and **valt** require **Bash 5.2 or later** due to the use of modern command substitution syntax:
 
 ```bash
 # Modern syntax (requires bash 5.2+):
@@ -66,13 +66,12 @@ From the `rayvn/test/linux-compat/` directory:
 # Run full test suite with compatibility checks
 make test
 
-# Run all project tests (rayvn, valt, wardn)
+# Run all project tests (rayvn, valt)
 make all
 
 # Run individual project tests
 make rayvn
 make valt
-make wardn
 
 # Clean rebuild
 make rebuild
@@ -110,7 +109,6 @@ linux-test/
 All projects are tested using the `rayvn test` command, which discovers and runs tests for:
 - **rayvn**: Core rayvn library tests (rayvn-up, config, show)
 - **valt**: valt-specific tests (if available)
-- **wardn**: wardn-specific tests (if available)
 
 Projects are auto-detected via their executables in PATH. Tests run in non-interactive mode using the `rayvnTest_NonInteractive` environment variable to disable spinner/terminal requirements.
 
@@ -119,13 +117,12 @@ Projects are auto-detected via their executables in PATH. Tests run in non-inter
 1. **Dockerfile** creates an Ubuntu 22.04 container with:
    - Bash 5.3 compiled from source (required for `${...; }` syntax)
    - GNU coreutils (sed, awk, date, etc.)
-   - Bitwarden CLI (auto-installed from latest GitHub release for wardn tests)
    - Git and other essential tools
    - Non-root user for safer test execution
    - test-runner.sh script baked into the image
 
 2. **docker-compose.yml** orchestrates the test environment:
-   - Mounts rayvn, valt, and wardn as read-only volumes
+   - Mounts rayvn and valt as read-only volumes
    - Keeps the container's Nix store in the `nix-store` volume, so packages Nix builds from source are built only
      once (`make clean` or `make rebuild` removes it)
    - Sets up proper environment variables
@@ -182,14 +179,13 @@ Testing base64 compatibility:
   Line wrapping with -w flag: ✓
 
 ========================================
-Testing: rayvn valt wardn
+Testing: rayvn valt
 ========================================
 
 rayvn test rayvn-up  log at /home/testuser/.rayvn/tests/rayvn-rayvn-up.log
 rayvn test config    log at /home/testuser/.rayvn/tests/rayvn-config.log
 rayvn test show      log at /home/testuser/.rayvn/tests/rayvn-show.log
 valt (no tests)
-wardn (no tests)
 
 ✓ All tests passed
 
@@ -197,7 +193,7 @@ wardn (no tests)
 Test Summary
 ========================================
 
-Projects tested: rayvn valt wardn
+Projects tested: rayvn valt
 Passed: 1
 Failed: 0
 
@@ -221,9 +217,6 @@ make rayvn
 
 # Test only valt
 make valt
-
-# Test only wardn
-make wardn
 
 # Test all projects
 make all
@@ -285,11 +278,6 @@ rayvn test rayvn
 
 ### diskutil (macOS-only)
 - ✓ Added Linux alternative using `lsblk` for encryption detection
-
-### Bitwarden CLI (for wardn)
-- ✓ Automatically downloads and installs latest CLI release from GitHub
-- ✓ Uses GitHub API to fetch the most recent `cli-v*` tagged release
-- ✓ Installed during Docker image build
 
 ## Troubleshooting
 

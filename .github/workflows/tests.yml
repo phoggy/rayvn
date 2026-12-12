@@ -1,6 +1,5 @@
-# Runs the tests of rayvn, valt and wardn together on Linux and macOS, each on x86_64 and arm64. valt and wardn call
-# this workflow from their own, so that a change in any of them is tested with the others: the calling repo at its
-# commit, the others at main. rayvn release checks that it passed for the commit being released.
+# Runs the tests of rayvn and valt together on Linux and macOS, each on x86_64 and arm64. valt calls this workflow from
+# its own, so that a change in either is tested with the other: the calling repo at its commit, the other at main. rayvn release checks that it passed for the commit being released.
 
 name: Tests
 
@@ -33,12 +32,6 @@ jobs:
           repository: phoggy/valt
           ref: ${{ github.repository == 'phoggy/valt' && github.sha || 'main' }}
           path: projects/valt
-      - name: Check out wardn
-        uses: actions/checkout@v4
-        with:
-          repository: phoggy/wardn
-          ref: ${{ github.repository == 'phoggy/wardn' && github.sha || 'main' }}
-          path: projects/wardn
 
       - name: Install Nix
         uses: cachix/install-nix-action@v31
@@ -72,10 +65,10 @@ jobs:
 
           # The system bash is 5.2 (Ubuntu) or 3.2 (macOS); rayvn needs 5.3, so put the one from rayvn's nixpkgs first
           bashOut="$(nix build --no-link --print-out-paths --inputs-from "path:${root}/rayvn" "nixpkgs#bash^out")"
-          export PATH="${root}/rayvn/bin:${root}/valt/bin:${root}/wardn/bin:${bashOut}/bin:${PATH}"
+          export PATH="${root}/rayvn/bin:${root}/valt/bin:${bashOut}/bin:${PATH}"
 
           # The projects' own tools (jq, age, minisign, ...) from their flake dev shells, after the system's commands
-          export PATH="${PATH}$(NIX_DEPS_ROOT="${root}" "${root}/rayvn/test/linux-compat/nix-deps-path.sh" rayvn valt wardn)"
+          export PATH="${PATH}$(NIX_DEPS_ROOT="${root}" "${root}/rayvn/test/linux-compat/nix-deps-path.sh" rayvn valt)"
 
           if [[ ${RUNNER_OS} == Linux ]]; then
               eval "$(dbus-launch --sh-syntax)"
@@ -86,7 +79,7 @@ jobs:
           bash --version | head -1
 
           # The linux test runs these same tests in Docker, which is not needed here
-          rayvn test rayvn valt wardn -linux
+          rayvn test rayvn valt -linux
 
       - name: Upload the test logs
         if: failure() || cancelled()

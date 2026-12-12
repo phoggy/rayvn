@@ -1,4 +1,4 @@
-.PHONY: help test build clean shell rayvn valt wardn all-at-once
+.PHONY: help test build clean shell rayvn valt all-at-once
 
 help: ## Show this help message
 	@echo 'Usage: make [target]'
@@ -23,9 +23,6 @@ rayvn: ## Run only rayvn tests
 
 valt: ## Run only valt tests (if available)
 	@docker compose run --rm linux-test test-runner.sh valt
-
-wardn: ## Run only wardn tests (if available)
-	@docker compose run --rm linux-test test-runner.sh wardn
 
 all: ## Run all project tests in a single command
 	@docker compose run --rm linux-test test-runner.sh

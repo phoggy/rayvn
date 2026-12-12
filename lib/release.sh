@@ -100,7 +100,7 @@ _checkNamespaces() {
     showHeader "Checking namespace collisions"
     # Ensure all known rayvn-family projects are registered for a comprehensive cross-project check
     local knownProject
-    for knownProject in rayvn valt wardn; do
+    for knownProject in rayvn valt; do
         [[ -v "_rayvnProjects[${knownProject}${_projectRootSuffix}]" ]] || \
             _addRayvnProject "${knownProject}" 2> /dev/null || true
     done
@@ -205,7 +205,7 @@ _findTestsRun() {
 }
 
 # Waits for the GitHub Actions run of the project's tests workflow (.github/workflows/tests.yml) for the commit being
-# released, which was pushed by now, and fails unless it passed: the tests of rayvn, valt and wardn on x86_64 and arm64
+# released, which was pushed by now, and fails unless it passed: the tests of rayvn and valt on x86_64 and arm64
 # Linux and macOS runners. Skipped for a project without that workflow.
 
 _checkTestsWorkflow() {

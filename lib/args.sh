@@ -681,7 +681,7 @@ _genCommandParser() {
 # require()/collision-detection machinery, so a name that happened to collide with some
 # library's own _-prefixed private function could silently clobber it or trip a spurious
 # "already defined" error the next time that library loads in the same shell. Nothing in
-# rayvn/valt/wardn uses '__' as a prefix, so this reserves a namespace that's collision-free
+# rayvn/valt uses '__' as a prefix, so this reserves a namespace that's collision-free
 # by convention. Command-name completion covers one-word commands (including '|'-joined
 # aliases) and two-word group prefixes, with subcommands completing at the next word.
 # Per-command, option name completion is always generated; value completion is added for

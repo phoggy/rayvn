@@ -11,7 +11,7 @@ if [[ $# -gt 0 ]]; then
 else
     # Auto-detect available projects
     projects=()
-    for project in rayvn valt wardn; do
+    for project in rayvn valt; do
         if [[ -d "/workspace/${project}" ]]; then
             projects+=("${project}")
         fi
