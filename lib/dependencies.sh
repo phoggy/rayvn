@@ -134,7 +134,7 @@ checkGemDependencies() {
 #
 # · ARGS
 #
-#   projectName (string)  Name of the rayvn project (e.g. "valt", "wardn").
+#   projectName (string)  Name of the rayvn project (e.g. "rayvn", "valt").
 #   projectRoot (string)  Root path of the project; defaults to ${projectName}Home or PWD.
 
 getBrewDependencies() {
@@ -203,15 +203,190 @@ getLocalFlakeDependencies() {
     done < <( _extractFlakeDeps "${projectRoot}" )
 }
 
+# ◇ Add a command to those ensureRequiredCommands checks for: an optional tool that a program needs only for some of
+#   what it does (e.g. a valt backup source's), so is not one of its dependencies. Says how to install the command, for
+#   each way it can be: ensureRequiredCommands offers the one that matches how rayvn was installed. A command added
+#   again replaces the earlier one.
+#
+# · ARGS
+#
+#   command (string)      The command, as it is found on the PATH, e.g. bw.
+#   description (string)  What it is, e.g. 'the Bitwarden CLI'.
+#
+# · OPTIONS
+#
+#   --brew FORMULA  The Homebrew formula that installs it, e.g. bitwarden-cli.
+#   --nix PACKAGE   The nixpkgs package that installs it, e.g. bitwarden-cli.
+#   --nix-os OS     The one OS the nixpkgs package works on: linux or macos (default: both).
+#   --url URL       Where to get it by hand, when it cannot be installed for you.
+#   --for WHO       What needs it, for the message when it is missing, e.g. 'the bitwarden source'.
+#
+# · EXAMPLE
+#
+#   requireCommand bw 'the Bitwarden CLI' --brew bitwarden-cli --nix bitwarden-cli --nix-os linux \
+#       --url https://bitwarden.com/help/cli/ --for 'the bitwarden source'
+#   ensureRequiredCommands
+
+requireCommand() {
+    local command="$1" description="$2"
+    [[ -n ${command} && -n ${description} ]] || invalidArgs "a command and its description are required"
+    shift 2
+    local brew='' nix='' nixOs='' url='' for=''
+    while (( $# )); do
+        case "$1" in
+            --brew) shift; brew="$1" ;;
+            --nix) shift; nix="$1" ;;
+            --nix-os) shift; [[ $1 == linux || $1 == macos ]] || invalidArgs "--nix-os must be linux or macos, not: $1"
+                nixOs="$1" ;;
+            --url) shift; url="$1" ;;
+            --for) shift; for="$1" ;;
+            *) invalidArgs "unknown option: $1" ;;
+        esac
+        shift
+    done
+    memberOf "${command}" _depsRequired || _depsRequired+=("${command}")
+    _depsRequiredDescription[${command}]="${description}"
+    _depsRequiredBrew[${command}]="${brew}"
+    _depsRequiredNix[${command}]="${nix}"
+    _depsRequiredNixOs[${command}]="${nixOs}"
+    _depsRequiredUrl[${command}]="${url}"
+    _depsRequiredFor[${command}]="${for}"
+}
+
+# ◇ Check that every command added with requireCommand is on the PATH, offering to install each one that is not, then
+#   forget them. A missing command is installed the way rayvn was, if it says how (Homebrew or Nix), else with the
+#   other of those that is available; each install is shown and asked about first, and checked after. Fails, saying
+#   where to get each one, if any is still missing: declined, failed, or with no way to install it.
+
+ensureRequiredCommands() {
+    local -a missing=()
+    local command
+    for command in "${_depsRequired[@]}"; do
+        type -p "${command}" > /dev/null || missing+=("${command}")
+    done
+    if (( ${#missing[@]} )); then
+        echo
+        local needs
+        for command in "${missing[@]}"; do
+            needs=''
+            [[ -n ${_depsRequiredFor[${command}]} ]] && needs=", but ${_depsRequiredFor[${command}]} needs it"
+            show "${_crossMark}" bold "${_depsRequiredDescription[${command}]}" "(${command}) is not installed${needs}."
+        done
+        local -a stillMissing=()
+        for command in "${missing[@]}"; do
+            _depsInstallCommand "${command}" || stillMissing+=("${command}")
+        done
+        if (( ${#stillMissing[@]} )); then
+            echo
+            for command in "${stillMissing[@]}"; do
+                _depsShowWhereToGet "${command}"
+            done
+            _depsForgetRequired
+            fail "not installed: ${stillMissing[*]}"
+        fi
+    fi
+    _depsForgetRequired
+    return 0
+}
+
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/dependencies' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_dependencies() {
-    require 'rayvn/config'
+    require 'rayvn/config' 'rayvn/prompt'
 
     # The Homebrew tap that releases publish formulas to (see 'rayvn release'), so the tap other rayvn projects'
     # formulas are in
 
     declare -gr rayvnBrewTap='rayvn-central/tap'
+
+    # The commands added with requireCommand, in the order added, and how to install each
+
+    declare -ga _depsRequired=()
+    declare -gA _depsRequiredDescription=() _depsRequiredBrew=() _depsRequiredNix=() _depsRequiredNixOs=()
+    declare -gA _depsRequiredUrl=() _depsRequiredFor=()
+}
+
+_depsForgetRequired() {
+    _depsRequired=()
+    _depsRequiredDescription=() _depsRequiredBrew=() _depsRequiredNix=() _depsRequiredNixOs=()
+    _depsRequiredUrl=() _depsRequiredFor=()
+}
+
+# Outputs how rayvn was installed: nix, brew, or other (e.g. a git checkout).
+_depsInstalledBy() {
+    if (( inNix )); then
+        echo nix
+        return 0
+    fi
+    local prefix
+    if command -v brew > /dev/null && prefix="${ brew --prefix 2> /dev/null; }" && [[ ${rayvnHome} == "${prefix}"/* ]]; then
+        echo brew
+    else
+        echo other
+    fi
+}
+
+# Outputs this OS, as requireCommand's --nix-os names it: linux or macos.
+_depsOs() {
+    [[ ${ uname; } == Darwin ]] && echo macos || echo linux
+}
+
+# Outputs the command that installs a required command, with the way rayvn was installed if possible, else with the
+# other of Homebrew and Nix that is available, or nothing if there is no way. Args: command
+_depsInstallMethod() {
+    local command="$1"
+    local brew="${_depsRequiredBrew[${command}]}" nix="${_depsRequiredNix[${command}]}"
+    local nixOs="${_depsRequiredNixOs[${command}]}"
+    [[ -n ${nix} && -n ${nixOs} && ${nixOs} != "${ _depsOs; }" ]] && nix='' # its package does not work here
+    local -a order=(brew nix)
+    [[ ${ _depsInstalledBy; } == nix ]] && order=(nix brew)
+    local method
+    for method in "${order[@]}"; do
+        case ${method} in
+            brew) [[ -n ${brew} ]] && command -v brew > /dev/null && { echo "brew install ${brew}"; return 0; } ;;
+            nix) [[ -n ${nix} ]] && command -v nix > /dev/null && { echo "nix profile add nixpkgs#${nix}"; return 0; } ;;
+        esac
+    done
+    return 0
+}
+
+# Offers to install a missing required command, and installs it if accepted. Succeeds if it is then on the PATH.
+# Args: command
+_depsInstallCommand() {
+    local command="$1"
+    local install; install="${ _depsInstallMethod "${command}"; }"
+    [[ -n ${install} ]] || return 1
+    echo
+    show "${_depsRequiredDescription[${command}]^}" "can be installed with:" primary "${install}"
+    local choice
+    confirm "Install it now?" yes no choice || return 1
+    (( choice == 0 )) || return 1
+    echo
+    local -a words
+    read -r -a words <<< "${install}"
+    "${words[@]}" || { warn "could not install ${command}"; return 1; }
+    hash -r
+    type -p "${command}" > /dev/null && return 0
+    warn "${command} is still not on the PATH after: ${install}"
+    return 1
+}
+
+# Shows how to get a required command that is still missing: the ways to install it, and where to get it by hand.
+# Args: command
+_depsShowWhereToGet() {
+    local command="$1"
+    local brew="${_depsRequiredBrew[${command}]}" nix="${_depsRequiredNix[${command}]}"
+    local nixOs="${_depsRequiredNixOs[${command}]}" url="${_depsRequiredUrl[${command}]}"
+    show "To use ${_depsRequiredDescription[${command}]} (${command}), install it:"
+    [[ -n ${brew} ]] && show "  with Homebrew:" primary "brew install ${brew}"
+    if [[ -n ${nix} ]]; then
+        local only=''
+        [[ ${nixOs} == linux ]] && only=' (Linux only)'
+        [[ ${nixOs} == macos ]] && only=' (macOS only)'
+        show "  with Nix${only}:" primary "nix profile add nixpkgs#${nix}"
+    fi
+    [[ -n ${url} ]] && show "  or get it from" url "${url}"
+    return 0
 }
 
 # Find the project root containing flake.nix, setting the result via nameref.
