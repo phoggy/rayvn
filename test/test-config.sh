@@ -7,6 +7,8 @@ main() {
     testFileAndStringInputResultsMatch
     testSourceSafeStaticVarsWithoutFilter
     testSourceSafeStaticVarsWithFilter
+    testNothingRuns
+    testIgnoredStatementsAreReported
 
     return 0
 }
@@ -133,6 +135,11 @@ assertNoUnsafeVarsOrFunctionsAreDefined() {
     assertVarIsNotDefined evilMessage
     assertVarIsNotDefined evilUserDetailsArray
     assertHashTableIsNotDefined evilDevelopersMap
+    local name
+    for name in evilTypo evilChain evilAnd evilPipe evilInteger evilIndexed evilReference evilParameter evilGlob \
+                evilBrace; do
+        assertVarIsNotDefined "${name}"
+    done
 }
 
 assertNoSafeVarsAreDefined() {
@@ -196,6 +203,35 @@ assertProjectValues() {
     assertHashValue projectDependencies 'awk_min' '20250116'
     assertHashValue projectDependencies 'awk_brew' 'true'
     assertHashValue projectDependencies 'awk_extract' '2'
+}
+
+# The statements that would run a command (evilCommand) or change PATH or IFS are left out, and none runs.
+
+testNothingRuns() {
+    (
+        local marker="${tempDir}/evil-command-ran"
+        evilCommand() { touch "${marker}"; }
+        local path="${PATH}" ifs="${IFS}"
+        sourceConfigFile "${evilEnvFile}" 2> /dev/null
+        assertFileDoesNotExist "${marker}" "a statement in the config file ran a command"
+        assertEqual "${path}" "${PATH}" "PATH must not be set by a config file"
+        assertEqual "${ifs}" "${IFS}" "IFS must not be set by a config file"
+        assertVarEquals quotedHash 'a#b'
+        assertVarEquals urlWithFragment 'https://example.com/page#section'
+    ) || exit 1
+}
+
+# Each statement left out is reported, with its line number and why.
+
+testIgnoredStatementsAreReported() {
+    local errors; errors="${ extractSafeStaticVars "${evilEnvFile}" 2>&1 > /dev/null; }"
+    assertContains "line 27 ignored: it is a function" "${errors}"
+    assertContains "line 38 ignored: it is not a variable assignment" "${errors}"
+    assertContains "line 106 ignored: a value cannot expand anything" "${errors}"
+    assertContains "ignored: something other than a comment follows the value" "${errors}"
+    assertContains "ignored: declare -n is not allowed" "${errors}"
+    assertContains "ignored: PATH cannot be set by a config file" "${errors}"
+    assertContains "ignored: the key of an array that is not associative (declare -A) must be a number" "${errors}"
 }
 
 assertNonProjectValues() {

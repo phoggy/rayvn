@@ -17,6 +17,7 @@ usage() {
     echo "    test             Run tests."
     echo "    shell            Start a shell with rayvn and any specified libraries loaded."
     echo "    theme            Select theme."
+    echo "    config           Show or change rayvn's settings."
     echo "    args             Regenerate the argument parser in a script from its spec."
     echo "    lint             Scan source files for requirement violations."
     echo "    collisions       Check for namespace collisions within and across projects."
@@ -31,8 +32,8 @@ usage() {
     echo "    register         Stake a claim on a project name, if available."
     echo
     echo "Use COMMAND --help for additional details. PROJECT defaults to the current directory's project"
-    show "if within one, otherwise to" italic "\${RAYVN_DEFAULT_PROJECT}" "(default: rayvn). Set to empty to require"
-    echo "an explicit project name. Most commands accept multiple project names."
+    show "if within one, otherwise to the" bold "defaultProject" "setting (default: rayvn; see" bold "rayvn config" glue "). Set it"
+    echo "to none to require an explicit project name. Most commands accept multiple project names."
     showCommonOptions --header --env-vars rayvnEnvVars
     bye "$@"
 }
@@ -45,9 +46,11 @@ main() {
 init() {
     declare -gA _opts=()
     declare -ga _args=()
-    declare -gAr rayvnEnvVars=(
-        ['RAYVN_DEFAULT_PROJECT']="Default project name (default: rayvn)."
-    )
+    require 'rayvn/config'
+    defineSetting -p rayvn defaultProject text "The project a command uses outside a project directory when none is named; none to require one." \
+        --default rayvn --env RAYVN_DEFAULT_PROJECT
+    declare -ga rayvnEnvVars=()
+    configEnvVars -p rayvn rayvnEnvVars
     declare -gr githubOwnerPlaceholder='YOUR_GITHUB_USER' # in a new project's files when its GitHub account is unknown
 }
 
@@ -77,6 +80,14 @@ declare -gA cliSpec=(
     # Interactively select a color theme for rayvn output or show the current theme.
     #   --show  Show current theme.
     ['theme']='theme(--show --help|-h)'
+
+    # Show rayvn's settings, kept in ~/.config/rayvn/rayvn.conf, or change one. An environment variable named for a
+    # setting overrides it.
+    #   ARGS...  A setting's NAME, to output its value, or NAME VALUE... to save it (several, for a list).
+    #   --unset  Remove the value of the setting NAME, so that its default applies.
+    #   --path   Output the config file's path.
+    #   --edit   Edit the config file.
+    ['config']='config(--unset --path --edit --help|-h *)'
 
     # Run tests for one or more projects.
     #   ARGS...  Project names and/or test name patterns; prefix a pattern with '-' to exclude it.
@@ -296,12 +307,12 @@ detectCurrentProject() {
         fi
         dir="${dir%/*}"
     done
-    local defaultProject="${RAYVN_DEFAULT_PROJECT-rayvn}"
-    if [[ -n ${defaultProject} ]]; then
+    local defaultProject; configValue -p rayvn defaultProject defaultProject
+    if [[ ${defaultProject} != none ]]; then
         _detectedProjectsRef+=( "${defaultProject}" )
     else
-        show warning "No project specified" "and" italic "RAYVN_DEFAULT_PROJECT" "is explicitly set to empty."
-        show "Specify project name, run from within a project directory or change" italic "RAYVN_DEFAULT_PROJECT" glue "."
+        show warning "No project specified" "and the" bold "defaultProject" "setting is none."
+        show "Specify project name, run from within a project directory or change it with" bold "rayvn config" glue "."
     fi
 }
 
@@ -349,7 +360,7 @@ assertProjectsSpecified() {
     if [[ -n "${candidate}" && "${candidate}" != -* ]]; then
         fail "Unknown project:" blue literal "${candidate}" "— is its bin directory in PATH?"
     else
-        fail "A project name is required (e.g. rayvn, valt, wardn)"
+        fail "A project name is required (e.g. rayvn, valt)"
     fi
 }
 
@@ -367,6 +378,20 @@ newCmd() {
         test)    newTest ;;
         *)       newFromDependency ;;
     esac
+}
+
+configCmd() {
+    require 'rayvn/prompt' # for its setting
+    if (( _opts['path'] )); then
+        configCommand -p rayvn --path
+    elif (( _opts['edit'] )); then
+        configCommand -p rayvn --edit
+    elif (( _opts['unset'] )); then
+        (( ${#_args[@]} == 1 )) || configCmdUsage "--unset needs one setting NAME"
+        configCommand -p rayvn --unset "${_args[0]}"
+    else
+        configCommand -p rayvn "${_args[@]}"
+    fi
 }
 
 themeCmd() {
@@ -541,7 +566,7 @@ screenshotsCmd() {
 lintCmd() {
     local -a targets=() projects=()
     resolveTargets targets projects
-    (( ${#projects[@]} )) || fail "A project name is required (e.g. rayvn, valt, wardn)"
+    (( ${#projects[@]} )) || fail "A project name is required (e.g. rayvn, valt)"
     (( ${#projects[@]} == 1 )) || fail "Only one project at a time is supported"
     local fixMode=
     (( _opts['fix'] )) && fixMode='--fix'
@@ -1164,6 +1189,7 @@ parseCommand() {
                 args) shift; parseArgsArgs "$@"; (( _opts['help'] )) && argsCmdUsage || argsCmd ;;
                 build) shift; parseBuildArgs "$@"; (( _opts['help'] )) && buildCmdUsage || buildCmd ;;
                 collisions) shift; parseCollisionsArgs "$@"; (( _opts['help'] )) && collisionsCmdUsage || collisionsCmd ;;
+                config) shift; parseConfigArgs "$@"; (( _opts['help'] )) && configCmdUsage || configCmd ;;
                 deps | dependencies) shift; parseDependenciesArgs "$@"; (( _opts['help'] )) && dependenciesCmdUsage || dependenciesCmd ;;
                 functions) shift; parseFunctionsArgs "$@"; (( _opts['help'] )) && functionsCmdUsage || functionsCmd ;;
                 index) shift; parseIndexArgs "$@"; (( _opts['help'] )) && indexCmdUsage || indexCmd ;;
@@ -1296,6 +1322,43 @@ collisionsCmdUsage() {
     showOption "PROJECT..." "Project names (default: current project)." 16
     showOption "-h, --help" "Print this help message." 16
     declare -F collisionsCmdUsageExtra > /dev/null && collisionsCmdUsageExtra
+    bye "$@"
+}
+
+parseConfigArgs() {
+    local _prevFailHandler="${_failHandler}"
+    declare -g _failHandler=configCmdUsage
+    while (( $# > 0 )); do
+        case "$1" in
+            --edit) _opts+=(['edit']="1"); shift ;;
+            --edit=*) fail "--edit does not accept a value" ;;
+            --help | -h) _opts+=(['help']="1"); shift ;;
+            --help=*) fail "--help does not accept a value" ;;
+            --path) _opts+=(['path']="1"); shift ;;
+            --path=*) fail "--path does not accept a value" ;;
+            --unset) _opts+=(['unset']="1"); shift ;;
+            --unset=*) fail "--unset does not accept a value" ;;
+            --) shift; _args+=("$@"); break ;;
+            *) _args+=("$1"); shift ;;
+        esac
+    done
+    declare -g _failHandler="${_prevFailHandler}"
+}
+
+configCmdUsage() {
+    echo
+    show bold "Show rayvn's settings, kept in ~/.config/rayvn/rayvn.conf, or change one. An environment variable"
+    show bold "named for a setting overrides it."
+    echo
+    show "Usage:" bold blue "rayvn config" "[ARGS...] [--edit] [--path] [--unset]"
+    echo
+    showOption "ARGS..." "A setting's NAME, to output its value, or NAME VALUE... to save it (several, for a" 16
+    showOption "" "list)." 16
+    showOption "--unset" "Remove the value of the setting NAME, so that its default applies." 16
+    showOption "--path" "Output the config file's path." 16
+    showOption "--edit" "Edit the config file." 16
+    showOption "-h, --help" "Print this help message." 16
+    declare -F configCmdUsageExtra > /dev/null && configCmdUsageExtra
     bye "$@"
 }
 

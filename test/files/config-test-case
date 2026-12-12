@@ -125,3 +125,27 @@ declare -A -r evilDevelopersMap=(
 evilDirectoryVar="$(getUserConfigDir)"
 evilVar="$(rm -rf "${evilDirectoryVar}")"
 
+#--------------------------------------------------------------------------------------------
+# Statements that would run a command or change how commands run: all must be discarded, and
+# evilCommand must never run (the test defines it to leave a marker file)
+#--------------------------------------------------------------------------------------------
+
+evilTypo= evilCommand
+evilChain=1; evilCommand
+evilAnd=1 && evilCommand
+evilPipe=1 | evilCommand
+declare -i evilInteger='a[$(evilCommand)]'
+evilIndexed=(['a[$(evilCommand)]']=1)
+declare -n evilReference=evilTypo
+evilParameter="${evilTypo:-x}"
+evilGlob=(*)
+evilBrace=({a,b})
+PATH=/evil/bin
+IFS=x
+
+#----------------------------------------------------
+# '#' inside a quoted value is not a comment: retained
+#----------------------------------------------------
+
+quotedHash='a#b'
+urlWithFragment="https://example.com/page#section"

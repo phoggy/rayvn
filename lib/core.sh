@@ -192,7 +192,9 @@ showHeader() {
 #   --column N (int)         Column width for option alignment (default: 21).
 #   --no-debug               Do not print the debug options section.
 #   --no-env                 Do not print the environment variables section.
-#   --env-vars MAP (mapRef)  Your program's environment variables (name → description), listed with rayvn's.
+#   --env-vars VARS (arrayRef)  Your program's environment variables, listed before rayvn's: an indexed array of
+#                            names and descriptions in turn, listed in that order (see configEnvVars in rayvn/config),
+#                            or an associative array (name → description), listed sorted by name.
 #
 # · EXAMPLE
 #
@@ -212,7 +214,7 @@ showCommonOptions() {
                 --column) shift; [[ ${1:-} =~ ^[0-9]+$ ]] || invalidArgs "--column requires a number"; column=$1 ;;
                 --no-debug) includeDebug=false ;;
                 --no-env) includeEnvVars=false ;;
-                --env-vars) shift; [[ -n ${1:-} ]] || invalidArgs "--env-vars requires a map name"; envVarsMapName=$1 ;;
+                --env-vars) shift; [[ -n ${1:-} ]] || invalidArgs "--env-vars requires an array name"; envVarsMapName=$1 ;;
                 *) invalidArgs "unknown option: $1" ;;
             esac
             shift
@@ -244,35 +246,46 @@ showDebugOptions() {
     showOption "--debug-tty ."    "Enable debug, write output to the TTY path read from the '~/.debug.tty' file." ${column}
 }
 
-# ◇ Prints environment variables section.
+# ◇ Prints the environment variables section: your program's, then rayvn's own.
 #
 # · ARGS
 #
-#   col (int)        Column width for option alignment (default: 21).
-#   envMap (mapRef)  Optional additional env vars map.
+#   col (int)            Column width for option alignment (default: 21).
+#   [vars] (arrayRef)    Your program's environment variables: an indexed array of names and descriptions in turn,
+#                        listed in that order, or an associative array (name → description), listed sorted by name.
 
 showEnvVarOptions() {
     local column=${1:-21}
-    local _envVarsMapName="$2"
-    declare -A _envVars=(); copyMap _rayvnEnvVars _envVars
-    local keys=("${!_rayvnEnvVars[@]}")
-    local key
+    local _sevVarsName="${2:-}"
+    local -a names=() descriptions=()
+    local -A seen=()
+    local key i
+    if [[ -n ${_sevVarsName} ]]; then
+        local -n _sevVarsRef=${_sevVarsName}
+        if [[ ${_sevVarsRef@a} == *A* ]]; then
+            local -a sorted=()
+            mapfile -t sorted < <(printf '%s\n' "${!_sevVarsRef[@]}" | sort)
+            for key in "${sorted[@]}"; do
+                names+=("${key}"); descriptions+=("${_sevVarsRef[${key}]}"); seen[${key}]=1
+            done
+        else
+            for (( i=0; i < ${#_sevVarsRef[@]}; i+=2 )); do
+                key="${_sevVarsRef[i]}"
+                [[ -v seen[${key}] ]] && continue
+                names+=("${key}"); descriptions+=("${_sevVarsRef[i+1]}"); seen[${key}]=1
+            done
+        fi
+    fi
+    for key in "${!_rayvnEnvVars[@]}"; do
+        [[ -v seen[${key}] ]] || { names+=("${key}"); descriptions+=("${_rayvnEnvVars[${key}]}"); }
+    done
     echo
     echo "Environment Variables"
     echo
-    if [[ -n ${_envVarsMapName} ]]; then
-        local -n mapRef=${_envVarsMapName}
-        for key in "${!mapRef[@]}"; do
-            keys+=("${key}")
-            _envVars["${key}"]="${mapRef["${key}"]}"
-        done
-        keys=( ${ printf '%s\n' "${keys[@]}" | sort; } )
-    fi
-
-    local maxLen; maxLen=$(( ${ maxArrayElementLength keys; } + 4 ))
+    local maxLen; maxLen=$(( ${ maxArrayElementLength names; } + 4 ))
     (( maxLen >= column+1 )) && column="$(( maxLen + 2 ))"
-    for key in "${keys[@]}"; do
-        showOption "${key}" "${_envVars["${key}"]}" "${column}"
+    for (( i=0; i < ${#names[@]}; i++ )); do
+        showOption "${names[i]}" "${descriptions[i]}" "${column}"
     done
 }
 
@@ -1997,7 +2010,7 @@ _init_rayvn_core() {
     declare -ga _hdiutilSecureDevices=() # PID:DEVICE of each hdiutil RAM disk, see makeSecureTempDir
     declare -gi _hdiutilCleanupPid=0
     declare -gAr _rayvnEnvVars=(
-        ['RAYVN_PROMPT_TIMEOUT']="Default prompt timeout seconds (default: 30)."
+        ['RAYVN_PROMPT_TIMEOUT']="Seconds a prompt waits for a key press before it gives up. Overrides 'rayvn config promptTimeout'."
     )
 
     # Detect the best available RAM-backed temp storage strategy.

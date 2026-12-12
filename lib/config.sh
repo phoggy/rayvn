@@ -19,7 +19,10 @@ sourceConfigFile() {
 }
 
 # ◇ Parse a bash config file or string, extracting only safe static variable declarations.
-#   Filters out function definitions, function calls, command substitutions, and comments.
+#   Outputs only statements that assign static values: NAME=WORD, NAME=(WORD...) or declare -FLAGS NAME[=...], whose
+#   values are quoted strings that expand nothing, or plain characters that are not special to bash. Every other
+#   statement (a function, a command, a value with $ or `, anything after a value but a comment, ...) is left out, and
+#   reported on stderr with its line number. Comments are left out too.
 #
 # · ARGS
 #
@@ -41,183 +44,620 @@ extractSafeStaticVars() {
     echo "${result}"
 }
 
+# ◇ Declares a setting: a value a program keeps in its config file (~/.config/PROJECT/PROJECT.conf), which people
+#   can change with its config command (see configCommand) or by editing the file. A setting's value is, in order:
+#   its environment variable's, if one is given and is not empty; the config file's, if not empty; or its default.
+#   An empty value is the same as none, so a setting whose default can be turned off needs a word for that, e.g. none.
+#   Settings must never be secrets: the file is plain text.
+#
+# · USAGE
+#
+#   defineSetting [-p PROJECT] NAME TYPE DESCRIPTION [--default VALUE] [--env VAR] [--ask QUESTION] [--bare]
+#                 [--section TEXT]
+#
+#   -p PROJECT (string)    The project whose config file holds it (default: ${currentProjectName}).
+#   NAME (string)          The name: letters and digits, starting with a lowercase letter; or GROUP.KEY, for one of a
+#                          group of settings kept together (KEY: letters, digits and _./@:-), or GROUP.* for any key
+#                          in the group.
+#   TYPE (string)          text, number (an integer), bool (true or false), path (a file or directory; a leading ~
+#                          is your home directory) or list (of words).
+#   DESCRIPTION (string)   What it is for: shown by the config command, and written above it in the config file.
+#   --default VALUE        Its value when none is set (for a list, words separated by spaces).
+#   --env VAR              An environment variable that overrides it (for a list, words separated by spaces).
+#   --ask QUESTION         askSetting asks this when it has no value, and saves the answer.
+#   --bare                 For GROUP.*: its settings are named by their KEY alone, which must then contain ':', e.g.
+#                          bitwarden:server for sources.bitwarden:server. GROUP.KEY still names them too. A project
+#                          can have one such group. The config command lists them by section, the part of KEY before
+#                          the ':', e.g. bitwarden.
+#   --section TEXT         For a setting of a bare group: the heading of its section in the config command's list.
+
+defineSetting() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    (( $# >= 3 )) || fail "usage: defineSetting [-p PROJECT] NAME TYPE DESCRIPTION [OPTIONS]"
+    local name="$1" type="$2" description="$3"; shift 3
+    _cfgFullName "${project}" name
+    [[ ${name} =~ ${_cfgSettingName} ]] || fail "not a setting name: '${name}'"
+    [[ " text number bool path list " == *" ${type} "* ]] || fail "setting ${name}: not a type: '${type}'"
+    [[ ${description} != *$'\n'* ]] || fail "setting ${name}: the description must be one line"
+    [[ ${name} == *.* && ${type} == list ]] && fail "setting ${name}: a setting in a group cannot be a list"
+    local key="${project}/${name}"
+    [[ -v _settingType[${key}] ]] || _settingOrder+=("${key}")
+    _settingType[${key}]="${type}"
+    _settingDescription[${key}]="${description}"
+    unset "_settingDefault[${key}]" "_settingEnv[${key}]" "_settingAsk[${key}]"
+    while (( $# )); do
+        case "$1" in
+            --default) _settingDefault[${key}]="$2"; shift ;;
+            --env) [[ $2 =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || fail "setting ${name}: not a variable name: '$2'"
+                   _settingEnv[${key}]="$2"; shift ;;
+            --ask) _settingAsk[${key}]="$2"; shift ;;
+            --section) [[ ${_settingBareGroup[${project}]:-} == "${name%%.*}" && ${name} == *:* ]] ||
+                           fail "setting ${name}: only a setting of a bare group can name its --section"
+                       local section="${name#*.}"
+                       _settingSection[${project}/${section%%:*}]="$2"; shift ;;
+            --bare) [[ ${name} == *.\* ]] || fail "setting ${name}: only a group (GROUP.*) can be --bare"
+                    _settingBareGroup[${project}]="${name%.\*}" ;;
+            *) fail "setting ${name}: unknown option: $1" ;;
+        esac
+        shift
+    done
+    if [[ -v _settingDefault[${key}] && -n ${_settingDefault[${key}]} ]]; then
+        _cfgValidSettingValue "${type}" "${_settingDefault[${key}]}" || fail "setting ${name}: not a valid default"
+    fi
+}
+
+# ◇ Gets a setting's value (see defineSetting): its environment variable's, its config file's or its default, or
+#   nothing. A path's leading ~ is replaced by your home directory. A list's words are set as an array, or output one
+#   per line.
+#
+# · USAGE
+#
+#   configValue [-p PROJECT] NAME [resultVar]
+#
+#   -p PROJECT (string)     The project of the setting (default: ${currentProjectName}).
+#   NAME (string)           The setting's name.
+#   resultVar (stringRef)   The variable to set (an array, for a list); if not given, the value is output.
+
+configValue() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    local _cvName="$1" _cvResultVar="${2:-}" _cvKey _cvType _cvValue _cvFrom
+    _cfgFullName "${project}" _cvName
+    _cfgSettingKey "${project}" "${_cvName}" _cvKey
+    _cvType="${_settingType[${_cvKey}]}"
+    _cfgResolveSetting "${project}" "${_cvName}" "${_cvKey}" _cvValue _cvFrom
+    if [[ ${_cvType} == list ]]; then
+        local -a _cvWords=()
+        [[ -n ${_cvValue} ]] && read -r -d '' -a _cvWords <<< "${_cvValue//$'\x1f'/ }"
+        if [[ ${_cvFrom} == file ]]; then # the words are kept apart, and may have spaces
+            _cvWords=()
+            local IFS=$'\x1f'
+            read -r -d '' -a _cvWords < <(printf '%s' "${_cvValue}")
+            unset IFS
+        fi
+        if [[ -n ${_cvResultVar} ]]; then
+            local -n _cvResultRef="${_cvResultVar}"
+            _cvResultRef=("${_cvWords[@]}")
+        elif (( ${#_cvWords[@]} )); then
+            printf '%s\n' "${_cvWords[@]}"
+        fi
+        return 0
+    fi
+    [[ ${_cvType} == path && ( ${_cvValue} == '~' || ${_cvValue} == '~/'* ) ]] && _cvValue="${HOME}${_cvValue:1}"
+    if [[ -n ${_cvResultVar} ]]; then
+        local -n _cvResultRef="${_cvResultVar}"
+        _cvResultRef="${_cvValue}"
+    else
+        echo "${_cvValue}"
+    fi
+}
+
+# ◇ Outputs where a setting's value comes from (see defineSetting): env (its environment variable), file (its config
+#   file), default, or none.
+#
+# · USAGE
+#
+#   configValueSource [-p PROJECT] NAME
+#
+#   -p PROJECT (string)  The project of the setting (default: ${currentProjectName}).
+#   NAME (string)        The setting's name.
+
+configValueSource() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    local name="$1" key value from
+    _cfgFullName "${project}" name
+    _cfgSettingKey "${project}" "${name}" key
+    _cfgResolveSetting "${project}" "${name}" "${key}" value from
+    echo "${from}"
+}
+
+# ◇ Sets an array to the keys of a group of settings (see defineSetting) that have a value in the config file, sorted.
+#
+# · USAGE
+#
+#   configGroupKeys [-p PROJECT] GROUP arrayVar
+#
+#   -p PROJECT (string)  The project of the settings (default: ${currentProjectName}).
+#   GROUP (string)       The group, e.g. sources for the settings sources.KEY.
+#   arrayVar (arrayRef)  The array to set, e.g. to bitwarden.server for sources.bitwarden.server.
+
+configGroupKeys() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    local _cgkPrefix="${project}/$1." _cgkKey
+    local -n _cgkKeysRef=$2
+    _cfgLoadConfig "${project}"
+    _cgkKeysRef=()
+    for _cgkKey in "${!_configValues[@]}"; do
+        [[ ${_cgkKey} == "${_cgkPrefix}"* ]] && _cgkKeysRef+=("${_cgkKey#"${_cgkPrefix}"}")
+    done
+    (( ${#_cgkKeysRef[@]} )) && mapfile -t _cgkKeysRef < <(printf '%s\n' "${_cgkKeysRef[@]}" | sort)
+    return 0
+}
+
+# ◇ Saves a setting's value in its config file (see defineSetting), keeping the rest of the file, comments included,
+#   as it is. Fails if the value is not of the setting's type. A setting saved for the first time has its description
+#   written above it, as a comment. An empty value (or no words, for a list) removes the setting, as unsetConfigValue
+#   does, so that its default applies.
+#
+# · USAGE
+#
+#   setConfigValue [-p PROJECT] NAME VALUE...
+#
+#   -p PROJECT (string)  The project of the setting (default: ${currentProjectName}).
+#   NAME (string)        The setting's name.
+#   VALUE (string)       The value: one, or any number for a list.
+
+setConfigValue() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    local name="$1" key value; shift
+    _cfgFullName "${project}" name
+    _cfgSettingKey "${project}" "${name}" key
+    [[ -z "$*" ]] && { unsetConfigValue -p "${project}" "${name}"; return; }
+    _cfgBadBareKey "${project}" "${name}" && fail "not a setting name: '${name#*.}' (the keys of ${name%%.*} have a ':')"
+    local type="${_settingType[${key}]}"
+    if [[ ${type} == list ]]; then
+        local word
+        for word in "$@"; do
+            [[ ${word} != *$'\x1f'* && ${word} != *$'\n'* ]] || fail "setting ${name}: a word cannot hold a line break"
+        done
+        value="${ local IFS=$'\x1f'; echo "$*"; }"
+    else
+        (( $# == 1 )) || fail "setting ${name} takes one value"
+        value="$1"
+        [[ ${type} == bool ]] && _cfgBool "${value}" value
+        _cfgValidSettingValue "${type}" "${value}" || fail "setting ${name}: not a valid ${type}: '${value}'"
+    fi
+    _cfgLoadConfig "${project}"
+    _configValues[${project}/${name}]="${value}"
+    _cfgWriteSetting "${project}" "${name}"
+}
+
+# ◇ Removes a setting's value from its config file (see defineSetting), so that its default applies.
+#
+# · USAGE
+#
+#   unsetConfigValue [-p PROJECT] NAME
+#
+#   -p PROJECT (string)  The project of the setting (default: ${currentProjectName}).
+#   NAME (string)        The setting's name.
+
+unsetConfigValue() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    local name="$1" key
+    _cfgFullName "${project}" name
+    _cfgSettingKey "${project}" "${name}" key
+    _cfgLoadConfig "${project}"
+    [[ -v _configValues[${project}/${name}] ]] || return 0
+    unset "_configValues[${project}/${name}]"
+    _cfgWriteSetting "${project}" "${name}"
+}
+
+# ◇ Gets a setting's value (see configValue); if it has none, asks its question (see defineSetting --ask) and saves the
+#   answer in its config file, so that it is asked only once. Fails if there is no answer, or it is cancelled.
+#
+# · USAGE
+#
+#   askSetting [-p PROJECT] NAME [resultVar]
+#
+#   -p PROJECT (string)     The project of the setting (default: ${currentProjectName}).
+#   NAME (string)           The setting's name.
+#   resultVar (stringRef)   The variable to set (an array, for a list); if not given, the value is output.
+
+askSetting() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    local _asName="$1" _asResultVar="${2:-}" _asKey _asValue _asFrom
+    _cfgFullName "${project}" _asName
+    _cfgSettingKey "${project}" "${_asName}" _asKey
+    _cfgResolveSetting "${project}" "${_asName}" "${_asKey}" _asValue _asFrom
+    if [[ -z ${_asValue} && ${_asFrom} != env ]]; then
+        local question="${_settingAsk[${_asKey}]:-}" type="${_settingType[${_asKey}]}" answer tries=0
+        [[ -n ${question} ]] || fail "setting ${_asName} has no value"
+        require 'rayvn/prompt'
+        while true; do
+            request "${question}" answer false 300 || fail "cancelled"
+            [[ -n ${answer} ]] || fail "${_asName}: an answer is needed"
+            [[ ${type} == bool ]] && _cfgBool "${answer}" answer
+            [[ ${type} == list ]] && break
+            _cfgValidSettingValue "${type}" "${answer}" && break
+            (( ++tries < 3 )) || fail "${_asName}: not a valid ${type}: '${answer}'"
+            warn "Not a valid ${type}: '${answer}'"
+        done
+        if [[ ${type} == list ]]; then
+            local -a words=()
+            read -r -a words <<< "${answer}"
+            setConfigValue -p "${project}" "${_asName}" "${words[@]}"
+        else
+            setConfigValue -p "${project}" "${_asName}" "${answer}"
+        fi
+        show "Saved in" path "${ _cfgConfigFile "${project}"; }" glue "; change it with" bold "${project} config ${ _cfgShortName "${project}" "${_asName}"; }" \
+            glue ", or edit the file."
+    fi
+    configValue -p "${project}" "${_asName}" ${_asResultVar:+"${_asResultVar}"}
+}
+
+# ◇ Adds the environment variables of a project's settings (see defineSetting --env), each with its setting's
+#   description, to an array for showCommonOptions --env-vars, in the order the settings were defined.
+#
+# · USAGE
+#
+#   configEnvVars [-p PROJECT] arrayVar [NAME...]
+#
+#   -p PROJECT (string)   The project (default: ${currentProjectName}).
+#   arrayVar (arrayRef)   An indexed array, to which each variable's name and description are appended in turn; or an
+#                         associative array (name → description).
+#   NAME (string)         Only these settings' variables, in this order (default: every setting's).
+
+configEnvVars() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    local -n _cevVarsRef=$1
+    shift
+    local -a keys=()
+    local key description
+    if (( $# )); then
+        for key in "$@"; do _cfgFullName "${project}" key; keys+=("${project}/${key}"); done
+    else
+        keys=("${_settingOrder[@]}")
+    fi
+    for key in "${keys[@]}"; do
+        [[ ${key} == "${project}/"* && -v _settingEnv[${key}] ]] || continue
+        description="${_settingDescription[${key}]} Overrides '${project} config ${ _cfgShortName "${project}" "${key#*/}"; }'."
+        if [[ ${_cevVarsRef@a} == *A* ]]; then
+            _cevVarsRef[${_settingEnv[${key}]}]="${description}"
+        else
+            _cevVarsRef+=("${_settingEnv[${key}]}" "${description}")
+        fi
+    done
+}
+
+# ◇ A program's config command: shows, changes or removes the values of its settings (see defineSetting).
+#
+# · USAGE
+#
+#   configCommand [-p PROJECT] [NAME [VALUE...]] [--unset NAME] [--path] [--edit]
+#
+#   -p PROJECT (string)  The project (default: ${currentProjectName}).
+#   (none)               Show every setting: its value, and where it comes from.
+#   NAME                 Output the setting's value (for a list, one word per line).
+#   NAME VALUE...        Save the setting's value.
+#   --unset NAME         Remove the setting's value, so that its default applies.
+#   --path               Output the config file's path.
+#   --edit               Edit the config file with ${VISUAL:-${EDITOR:-vi}}.
+
+configCommand() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    case "${1:-}" in
+        '') _cfgShowSettings "${project}" ;;
+        --path) _cfgConfigFile "${project}" ;;
+        --edit)
+            local file; file="${ _cfgConfigFile "${project}"; }"
+            [[ -f ${file} ]] || { withUmask 0077 touch "${file}" || fail "could not create" path "${file}"; }
+            ${VISUAL:-${EDITOR:-vi}} "${file}"
+            ;;
+        --unset)
+            [[ -n ${2:-} ]] || fail "--unset needs a setting name"
+            unsetConfigValue -p "${project}" "$2"
+            show "Removed" bold "$2" "from" path "${ _cfgConfigFile "${project}"; }"
+            ;;
+        -*) fail "unknown option: $1" ;;
+        *)
+            if (( $# == 1 )); then
+                configValue -p "${project}" "$1"
+            else
+                setConfigValue -p "${project}" "$@"
+                local name="$1"; shift
+                if [[ -n "$*" ]]; then
+                    show "Set" bold "${name}" "to" bold "$*" "in" path "${ _cfgConfigFile "${project}"; }"
+                else
+                    show "Removed" bold "${name}" "from" path "${ _cfgConfigFile "${project}"; }"
+                fi
+            fi
+            ;;
+    esac
+}
+
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/config' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_config() {
-    :
+
+    # The pieces of a word (a value, an array element or key) that the reader accepts: quoted strings that expand
+    # nothing, and plain characters that are not special to bash. A word is one or more of them, with nothing between.
+
+    local q="'"
+    declare -gr _cfgSingleQuoted="^${q}[^${q}]*${q}"
+    declare -gr _cfgAnsiQuoted="^[\$]${q}([^${q}\\\\]|\\\\.)*${q}"
+    declare -gr _cfgDoubleQuoted="^\"([^\"\\\\\$\`]|\\\\.)*\""
+    declare -gr _cfgDoubleQuotedLoose="^\"([^\"\\\\]|\\\\.)*\"" # a complete double quoted string, safe or not
+    declare -gr _cfgPlain="^([A-Za-z0-9_./:@%+,=~-]|\\\\[^[:cntrl:]])+"
+    declare -gr _cfgName='^[A-Za-z_][A-Za-z0-9_]*'
+    declare -gr _cfgWordEnd='^[][:space:])]'
+    declare -gr _cfgEndOfLine='^[[:blank:]]*(#[^'$'\n'']*)?$'
+
+    # Variables that would change how the program or the commands it runs behave
+    declare -gr _cfgSettingName='^[a-z][a-zA-Z0-9]*(\.([A-Za-z0-9_./@:-]+|\*))?$'
+
+    # Settings (see defineSetting), each by PROJECT/NAME, and the values loaded from config files
+    declare -ga _settingOrder=()
+    declare -gA _settingType=() _settingDescription=() _settingDefault=() _settingEnv=() _settingAsk=()
+    declare -gA _settingBareGroup=() # PROJECT → its group whose settings are named by KEY alone (see defineSetting --bare)
+    declare -gA _settingSection=()   # PROJECT/SECTION → its heading (see defineSetting --section)
+    declare -gA _configValues=() _configLoaded=()
+
+    declare -gr _cfgReservedNames='^(BASH.*|ENV|PATH|IFS|CDPATH|GLOBIGNORE|EXECIGNORE|HOME|SHELL|SHELLOPTS|BASHOPTS|PS[0-4]|PROMPT_COMMAND|LD_.*|DYLD_.*|TMPDIR|PWD|OLDPWD|OPT.*|HIST.*|FUNCNEST|COMP.*|INPUTRC|TERM|LANG|LC_.*|TZ|POSIXLY_CORRECT|SRANDOM|RANDOM|SECONDS|LINENO|UID|EUID|PPID|_.*)$'
 }
 
-# Written by Claude Sonnet 4
+# Reads statements from a config file or string, and outputs those that only assign static values, each as written
+# (without trailing comments). Every other statement is left out, and reported on stderr with its line number: a
+# function, a command, a value that expands anything ($, `), an assignment followed by anything but a comment, etc.
+# Lines with only '{' or '}' are ignored. Args: input
+
 _extractSafeStaticVarsOnly() {
-    local input="$1"
-    local buffer=""
-    declare -i inFunction=0
-    declare -i braceDepth=0
-    declare -i inMultilineVar=0
-    declare -i skipMultiline=0
-    declare -i inMultilineString=0
-
+    local -a texts=()
+    _cfgReadStatements "$1" texts
     printf "\n%s\n\n" "# ---- begin safe static variables"
-
-    while IFS= read -r line || [[ -n "${line}" ]]; do
-        # Skip empty lines and comments
-        [[ -z "${line}" ]] && continue
-        [[ "${line}" =~ ^[[:space:]]*# ]] && continue
-
-        # Remove inline comments
-        local cleanLine="${line%%#*}"
-        cleanLine="${cleanLine%"${cleanLine##*[![:space:]]}"}"
-
-        # Skip if line becomes empty after comment removal
-        [[ -z "${cleanLine}" ]] && continue
-
-        # Count braces for tracking depth
-        local temp="${cleanLine//[^\{]}"
-        local openBraces=${#temp}
-        temp="${cleanLine//[^\}]}"
-        local closeBraces=${#temp}
-        (( braceDepth += openBraces - closeBraces ))
-
-        # Detect function definitions
-        if [[ "${cleanLine}" =~ ^[[:space:]]*[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*\([[:space:]]*\)[[:space:]]*\{ ]] ||
-           [[ "${cleanLine}" =~ ^[[:space:]]*function[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*(\([[:space:]]*\))?[[:space:]]*\{ ]]; then # lint-ok
-            inFunction=1
-            continue
-        fi
-
-        # Check if we're exiting a function
-        if (( inFunction )); then
-            if (( braceDepth <= 0 )); then
-                inFunction=0
-                braceDepth=0
-            fi
-            continue
-        fi
-
-        # Skip function calls (simple heuristic)
-        if [[ "${cleanLine}" =~ ^[[:space:]]*[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*$ ]]; then
-            continue
-        fi
-
-        # Skip if we're inside a block that's not a variable declaration
-        if (( braceDepth > 0 )); then
-            if [[ "${cleanLine}" =~ ^[[:space:]]*[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*= ]] ||
-               [[ "${cleanLine}" =~ ^[[:space:]]*declare[[:space:]] ]]; then
-                # Variable inside a block, process it
-                :
-            else
-                continue
-            fi
-        fi
-
-        # Handle multiline variable continuation
-        if (( inMultilineVar )); then
-            if (( skipMultiline )); then
-                if [[ "${cleanLine}" == *\)* ]]; then
-                    inMultilineVar=0
-                    skipMultiline=0
-                    buffer=""
-                fi
-                continue
-            fi
-
-            buffer+=$'\n'"${cleanLine}"
-
-            # Check for unsafe content
-            if [[ "${cleanLine}" == *'$('* ]] || [[ "${cleanLine}" == *'`'* ]] || [[ "${cleanLine}" == *'${ '* ]]; then # lint-ok
-                skipMultiline=1
-                buffer=""
-                continue
-            fi
-
-            # Check if this ends the multiline variable
-            if [[ "${cleanLine}" == *\)* ]]; then
-                echo "${buffer}"
-                inMultilineVar=0
-                buffer=""
-            fi
-            continue
-        fi
-
-        # Handle multiline string continuation
-        if (( inMultilineString )); then
-            buffer+=$'\n'"${cleanLine}"
-
-            # Check for unsafe content
-            if [[ "${cleanLine}" == *'$('* ]] || [[ "${cleanLine}" == *'`'* ]] || [[ "${cleanLine}" == *'${ '* ]]; then # lint-ok
-                inMultilineString=0
-                buffer=""
-                continue
-            fi
-
-            # Check if string ends (unescaped quote)
-            if [[ "${cleanLine}" == *\" ]] && [[ "${cleanLine}" != *\\\" ]]; then
-                echo "${buffer}"
-                inMultilineString=0
-                buffer=""
-            fi
-            continue
-        fi
-
-        # Check for start of multiline array
-        if [[ "${cleanLine}" =~ ^[[:space:]]*[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*=\( ]] ||
-           [[ "${cleanLine}" =~ ^[[:space:]]*declare[[:space:]]+[^=]*[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*=\( ]]; then
-
-            # Count parentheses to check if it's complete on one line
-            local openCount="${cleanLine//[^\(]}"
-            local closeCount="${cleanLine//[^\)]}"
-
-            if (( ${#openCount} == ${#closeCount} )); then
-                # Single line array
-                if [[ "${cleanLine}" == *'$('* ]] || [[ "${cleanLine}" == *'`'* ]] || [[ "${cleanLine}" == *'${ '* ]]; then # lint-ok
-                    continue
-                fi
-                echo "${cleanLine}"
-            else
-                # Multi-line array
-                buffer="${cleanLine}"
-                if [[ "${cleanLine}" == *'$('* ]] || [[ "${cleanLine}" == *'`'* ]] || [[ "${cleanLine}" == *'${ '* ]]; then # lint-ok
-                    skipMultiline=1
-                fi
-                inMultilineVar=1
-            fi
-            continue
-        fi
-
-        # Check for start of multiline string
-        if [[ "${cleanLine}" =~ ^[[:space:]]*[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*=\" ]] &&
-           ([[ "${cleanLine}" != *\" ]] || [[ "${cleanLine}" == *\\\" ]]); then
-
-            buffer="${cleanLine}"
-            if [[ "${cleanLine}" == *'$('* ]] || [[ "${cleanLine}" == *'`'* ]] || [[ "${cleanLine}" == *'${ '* ]]; then # lint-ok
-                buffer=""
-                continue
-            fi
-            inMultilineString=1
-            continue
-        fi
-
-        # Check for regular variable declarations
-        if [[ "${cleanLine}" =~ ^[[:space:]]*(declare[[:space:]]+[^=]*[[:space:]]+)?[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*= ]] ||
-           [[ "${cleanLine}" =~ ^[[:space:]]*declare[[:space:]]+[^=]*[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*$ ]]; then
-
-            # Check for command substitutions
-            if [[ "${cleanLine}" == *'$('* ]] || [[ "${cleanLine}" == *'`'* ]] || [[ "${cleanLine}" == *'${ '* ]]; then # lint-ok
-                continue
-            fi
-
-            echo "${cleanLine}"
-        fi
-
-    done < <(
-        if [[ -f "${input}" ]]; then
-            cat -- "${input}"
-        else
-            printf '%s\n' "${input}"
-        fi
-    )
-
+    (( ${#texts[@]} )) && printf '%s\n' "${texts[@]}"
     printf "\n%s\n" "# ---- end safe static variables"
+}
+
+# Reads the statements of a config file or string, setting textsRef to those that only assign static values, each as
+# written (without a trailing comment), and reporting every other one on stderr with its line number (see
+# extractSafeStaticVars). Also sets, for each statement in textsRef, its variable's name in namesRef, its declare flags
+# in flagsRef, and the indexes of its first and last lines in firstRef and lastRef; and linesRef to the input's lines.
+# Args: input textsRef [namesRef flagsRef firstRef lastRef linesRef]
+
+_cfgReadStatements() {
+    local input="$1"
+    local -a _crsNoNames=() _crsNoFlags=() _crsNoFirst=() _crsNoLast=() _crsNoLines=() # for the refs not given
+    local -n _crsTextsRef=$2 _crsNamesRef=${3:-_crsNoNames} _crsFlagsRef=${4:-_crsNoFlags}
+    local -n _crsFirstRef=${5:-_crsNoFirst} _crsLastRef=${6:-_crsNoLast} _crsLinesRef=${7:-_crsNoLines}
+    local label text
+    if [[ -f ${input} ]]; then
+        readFile "${input}" text
+        label="${input}"
+    else
+        text="${input}"
+        label='config string'
+    fi
+    _crsLinesRef=()
+    [[ -n ${text} ]] && mapfile -t _crsLinesRef <<< "${text}"
+    _crsTextsRef=() _crsNamesRef=() _crsFlagsRef=() _crsFirstRef=() _crsLastRef=()
+
+    local -i i=0 count=${#_crsLinesRef[@]} firstLine
+    local buffer stmtResult stmtReason stmtName stmtFlags
+    local -i stmtLength
+    while (( i < count )); do
+        firstLine=i
+        buffer="${_crsLinesRef[i]}"
+        if [[ ${buffer} =~ ^[[:blank:]]*(#.*)?$ || ${buffer} =~ ^[[:blank:]]*[{}][[:blank:]]*(#.*)?$ ]]; then
+            (( i++ ))
+            continue
+        fi
+        while true; do
+            _cfgStatement "${buffer}" stmtResult stmtLength stmtReason stmtName stmtFlags
+            [[ ${stmtResult} == incomplete ]] || break
+            if (( i + 1 >= count || i - firstLine >= 200 )); then
+                stmtResult=bad stmtReason='it is not complete'
+                break
+            fi
+            (( i++ ))
+            buffer+=$'\n'"${_crsLinesRef[i]}"
+        done
+        if [[ ${stmtResult} == ok ]]; then
+            _crsTextsRef+=("${buffer:0:${stmtLength}}")
+            _crsNamesRef+=("${stmtName}")
+            _crsFlagsRef+=("${stmtFlags}")
+            _crsFirstRef+=("${firstLine}")
+            _crsLastRef+=("${i}")
+            (( i++ ))
+        else
+            echo "${label} line $(( firstLine + 1 )) ignored: ${stmtReason}" >&2
+            _cfgSkipStatement _crsLinesRef ${firstLine} i
+        fi
+    done
+}
+
+# Parses one statement at the start of text, setting resultRef to 'ok', 'incomplete' (it continues on the next line)
+# or 'bad', lengthRef to its length without a trailing comment (if ok), reasonRef to why it is bad, and nameRef and
+# flagsRef to the variable's name and its declare flags (without '-'), if ok.
+# Args: text resultRef lengthRef reasonRef [nameRef flagsRef]
+
+_cfgStatement() {
+    local rest="$1"
+    local _csNoName _csNoFlags # for the refs not given
+    local -n _csResultRef=$2 _csLengthRef=$3 _csReasonRef=$4 _csNameRef=${5:-_csNoName} _csFlagsRef=${6:-_csNoFlags}
+    local -i used=0 n
+    local flags='' name match
+
+    _csResultRef=bad _csLengthRef=0 _csReasonRef=''
+
+    [[ ${rest} =~ ^[[:blank:]]* ]]; match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
+    if [[ ${rest} =~ ^declare[[:blank:]]+ ]]; then
+        match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
+        while [[ ${rest} =~ ^-([a-zA-Z]+)[[:blank:]]+ ]]; do
+            flags+="${BASH_REMATCH[1]}"
+            match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
+        done
+        [[ ${flags} =~ ^[aAgrxilu]*$ ]] || { _csReasonRef="declare -${flags} is not allowed"; return 0; }
+    fi
+    if [[ ${rest} =~ ^function[[:blank:]] || ${rest} =~ ^[A-Za-z_][A-Za-z0-9_]*[[:blank:]]*\(\) ]]; then
+        _csReasonRef='it is a function'
+        return 0
+    fi
+    [[ ${rest} =~ ${_cfgName} ]] || { _csReasonRef='it is not a variable assignment'; return 0; }
+    name="${BASH_REMATCH[0]}"; used+=${#name}; rest="${rest:${#name}}"
+    [[ ${name} =~ ${_cfgReservedNames} ]] && { _csReasonRef="${name} cannot be set by a config file"; return 0; }
+
+    if [[ ${rest:0:1} == '=' ]]; then
+        used+=1; rest="${rest:1}"
+        if [[ ${rest:0:1} == '(' ]]; then
+            _cfgArray "${rest}" "${flags}" n _csResultRef _csReasonRef
+            [[ ${_csResultRef} == ok ]] || return 0
+        else
+            _cfgWord "${rest}" n _csResultRef _csReasonRef
+            [[ ${_csResultRef} == ok ]] || return 0
+            _cfgCheckInteger "${flags}" "${rest:0:${n}}" || { _csResultRef=bad _csReasonRef="the value of an integer (declare -i) must be a number"; return 0; }
+        fi
+        used+=n; rest="${rest:${n}}"
+    elif [[ -z ${flags} ]]; then
+        _csResultRef=bad _csReasonRef='it is not a variable assignment'
+        return 0
+    fi
+
+    if [[ ! ${rest} =~ ${_cfgEndOfLine} ]]; then
+        _csResultRef=bad _csReasonRef='something other than a comment follows the value'
+        return 0
+    fi
+    _csResultRef=ok _csLengthRef=used _csNameRef="${name}" _csFlagsRef="${flags}"
+}
+
+# Measures the word at the start of text, which ends at a space, ')' or ']', setting lengthRef to its length, resultRef to 'ok' (an empty word is ok),
+# 'incomplete' (a quoted string continues on the next line) or 'bad', and reasonRef to why it is bad.
+# Args: text lengthRef resultRef reasonRef
+
+_cfgWord() {
+    local rest="$1"
+    local -n _cwLengthRef=$2 _cwResultRef=$3 _cwReasonRef=$4
+    local match
+    _cwLengthRef=0 _cwResultRef=ok
+    while [[ -n ${rest} ]]; do
+        if [[ ${rest} =~ ${_cfgSingleQuoted} || ${rest} =~ ${_cfgAnsiQuoted} || ${rest} =~ ${_cfgDoubleQuoted} ||
+              ${rest} =~ ${_cfgPlain} ]]; then
+            match="${BASH_REMATCH[0]}"
+            (( _cwLengthRef += ${#match} ))
+            rest="${rest:${#match}}"
+        elif [[ ${rest:0:1} == "'" || ${rest:0:2} == "\$'" ]]; then
+            _cwResultRef=incomplete # the string has no end yet
+            return 0
+        elif [[ ${rest:0:1} == '"' ]]; then
+            if [[ ${rest} =~ ${_cfgDoubleQuotedLoose} ]]; then
+                _cwResultRef=bad _cwReasonRef='a value cannot expand anything ($ or `)'
+            else
+                _cwResultRef=incomplete
+            fi
+            return 0
+        else
+            [[ ${rest} =~ ${_cfgWordEnd} ]] && return 0 # the word ends: the caller checks what follows
+            _cwResultRef=bad _cwReasonRef="a value cannot contain '${rest:0:1}' unless it is quoted"
+            return 0
+        fi
+    done
+}
+
+# Measures the array at the start of text, '(' to ')', setting lengthRef, resultRef and reasonRef as _cfgWord does.
+# Elements are words, or [KEY]=word: any word as the key of an associative array (declare -A), else a number.
+# Args: text flags lengthRef resultRef reasonRef
+
+_cfgArray() {
+    local rest="${1:1}" flags="$2"
+    local -n _caLengthRef=$3 _caResultRef=$4 _caReasonRef=$5
+    local match
+    local -i wordLength
+    _caLengthRef=1 _caResultRef=ok
+    while true; do
+        if [[ ${rest} =~ ^([[:space:]]+|#[^$'\n']*)+ ]]; then
+            match="${BASH_REMATCH[0]}"; (( _caLengthRef += ${#match} )); rest="${rest:${#match}}"
+        fi
+        if [[ -z ${rest} ]]; then
+            _caResultRef=incomplete
+            return 0
+        elif [[ ${rest:0:1} == ')' ]]; then
+            (( _caLengthRef++ ))
+            return 0
+        elif [[ ${rest:0:1} == '[' ]]; then
+            (( _caLengthRef++ )); rest="${rest:1}"
+            if [[ ${flags} == *A* ]]; then
+                _cfgWord "${rest}" wordLength _caResultRef _caReasonRef
+                [[ ${_caResultRef} == ok ]] || return 0
+                (( wordLength )) || { _caResultRef=bad _caReasonRef='an array key cannot be empty'; return 0; }
+            elif [[ ${rest} =~ ^[0-9]+ ]]; then
+                wordLength=${#BASH_REMATCH[0]}
+            else
+                _caResultRef=bad _caReasonRef='the key of an array that is not associative (declare -A) must be a number'
+                return 0
+            fi
+            (( _caLengthRef += wordLength )); rest="${rest:${wordLength}}"
+            [[ ${rest:0:2} == ']=' ]] || { _caResultRef=bad _caReasonRef="an array key must be followed by ']='"; return 0; }
+            (( _caLengthRef += 2 )); rest="${rest:2}"
+        fi
+        _cfgWord "${rest}" wordLength _caResultRef _caReasonRef
+        [[ ${_caResultRef} == ok ]] || return 0
+        if (( wordLength == 0 )) && [[ ! ${rest} =~ ^[[:space:]\)] && -n ${rest} ]]; then
+            _caResultRef=bad _caReasonRef="an array element cannot contain '${rest:0:1}' unless it is quoted"
+            return 0
+        fi
+        _cfgCheckInteger "${flags}" "${rest:0:${wordLength}}" || { _caResultRef=bad _caReasonRef="the elements of an integer array (declare -i) must be numbers"; return 0; }
+        (( _caLengthRef += wordLength )); rest="${rest:${wordLength}}"
+    done
+}
+
+# Succeeds unless flags declare an integer and word is not a number (bash evaluates an integer's value as arithmetic,
+# which can run commands). Args: flags word
+
+_cfgCheckInteger() {
+    [[ $1 != *i* || -z $2 ]] && return 0
+    local word="$2"
+    [[ ${word} == \'*\' || ${word} == \"*\" ]] && word="${word:1:-1}"
+    [[ ${word} =~ ^-?[0-9]+$ ]]
+}
+
+# Sets nextIndexRef to the index of the line after the statement that starts at index first, which the reader left
+# out: found by following quotes, brackets and braces loosely, since it may be anything. Args: linesRef first nextIndexRef
+
+_cfgSkipStatement() {
+    local -n _cssLinesRef=$1 _cssNextRef=$3
+    local -i lineIndex=$2 count=${#_cssLinesRef[@]} depth=0 j
+    local quote='' line c
+    while (( lineIndex < count )); do
+        line="${_cssLinesRef[lineIndex]}"
+        for (( j = 0; j < ${#line}; j++ )); do
+            c="${line:j:1}"
+            if [[ -n ${quote} ]]; then
+                if [[ ${c} == '\' && ${quote} != "'" ]]; then
+                    (( j++ ))
+                elif [[ ${c} == "${quote}" ]]; then
+                    quote=''
+                fi
+            else
+                case ${c} in
+                    \'|\"|\`) quote="${c}" ;;
+                    \\) (( j++ )) ;;
+                    '('|'{') (( depth++ )) ;;
+                    ')'|'}') (( depth-- )) ;;
+                    '#') { (( j == 0 )) || [[ ${line:j-1:1} == [[:blank:]] ]]; } && break ;;
+                esac
+            fi
+        done
+        (( lineIndex++ ))
+        [[ -z ${quote} ]] && (( depth <= 0 )) && break
+    done
+    _cssNextRef=lineIndex
 }
 
 # Written by ChatGPT 4o
@@ -299,4 +739,349 @@ _filterStaticVarsByPrefix() {
 
     END { flush() }
     ' <<< "${input}"
+}
+
+# The config file of a project (see defineSetting). Args: project
+
+_cfgConfigFile() {
+    configDirPath -p "$1" "$1.conf"
+}
+
+# Sets keyRef to the key of the definition of a setting: PROJECT/NAME, or PROJECT/GROUP.* for a key of a group
+# defined that way. Fails if the setting is not defined. Args: project name keyRef
+
+_cfgSettingKey() {
+    local -n _cskKeyRef=$3
+    if [[ -v _settingType[$1/$2] ]]; then
+        _cskKeyRef="$1/$2"
+    elif [[ $2 == *.* && -v _settingType[$1/${2%%.*}.*] ]]; then
+        [[ ${2#*.} =~ ^[A-Za-z0-9_./@:-]+$ ]] || fail "not a setting name: '$2'"
+        _cskKeyRef="$1/${2%%.*}.*"
+    else
+        fail "$1 has no setting '$2'"
+    fi
+}
+
+# Sets the named var, holding a setting's name, to its full name: GROUP.KEY for a KEY of the project's bare group (see
+# defineSetting --bare), a name with a ':' and no GROUP. before it. Args: project nameVar
+
+_cfgFullName() {
+    local -n _cfnNameRef=$2
+    local group="${_settingBareGroup[$1]:-}"
+    [[ -n ${group} && ${_cfnNameRef} == *:* && ! ${_cfnNameRef} =~ ^[a-z][a-zA-Z0-9]*\. ]] &&
+        _cfnNameRef="${group}.${_cfnNameRef}"
+    return 0
+}
+
+# Succeeds if a name is GROUP.KEY for the project's bare group (see defineSetting --bare) but KEY has no ':': such a
+# value, e.g. from a hand edit, can be read and removed, but not saved. Args: project name
+
+_cfgBadBareKey() {
+    [[ -n ${_settingBareGroup[$1]:-} && $2 == "${_settingBareGroup[$1]}."* && ${2#*.} != *:* ]]
+}
+
+# Outputs a setting's name as it is shown: KEY alone for a setting of the project's bare group. Args: project name
+
+_cfgShortName() {
+    local group="${_settingBareGroup[$1]:-}"
+    if [[ -n ${group} && $2 == "${group}."*:* ]]; then
+        echo "${2#"${group}".}"
+    else
+        echo "$2"
+    fi
+}
+
+# Sets valueRef to a setting's value, and fromRef to where it came from: env, file, default or none (an empty value).
+# An empty value in the environment or the file is the same as none.
+# Args: project name key valueRef fromRef
+
+_cfgResolveSetting() {
+    local -n _crValueRef=$4 _crFromRef=$5
+    local env="${_settingEnv[$3]:-}"
+    if [[ -n ${env} && -n ${!env:-} ]]; then
+        _crValueRef="${!env}" _crFromRef=env
+        return 0
+    fi
+    _cfgLoadConfig "$1"
+    if [[ -n ${_configValues[$1/$2]:-} ]]; then
+        _crValueRef="${_configValues[$1/$2]}" _crFromRef=file
+    elif [[ -v _settingDefault[$3] ]]; then
+        _crValueRef="${_settingDefault[$3]}" _crFromRef=default
+    else
+        _crValueRef='' _crFromRef=none
+    fi
+}
+
+# Succeeds if value is valid for a setting of the given type. Args: type value
+
+_cfgValidSettingValue() {
+    case $1 in
+        number) [[ $2 =~ ^-?[0-9]+$ ]] ;;
+        bool) [[ $2 == true || $2 == false ]] ;;
+        text | path) [[ $2 != *$'\n'* ]] ;;
+        *) return 0 ;;
+    esac
+}
+
+# Sets valueRef to true or false for an answer such as yes, no, on, off, 1 or 0, or leaves it as it is.
+# Args: value valueRef
+
+_cfgBool() {
+    local -n _cbValueRef=$2
+    case ${1,,} in
+        true | yes | y | on | 1) _cbValueRef=true ;;
+        false | no | n | off | 0) _cbValueRef=false ;;
+    esac
+}
+
+# Loads a project's config file into _configValues, once: each value as PROJECT/NAME, each key of a group (an
+# associative array) as PROJECT/GROUP.KEY, and each list (an array) with its words separated by $'\x1f'. Statements
+# the reader leaves out are reported (see extractSafeStaticVars). Args: project
+
+_cfgLoadConfig() {
+    [[ -v _configLoaded[$1] ]] && return 0
+    _configLoaded[$1]=1
+    local file; file="${ _cfgConfigFile "$1"; }"
+    [[ -f ${file} ]] || return 0
+    local -a texts=() names=() flags=() args=()
+    _cfgReadStatements "${file}" texts names flags
+    local -i i
+    local text localFlags
+    for (( i = 0; i < ${#texts[@]}; i++ )); do
+        text="${texts[i]}"
+        [[ ${text} =~ ^[[:blank:]]*(declare[[:blank:]]+(-[a-zA-Z]+[[:blank:]]+)*)? ]] && text="${text:${#BASH_REMATCH[0]}}"
+        [[ ${text} == *=* ]] || continue # declare -FLAGS NAME: no value
+        localFlags="${flags[i]//[^aA]/}"
+        args+=("${names[i]}" "local ${localFlags:+-${localFlags} }${text}")
+    done
+    (( ${#args[@]} )) && _cfgCaptureValues "$1" "${args[@]}"
+    return 0
+}
+
+# Evaluates each statement, which the reader passed (so it only assigns static values), as a local variable, then
+# saves its value (see _cfgLoadConfig). Its own variables start with '_', which the reader does not allow in names, so
+# that no statement can change them. Args: project name statement [name statement]...
+
+_cfgCaptureValues() {
+    local _cfgCaptureProject="$1"; shift
+    while (( $# )); do
+        eval "$2"
+        _cfgSaveValue "${_cfgCaptureProject}" "$1"
+        shift 2
+    done
+}
+
+# Saves the value of the local variable a statement set (see _cfgCaptureValues). Args: project name
+
+_cfgSaveValue() {
+    local _cfgSaveDeclaration; _cfgSaveDeclaration="${ declare -p "$2" 2> /dev/null; }" || return 0
+    local -n _cfgSaveValueRef=$2
+    local _cfgSaveKey
+    if [[ ${_cfgSaveDeclaration} =~ ^declare\ -[a-zA-Z]*A ]]; then
+        for _cfgSaveKey in "${!_cfgSaveValueRef[@]}"; do
+            _configValues[$1/$2.${_cfgSaveKey}]="${_cfgSaveValueRef[${_cfgSaveKey}]}"
+        done
+    elif [[ ${_cfgSaveDeclaration} =~ ^declare\ -[a-zA-Z]*a ]]; then
+        _configValues[$1/$2]="${ local IFS=$'\x1f'; echo "${_cfgSaveValueRef[*]}"; }"
+    else
+        _configValues[$1/$2]="${_cfgSaveValueRef}"
+    fi
+}
+
+# Outputs a value quoted for a config file: as it is if it has only plain characters, else in single quotes, or as
+# printf %q quotes it if it has control characters. Args: value
+
+_cfgQuote() {
+    local value="$1"
+    if [[ -n ${value} && ${value} =~ ^[A-Za-z0-9_./:@%+,=-]+$ && ${value} != [~=]* ]]; then
+        printf '%s' "${value}"
+    elif [[ ${value} == *[[:cntrl:]]* ]]; then
+        printf '%q' "${value}"
+    else
+        printf "'%s'" "${value//\'/\'\\\'\'}"
+    fi
+}
+
+# Outputs the statement that sets a variable of a project's config file to its value(s) in _configValues: a setting,
+# a list, or a group's keys (as an associative array), or nothing if it has none. Args: project variable
+
+_cfgSettingStatement() {
+    local project="$1" variable="$2" key type word
+    local -a parts=() keys=() words=()
+    for key in "${!_configValues[@]}"; do
+        [[ ${key} == "${project}/${variable}."* ]] && keys+=("${key}")
+    done
+    if (( ${#keys[@]} )); then
+        mapfile -t keys < <(printf '%s\n' "${keys[@]}" | sort)
+        for key in "${keys[@]}"; do
+            parts+=("[${ _cfgQuote "${key#"${project}/${variable}."}"; }]=${ _cfgQuote "${_configValues[${key}]}"; }")
+        done
+        printf 'declare -A %s=(%s)' "${variable}" "${parts[*]}"
+        return 0
+    fi
+    [[ -v _configValues[${project}/${variable}] ]] || return 0
+    type="${_settingType[${project}/${variable}]:-text}"
+    if [[ ${type} == list ]]; then
+        local IFS=$'\x1f'
+        read -r -d '' -a words < <(printf '%s' "${_configValues[${project}/${variable}]}")
+        unset IFS
+        for word in "${words[@]}"; do parts+=("${ _cfgQuote "${word}"; }"); done
+        printf '%s=(%s)' "${variable}" "${parts[*]}"
+    else
+        printf '%s=%s' "${variable}" "${ _cfgQuote "${_configValues[${project}/${variable}]}"; }"
+    fi
+}
+
+# Writes a setting's value(s) to its project's config file: replacing the statement that sets its variable (for a key
+# of a group, the group's), removing it if it has no value, or adding it at the end, with a comment describing it.
+# Every other line stays as it is. Args: project name
+
+_cfgWriteSetting() {
+    local project="$1" name="$2" variable="${2%%.*}"
+    local file; file="${ _cfgConfigFile "${project}"; }"
+    local -a texts=() names=() flags=() first=() last=() lines=() out=()
+    [[ -f ${file} ]] && _cfgReadStatements "${file}" texts names flags first last lines 2> /dev/null
+    local statement; statement="${ _cfgSettingStatement "${project}" "${variable}"; }"
+    local description
+    if [[ ${name} == *.* ]]; then
+        description="${_settingDescription[${project}/${variable}.*]:-${variable} settings}"
+    else
+        description="${_settingDescription[${project}/${name}]:-}"
+    fi
+    local comment="# ${description}"
+
+    local -i i s placed=0
+    local -A skip=()
+    for (( s = 0; s < ${#names[@]}; s++ )); do
+        [[ ${names[s]} == "${variable}" ]] || continue
+        for (( i = first[s]; i <= last[s]; i++ )); do skip[${i}]=1; done
+        if (( ! placed )); then
+            skip[${first[s]}]=statement
+            placed=1
+        fi
+    done
+    for (( i = 0; i < ${#lines[@]}; i++ )); do
+        if [[ ${skip[${i}]:-} == statement ]]; then
+            if [[ -n ${statement} ]]; then
+                out+=("${statement}")
+            elif (( ${#out[@]} )) && [[ ${out[-1]} == "${comment}" ]]; then
+                unset 'out[-1]' # the description written with it
+            fi
+        elif [[ -z ${skip[${i}]:-} ]]; then
+            out+=("${lines[i]}")
+        fi
+    done
+    if (( ! placed )) && [[ -n ${statement} ]]; then
+        (( ${#out[@]} )) && [[ -n ${out[-1]} ]] && out+=('')
+        [[ -n ${description} ]] && out+=("${comment}")
+        out+=("${statement}")
+    fi
+
+    while (( ${#out[@]} )) && [[ -z ${out[-1]//[[:space:]]/} ]]; do
+        unset 'out[-1]' # blank lines left at the end, e.g. before a setting removed
+    done
+    if (( ! ${#out[@]} )); then
+        rm -f "${file}" || fail "could not remove" path "${file}" # nothing is left in it
+        return 0
+    fi
+    local temp="${file}.new"
+    printf '%s\n' "${out[@]}" > "${temp}" || fail "could not write" path "${temp}"
+    mv "${temp}" "${file}" || fail "could not write" path "${file}"
+}
+
+# Shows each setting of a project, in the order defined: its value and where it comes from, then its description;
+# then any value in its config file that is not a setting. Args: project
+
+_cfgShowSettings() {
+    local project="$1" key name stored
+    local file; file="${ _cfgConfigFile "${project}"; }"
+    local bare="${_settingBareGroup[${project}]:-}"
+    _cfgLoadConfig "${project}"
+    show bold "${project} config" "(in" path "${file}" glue ")"
+    local -A shown=()
+    local -a names=() bareNames=()
+    for key in "${_settingOrder[@]}"; do
+        [[ ${key} == "${project}/"* ]] || continue
+        name="${key#*/}"
+        if [[ ${name} == *.\* ]]; then
+            for stored in "${!_configValues[@]}"; do
+                [[ ${stored} == "${project}/${name%\*}"* ]] || continue
+                _cfgBadBareKey "${project}" "${stored#*/}" && continue # shown below, as not a setting
+                names+=("${stored#*/}")
+            done
+        else
+            names+=("${name}")
+        fi
+    done
+    for name in "${names[@]}"; do
+        [[ -v shown[${name}] ]] && continue
+        shown[${name}]=1
+        if [[ -n ${bare} && ${name} == "${bare}."* ]]; then
+            bareNames+=("${name}")
+        else
+            echo
+            _cfgShowSetting "${project}" "${name}" "   "
+        fi
+    done
+
+    # The bare group's settings, under a heading for each section (the part of their KEY before the ':')
+
+    if (( ${#bareNames[@]} )); then
+        echo
+        show "   " dim "${_settingDescription[${project}/${bare}.*]}"
+        local section previous=''
+        mapfile -t bareNames < <(printf '%s\n' "${bareNames[@]}" | sort)
+        for name in "${bareNames[@]}"; do
+            section="${name#"${bare}".}"
+            section="${section%%:*}"
+            if [[ ${section} != "${previous}" ]]; then
+                echo
+                if [[ -v _settingSection[${project}/${section}] ]]; then
+                    show "   " bold "${_settingSection[${project}/${section}]}" dim "(${section})"
+                else
+                    show "   " bold "${section}"
+                fi
+                previous="${section}"
+            fi
+            echo
+            _cfgShowSetting "${project}" "${name}" "     "
+        done
+    fi
+
+    for key in "${!_configValues[@]}"; do
+        [[ ${key} == "${project}/"* ]] || continue
+        name="${key#*/}"
+        [[ -v shown[${name}] ]] && continue
+        [[ -v _settingType[${key}] || -v _settingType[${project}/${name%%.*}.*] ]] &&
+            ! _cfgBadBareKey "${project}" "${name}" && continue
+        echo
+        show "   " bold "${ _cfgShortName "${project}" "${name}"; }" "= ${_configValues[${key}]//$'\x1f'/ }" warning "(not a setting of ${project})"
+    done
+    echo
+}
+
+# Shows one setting, for _cfgShowSettings: its description, then its value and where that comes from. Args: project
+# name indent
+
+_cfgShowSetting() {
+    local project="$1" name="$2" indent="$3" key value defaultValue from env
+    local file; file="${ _cfgConfigFile "${project}"; }"
+    _cfgSettingKey "${project}" "${name}" key
+    _cfgResolveSetting "${project}" "${name}" "${key}" value from
+    value="${value//$'\x1f'/ }"
+    defaultValue="${_settingDefault[${key}]:-}"
+    if [[ ${_settingType[${key}]} == path ]]; then
+        value="${ tildePath "${value}"; }"
+        defaultValue="${ tildePath "${defaultValue}"; }"
+    fi
+    env="${_settingEnv[${key}]:-}"
+    case ${from} in
+        env) from="from ${env}" ;;
+        file) from="set in ${file##*/}" ;;
+        none) from='not set'; value='' ;;
+    esac
+    [[ ${from} != default && -v _settingDefault[${key}] ]] && from+="; default ${defaultValue}"
+    [[ -n ${env} && ${from} != "from ${env}"* ]] && from+="; ${env} overrides"
+    show "${indent}" dim "${_settingDescription[${key}]}"
+    show "${indent}" bold "${ _cfgShortName "${project}" "${name}"; }" "${value:+= ${value}}" dim "(${from})"
 }

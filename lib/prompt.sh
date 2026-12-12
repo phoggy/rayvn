@@ -227,7 +227,7 @@ choose() {
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/prompt' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_prompt() {
-    require 'rayvn/terminal'
+    require 'rayvn/terminal' 'rayvn/config'
 
     declare -gr _promptCanceledMsgINT='canceled (ctrl-c)'
     declare -gr _promptCanceledMsgEmpty='canceled (no input)'
@@ -236,7 +236,11 @@ _init_rayvn_prompt() {
     declare -gr _promptCanceledOnEmptyError=1
     declare -gr _promptCanceledOnTimeoutError=124
     declare -gr _promptCanceledOnEscError=130
-    declare -gr _defaultPromptTimeout=${RAYVN_PROMPT_TIMEOUT:-30}
+    defineSetting -p rayvn promptTimeout number "Seconds a prompt waits for a key press before it gives up." \
+        --default 30 --env RAYVN_PROMPT_TIMEOUT
+    local timeout; configValue -p rayvn promptTimeout timeout
+    [[ ${timeout} =~ ^[0-9]+$ ]] || timeout=30
+    declare -gr _defaultPromptTimeout=${timeout}
 
     # Shared global state (safe since bash is single threaded!).
     # Only valid during execution of a public function.
