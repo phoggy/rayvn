@@ -35,7 +35,7 @@ Core utilities, assertions and error handling.
 | [**show**](#show) | Enhanced echo with text colors, styles, and standard echo options. |
 | [**showCommonOptions**](#showcommonoptions) | Prints the common CLI options (version and help), then the debug options and environment variables sections. |
 | [**showDebugOptions**](#showdebugoptions) | Prints debug options section. |
-| [**showEnvVarOptions**](#showenvvaroptions) | Prints environment variables section. |
+| [**showEnvVarOptions**](#showenvvaroptions) | Prints the environment variables section: your program's, then rayvn's own. |
 | [**showHeader**](#showheader) | Print a styled section header with an optional subtitle. |
 | [**showList**](#showlist) | Prints a numbered list of items, with right-aligned numbers padded to a consistent width. |
 | [**showOption**](#showoption) | Prints a formatted option line with the option name padded to a description column. |
@@ -133,7 +133,7 @@ The older positional form, showCommonOptions [col] [includeDebug] [includeEnvVar
 | `--column N` *(int)* | Column width for option alignment (default: 21). |
 | `--no-debug` | Do not print the debug options section. |
 | `--no-env` | Do not print the environment variables section. |
-| `--env-vars MAP` *(mapRef)* | Your program's environment variables (name → description), listed with rayvn's. |
+| `--env-vars VARS` *(arrayRef)* | Your program's environment variables, listed before rayvn's: an indexed array of names and descriptions in turn, listed in that order (see configEnvVars in rayvn/config), or an associative array (name → description), listed sorted by name. |
 {: .usage-table}
 
 *example*
@@ -156,7 +156,7 @@ Prints debug options section.
 
 ### showEnvVarOptions()
 
-Prints environment variables section.
+Prints the environment variables section: your program's, then rayvn's own.
 
 
 *args*
@@ -164,7 +164,7 @@ Prints environment variables section.
 | | |
 |---|---|
 | `col` *(int)* | Column width for option alignment (default: 21). |
-| `envMap` *(mapRef)* | Optional additional env vars map. |
+| `[vars]` *(arrayRef)* | Your program's environment variables: an indexed array of names and descriptions in turn, listed in that order, or an associative array (name → description), listed sorted by name. |
 {: .args-table}
 
 ### showHeader()

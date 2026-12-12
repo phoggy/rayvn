@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="832" height="405" viewBox="0 0 832 405" role="img" aria-label="Output of: greet --help">
+<svg xmlns="http://www.w3.org/2000/svg" width="832" height="424" viewBox="0 0 832 424" role="img" aria-label="Output of: greet --help">
   <rect width="100%" height="100%" rx="6" fill="#2b2b30"/>
   <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.6" fill="#e6e6e6">
     <text x="16" y="29.6" textLength="236.6" lengthAdjust="spacingAndGlyphs">Usage:&#160;<tspan fill="#6ea8fe" font-weight="bold">greet</tspan>&#160;<tspan font-style="italic">[NAME]</tspan>&#160;[OPTIONS]</text>
@@ -13,6 +13,7 @@
     <text x="16" y="286.0" textLength="734.4" lengthAdjust="spacingAndGlyphs">&#160;&#160;&#160;&#160;--debug-tty&#160;TTY&#160;&#160;Enable&#160;debug,&#160;write&#160;output&#160;to&#160;the&#160;specified&#160;TTY&#160;(e.g.,&#160;/dev/ttys001).</text>
     <text x="16" y="305.7" textLength="799.7" lengthAdjust="spacingAndGlyphs">&#160;&#160;&#160;&#160;--debug-tty&#160;.&#160;&#160;&#160;&#160;Enable&#160;debug,&#160;write&#160;output&#160;to&#160;the&#160;TTY&#160;path&#160;read&#160;from&#160;the&#160;'~/.debug.tty'&#160;file.</text>
     <text x="16" y="345.1" textLength="171.4" lengthAdjust="spacingAndGlyphs">Environment&#160;Variables</text>
-    <text x="16" y="384.6" textLength="579.4" lengthAdjust="spacingAndGlyphs">&#160;&#160;&#160;&#160;RAYVN_PROMPT_TIMEOUT&#160;&#160;Default&#160;prompt&#160;timeout&#160;seconds&#160;(default:&#160;30).</text>
+    <text x="16" y="384.6" textLength="767.0" lengthAdjust="spacingAndGlyphs">&#160;&#160;&#160;&#160;RAYVN_PROMPT_TIMEOUT&#160;&#160;Seconds&#160;a&#160;prompt&#160;waits&#160;for&#160;a&#160;key&#160;press&#160;before&#160;it&#160;gives&#160;up.&#160;Overrides</text>
+    <text x="16" y="404.3" textLength="448.8" lengthAdjust="spacingAndGlyphs">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;'rayvn&#160;config&#160;promptTimeout'.</text>
   </g>
 </svg>

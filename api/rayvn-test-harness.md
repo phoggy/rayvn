@@ -33,6 +33,7 @@ Execute tests for one or more rayvn projects, running test files in parallel.
 | `matchArgsRef` *(arrayRef)* | Test name include patterns; prefix with '-' to exclude. |
 | `nix` *(bool)* | Run tests inside nix develop (default: 0). |
 | `all` *(bool)* | Run tests locally and then again inside nix (default: 0). |
+| `timeout` *(int)* | Minutes a test file may run before it is stopped and fails, as timed out (default: 25). |
 {: .args-table}
 
 ### executeNixBuild()

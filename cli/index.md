@@ -18,6 +18,7 @@ rayvn is the command-line tool for managing shared libraries and projects. It ha
 | [**functions**](#functions) | List public functions.                                      |
 | [**test**](#test) | Run tests.                                                  |
 | [**theme**](#theme) | Select a color theme.                                       |
+| [**config**](#config) | Show or change rayvn's settings. |
 | [**lint**](#lint) | Scan source files for requirement violations.               |
 | [**collisions**](#collisions) | Check for namespace collisions.                             |
 | [**dependencies**](#dependencies) | Verify external command dependencies are declared.          |
@@ -48,6 +49,7 @@ Commands
     test             Run tests.
     shell            Start a shell with rayvn and any specified libraries loaded.
     theme            Select theme.
+    config           Show or change rayvn's settings.
     args             Regenerate the argument parser in a script from its spec.
     lint             Scan source files for requirement violations.
     collisions       Check for namespace collisions within and across projects.
@@ -62,8 +64,8 @@ Commands
     register         Stake a claim on a project name, if available.
 
 Use COMMAND --help for additional details. PROJECT defaults to the current directory's project
-if within one, otherwise to ${RAYVN_DEFAULT_PROJECT} (default: rayvn). Set to empty to require
-an explicit project name. Most commands accept multiple project names.
+if within one, otherwise to the defaultProject setting (default: rayvn; see rayvn config). Set it
+to none to require an explicit project name. Most commands accept multiple project names.
 
 Options
 
@@ -81,8 +83,10 @@ Debug Options
 
 Environment Variables
 
-    RAYVN_DEFAULT_PROJECT  Default project name (default: rayvn).
-    RAYVN_PROMPT_TIMEOUT   Default prompt timeout seconds (default: 30).
+    RAYVN_DEFAULT_PROJECT  The project a command uses outside a project directory when none is
+                           named; none to require one. Overrides 'rayvn config defaultProject'.
+    RAYVN_PROMPT_TIMEOUT   Seconds a prompt waits for a key press before it gives up. Overrides
+                           'rayvn config promptTimeout'.
 ```
 
 ## Shell Completions
@@ -107,8 +111,8 @@ in rayvn's directory, so they name no project.
 
 ### new
 
-Create a new project, script, library, or test file from a template, or another kind of file that a project the
-current project depends on offers.
+Create a new project, script, library, or test file from a template, or another kind of file that the current
+project, or a project it depends on, offers.
 
 ```
 rayvn new project|script|library|test|KIND NAME [--local]
@@ -128,9 +132,10 @@ rayvn new project|script|library|test|KIND NAME [--local]
 : Adds a new test file to the current project's `tests/` directory, pre-populated from the test template.
 
 `KIND`
-: Adds a kind of file that a rayvn project in the current project's `flake.nix` runtimeDeps offers, from its
-  `etc/templates/KIND-template.sh`, with a test from its `KIND-test-template.sh` if it has one. A kind with the name
-  of one of rayvn's own, or that two of those projects offer, fails; an unknown TYPE lists the kinds there are.
+: Adds a kind of file that the current project offers itself, or that a rayvn project in its `flake.nix`
+  runtimeDeps offers, from its `etc/templates/KIND-template.sh`, with a test from its `KIND-test-template.sh` if it
+  has one. A project can so use its own kinds, e.g. `rayvn new backup-source NAME` in valt. A kind with the name of
+  one of rayvn's own, or that two of those projects offer, fails; an unknown TYPE lists the kinds there are.
 
 `--local`
 : Skip GitHub repo creation; initialize a local git repo only.
@@ -259,6 +264,22 @@ rayvn theme [--show]
 <!-- record id="theme" pre="cd ~/dev/rayvn" cmd="rayvn theme" -->
 {% include asciinema.html id="theme" src="/assets/casts/theme.cast" autoplay=false %}
 
+
+### config
+
+```
+Show rayvn's settings, kept in ~/.config/rayvn/rayvn.conf, or change one. An environment variable
+named for a setting overrides it.
+
+Usage: rayvn config [ARGS...] [--edit] [--path] [--unset]
+
+    ARGS...     A setting's NAME, to output its value, or NAME VALUE... to save it (several, for a
+                list).
+    --unset     Remove the value of the setting NAME, so that its default applies.
+    --path      Output the config file's path.
+    --edit      Edit the config file.
+    -h, --help  Print this help message.
+```
 
 ### lint
 
