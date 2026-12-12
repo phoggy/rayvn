@@ -35,7 +35,7 @@ testNixBuild() {
     assertFileExists "${storePath}/bin/rayvn"
     assertFileExists "${storePath}/bin/rayvn.up"
     assertDirectory "${storePath}/share/rayvn/lib"
-    assertDirectory "${storePath}/share/rayvn/templates"
+    assertDirectory "${storePath}/share/rayvn/etc/templates"
     assertDirectory "${storePath}/share/rayvn/etc"
     assertFileExists "${storePath}/share/rayvn/rayvn.pkg"
     echo "nix build layout verified"

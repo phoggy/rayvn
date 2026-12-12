@@ -34,14 +34,15 @@ _rayvn() {
                 'args:Regenerate the parser block in SCRIPT from its spec, or with --check report'
                 'build:Run nix build for one or more projects.'
                 'collisions:Check for function and global variable name collisions across project libraries.'
+                'config:Show rayvn'\''s settings, kept in ~/.config/rayvn/rayvn.conf, or change one. An environment variable named for a'
                 'deps:Scan source files for external command dependencies and verify they are declared in flake.nix runtimeDeps. Reports'
                 'dependencies:Scan source files for external command dependencies and verify they are declared in flake.nix runtimeDeps. Reports'
                 'functions:List public functions for project libraries.'
                 'index:Generate verbose and compact function indexes used by AI agents (e.g. Claude Code), and the rayvn guide for Claude Code.'
                 'libraries:List all libraries for one or more projects.'
                 'lint:Scan project source files for violations of rayvn'\''s bash requirements.'
-                'new:Create a new project, library, script or test, or a kind of file a project it depends on offers, from a template.'
-                'create:Create a new project, library, script or test, or a kind of file a project it depends on offers, from a template.'
+                'new:Create a new project, library, script or test, or a kind of file the project or one it depends on offers, from a template.'
+                'create:Create a new project, library, script or test, or a kind of file the project or one it depends on offers, from a template.'
                 'pages:Generate and preview the project'\''s gh-pages site.'
                 'projects:List the rayvn projects found from the PATH, checked out or installed, with their versions and roots.'
                 'register:Stake a claim on a project name on rayvn central.'
@@ -107,6 +108,14 @@ _rayvn() {
                     _arguments \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
                     '*:PROJECT...:_rayvn_projects'
+                    ;;
+                config)
+                    _arguments \
+                    '(--edit)'--edit'[Edit the config file.]' \
+                    '(--help -h)'{--help,-h}'[Print this help message.]' \
+                    '(--path)'--path'[Output the config file'\''s path.]' \
+                    '(--unset)'--unset'[Remove the value of the setting NAME, so that its default applies.]' \
+                    '*:ARGS...:'
                     ;;
                 deps | dependencies)
                     _arguments \

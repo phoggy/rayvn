@@ -101,7 +101,7 @@ $ my-rayvn-app --debug-tty .
 
 ### Implementation Notes
 
-- The script template (templates/script-template.sh) includes debug option handlers by default
+- The script template (etc/templates/script-template.sh) includes debug option handlers by default
 - `setDebug()` is called to configure the debug system based on command-line options
 - Debug is a no-op when not enabled (zero performance impact)
 

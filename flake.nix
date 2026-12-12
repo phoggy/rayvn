@@ -48,10 +48,6 @@
             mkdir -p "$out/share/rayvn/lib"
             cp lib/*.sh "$out/share/rayvn/lib/"
 
-            # Install templates/
-            mkdir -p "$out/share/rayvn/templates"
-            cp templates/* "$out/share/rayvn/templates/"
-
             # Install etc/
             mkdir -p "$out/share/rayvn/etc"
             cp -r etc/* "$out/share/rayvn/etc/"

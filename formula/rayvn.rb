@@ -13,7 +13,6 @@ class ${projectNameClass} < Formula
     bin.install "bin/rayvn-bash" # the interpreter of rayvn scripts' #!/usr/bin/env rayvn-bash shebang
     bin.install "bin/rayvn-tmp"
     (share/"rayvn"/"lib").install Dir["lib/*.sh"]
-    (share/"rayvn"/"templates").install Dir["templates/*"]
     (share/"rayvn"/"etc").install Dir["etc/*"]
     (share/"rayvn").install "rayvn.pkg"
     bash_completion.install "completions/rayvn.bash" => "rayvn"

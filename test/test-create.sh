@@ -2,7 +2,7 @@
 # shellcheck disable=SC2155
 
 # Tests for 'rayvn new project', 'rayvn new script', 'rayvn new library', 'rayvn new test', 'rayvn new KIND' (a kind
-# of file a dependency offers), and 'rayvn -v'.
+# of file the project or a dependency offers), and 'rayvn -v'.
 
 main() {
     init "$@"
@@ -13,6 +13,7 @@ main() {
     testNewLibrary
     testNewTest
     testNewFromDependency
+    testNewFromOwnTemplate
     testNewUnknownType
     testNewKindNamedAsRayvnType
     testNewKindFromTwoProjects
@@ -323,6 +324,22 @@ testNewFromDependency() {
         touch "test/test-widget-baz.sh" || fail
         output="${ rayvn new widget baz 2>&1; }" && fail "rayvn new widget should fail when its test exists"
         assertFileDoesNotExist "lib/widget-baz.sh"
+        return 0
+    ) || exit 1
+}
+
+# A kind of file the project offers itself, in its own etc/templates, is created from its template too
+
+testNewFromOwnTemplate() {
+    (
+        cd "${workDir}/testproj" || exit 1
+        mkdir -p etc/templates || fail
+        printf '#!/usr/bin/env bash\n# rayvn:new lib/gizmo-${newName}.sh\n_init_${projectName}_${libraryName}() { :; }\n' \
+            > etc/templates/gizmo-template.sh || fail
+        local output; output="${ rayvn new gizmo foo 2>&1; }"
+        rm -r etc/templates || fail # so that the other tests do not see the kind
+        assertContains "Created lib/gizmo-foo.sh" "${ stripAnsi "${output}"; }"
+        assertInFile "_init_testproj_gizmo-foo()" "lib/gizmo-foo.sh"
         return 0
     ) || exit 1
 }

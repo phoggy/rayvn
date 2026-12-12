@@ -58,8 +58,8 @@ SECTION="--+-+-----+-++(-++(---++++(---+( ARGUMENT PARSING )+---)++++---)++-)++-
 
 # rayvn:cli cliSpec
 declare -gA cliSpec=(
-    # Create a new project, library, script or test, or a kind of file a project it depends on offers, from a template.
-    #   TYPE     What to create: a project, script, library or test, or a kind offered by a rayvn project in the current project's flake.nix runtimeDeps, from its etc/templates/TYPE-template.sh.
+    # Create a new project, library, script or test, or a kind of file the project or one it depends on offers, from a template.
+    #   TYPE     What to create: a project, script, library or test, or a kind offered by the current project or a rayvn project in its flake.nix runtimeDeps, from its etc/templates/TYPE-template.sh.
     #   NAME     The name to create.
     #   --local  Skip GitHub repo creation; initialize a local git repo only.
     ['new | create']='new(project|script|library|test|... str --local --help|-h)'
@@ -370,7 +370,7 @@ newCmd() {
     local type=${_args[0]}
     local name=${_args[1]}
     local gitRoot; gitRoot=${ git rev-parse --show-toplevel 2> /dev/null; } || gitRoot=''
-    local templateDir="${rayvnHome}/templates"
+    local templateDir="${rayvnHome}/etc/templates"
     case ${type} in
         project) newProject ;;
         script)  newScript ;;
@@ -1006,20 +1006,20 @@ newTest() {
     show "Created" path "test/${testFileName}"
 }
 
-# Creates a file of a kind offered by a rayvn project the current project depends on: from its
+# Creates a file of a kind offered by the current project, or by a rayvn project it depends on: from its
 # etc/templates/TYPE-template.sh, and, if it has one, a test from TYPE-test-template.sh too.
 
 newFromDependency() {
     [[ -n ${gitRoot} && -f ${gitRoot}/rayvn.pkg ]] ||
         fail "unknown TYPE '${type}': it must be project, script, library or test, or, within a project, a kind" \
-            "that a project it depends on offers"
+            "that it or a project it depends on offers"
     local projectRoot projectName
     getProjectRoot projectRoot projectName
     [[ ${name} =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || fail "NAME must be letters, digits, '-' and '_': ${name}"
 
     local -A kindTemplates=() kindProjects=()
     local -a notFound=()
-    dependencyTemplates "${projectRoot}" kindTemplates kindProjects notFound
+    dependencyTemplates "${projectRoot}" "${projectName}" kindTemplates kindProjects notFound
     if [[ ! -v kindTemplates[${type}] ]]; then
         local kinds="project, script, library, test"
         local kind
@@ -1051,38 +1051,49 @@ newFromDependency() {
     fi
 }
 
-# Finds the kinds of file the rayvn projects in a project's flake.nix runtimeDeps offer: each
-# etc/templates/KIND-template.sh (other than a KIND-test-template.sh, which is KIND's test). A kind with the name of
-# one of rayvn's own, or that two projects offer, fails. A dependency with nothing of its name on PATH, so that it
-# cannot be looked in, is added to notFoundRef. Args: projectRoot kindTemplatesRef kindProjectsRef notFoundRef
+# Finds the kinds of file a project offers itself, and those the rayvn projects in its flake.nix runtimeDeps offer:
+# each etc/templates/KIND-template.sh (other than a KIND-test-template.sh, which is KIND's test). A kind with the name
+# of one of rayvn's own, or that two projects offer, fails. A dependency with nothing of its name on PATH, so that it
+# cannot be looked in, is added to notFoundRef.
+# Args: projectRoot projectName kindTemplatesRef kindProjectsRef notFoundRef
 
 dependencyTemplates() {
-    local projectRoot="$1"
-    local -n _kindTemplatesRef=$2
-    local -n _kindProjectsRef=$3
-    local -n _notFoundRef=$4
+    local projectRoot="$1" projectName="$2"
+    local -n _kindTemplatesRef=$3
+    local -n _kindProjectsRef=$4
+    local -n _notFoundRef=$5
+    [[ ${projectName} == rayvn ]] || _addKindTemplates "${projectRoot}" "${projectName}" # rayvn's are the built-in types
     [[ -f ${projectRoot}/flake.nix ]] || return 0
     require 'rayvn/dependencies'
 
     local -a dependencies=() found=()
     mapfile -t dependencies < <( getLocalFlakeDependencies "${projectRoot}" ) # flake.nix exists, so it cannot fail
-    local dependency homeVar template kind
+    local dependency homeVar
     for dependency in "${dependencies[@]}"; do
-        [[ ${dependency} == rayvn ]] && continue # its templates are the built-in types
+        [[ ${dependency} == rayvn || ${dependency} == "${projectName}" ]] && continue # rayvn's are the built-in types
         type -P -- "${dependency}" > /dev/null || { _notFoundRef+=("${dependency}"); continue; }
         addIfRayvnExecutable "${dependency}" found || continue # not a rayvn project, e.g. typst
         homeVar="${dependency//-/_}Home"
-        for template in "${!homeVar}/etc/templates/"*-template.sh; do
-            [[ -f ${template} && ${template} != *-test-template.sh ]] || continue
-            kind="${ baseName "${template}"; }"
-            kind="${kind%-template.sh}"
-            [[ "|project|script|library|test|" == *"|${kind}|"* ]] &&
-                fail "${dependency} offers a kind with the name of one of rayvn's own: ${kind}"
-            [[ -v _kindTemplatesRef[${kind}] ]] &&
-                fail "two projects offer the kind '${kind}': ${_kindProjectsRef[${kind}]} and ${dependency}"
-            _kindTemplatesRef[${kind}]="${template}"
-            _kindProjectsRef[${kind}]="${dependency}"
-        done
+        _addKindTemplates "${!homeVar}" "${dependency}"
+    done
+}
+
+# Adds the kinds of file a project offers, from its etc/templates, to dependencyTemplates' kindTemplatesRef and
+# kindProjectsRef. Args: projectHome project
+
+_addKindTemplates() {
+    local home="$1" project="$2"
+    local template kind
+    for template in "${home}/etc/templates/"*-template.sh; do
+        [[ -f ${template} && ${template} != *-test-template.sh ]] || continue
+        kind="${ baseName "${template}"; }"
+        kind="${kind%-template.sh}"
+        [[ "|project|script|library|test|" == *"|${kind}|"* ]] &&
+            fail "${project} offers a kind with the name of one of rayvn's own: ${kind}"
+        [[ -v _kindTemplatesRef[${kind}] ]] &&
+            fail "two projects offer the kind '${kind}': ${_kindProjectsRef[${kind}]} and ${project}"
+        _kindTemplatesRef[${kind}]="${template}"
+        _kindProjectsRef[${kind}]="${project}"
     done
 }
 
@@ -1646,13 +1657,13 @@ parseNewArgs() {
 
 newCmdUsage() {
     echo
-    show bold "Create a new project, library, script or test, or a kind of file a project it depends on offers,"
-    show bold "from a template."
+    show bold "Create a new project, library, script or test, or a kind of file the project or one it depends on"
+    show bold "offers, from a template."
     echo
     show "Usage:" bold blue "rayvn new" "TYPE NAME [--local]"
     echo
-    showOption "TYPE" "What to create: a project, script, library or test, or a kind offered by a rayvn" 16
-    showOption "" "project in the current project's flake.nix runtimeDeps, from its" 16
+    showOption "TYPE" "What to create: a project, script, library or test, or a kind offered by the current" 16
+    showOption "" "project or a rayvn project in its flake.nix runtimeDeps, from its" 16
     showOption "" "etc/templates/TYPE-template.sh." 16
     showOption "NAME" "The name to create." 16
     showOption "--local" "Skip GitHub repo creation; initialize a local git repo only." 16
