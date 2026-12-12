@@ -227,5 +227,5 @@ A program's config command: shows, changes or removes the values of its settings
 | `NAME` | VALUE...        Save the setting's value. |
 | `--unset NAME` | Remove the setting's value, so that its default applies. |
 | `--path` | Output the config file's path. |
-| `--edit` | Edit the config file with ${VISUAL:-${EDITOR:-vi}}. |
+| `--edit` | Open the config file in your editor (${VISUAL}, else ${EDITOR}, else vi), first adding a comment describing each setting that has none. |
 {: .usage-table}
