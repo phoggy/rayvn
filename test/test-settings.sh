@@ -14,6 +14,7 @@ main() {
     testGroupKeys
     testBareGroupKeys
     testHandEditsAreKept
+    testUndescribedSettingsAreDescribed
     testEmptyMeansNone
     testUnsetRemovesValueAndDescription
     testPathExpandsTilde
@@ -164,12 +165,30 @@ EOF
     local expected
     expected="# My settings, edited by hand
 
+# How many times to try.
 retries=7
 somethingElse='kept'
 
 # Whether to remind you.
 reminders=false"
-    assertEqual "${expected}" "${ cat "${configFile}"; }" "the file's other lines must be kept, and the value replaced in place"
+    assertEqual "${expected}" "${ cat "${configFile}"; }" "the file's other lines must be kept, and the value replaced in place, described"
+}
+
+# A setting without a description above it, e.g. written by an older version, gets one when it is set again, and every
+# such setting gets one when the file is edited; a comment already above one is kept
+
+testUndescribedSettingsAreDescribed() {
+    _reload new
+    mkdir -p "${configFile%/*}" || fail
+    printf '%s\n' 'retries=4' '' '# mine' 'backupDir=~/b' 'declare -A settings=([a]=1)' > "${configFile}" || fail
+    setConfigValue -p tproj retries 5
+    assertEqual $'# How many times to try.\nretries=5' "${ head -2 "${configFile}"; }"
+    printf '%s\n' 'reminders=true' >> "${configFile}" || fail
+    EDITOR=true configCommand -p tproj --edit
+    assertEqual $'# How many times to try.\nretries=5\n\n# mine\nbackupDir=~/b\n# Each source\'s settings.\ndeclare -A settings=([a]=1)\n# Whether to remind you.\nreminders=true' \
+        "${ cat "${configFile}"; }"
+    EDITOR=true configCommand -p tproj --edit
+    assertEqual 1 "${ grep -c 'Whether to remind you' "${configFile}"; }" "a description must be added once"
 }
 
 testEmptyMeansNone() {

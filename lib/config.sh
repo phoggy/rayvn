@@ -348,7 +348,8 @@ configEnvVars() {
 #   NAME VALUE...        Save the setting's value.
 #   --unset NAME         Remove the setting's value, so that its default applies.
 #   --path               Output the config file's path.
-#   --edit               Edit the config file with ${VISUAL:-${EDITOR:-vi}}.
+#   --edit               Open the config file in your editor (${VISUAL}, else ${EDITOR}, else vi), first adding a
+#                        comment describing each setting that has none.
 
 configCommand() {
     local project="${currentProjectName}"
@@ -359,6 +360,7 @@ configCommand() {
         --edit)
             local file; file="${ _cfgConfigFile "${project}"; }"
             [[ -f ${file} ]] || { withUmask 0077 touch "${file}" || fail "could not create" path "${file}"; }
+            _cfgDescribeSettings "${project}"
             ${VISUAL:-${EDITOR:-vi}} "${file}"
             ;;
         --unset)
@@ -942,12 +944,8 @@ _cfgWriteSetting() {
     local -a texts=() names=() flags=() first=() last=() lines=() out=()
     [[ -f ${file} ]] && _cfgReadStatements "${file}" texts names flags first last lines 2> /dev/null
     local statement; statement="${ _cfgSettingStatement "${project}" "${variable}"; }"
-    local description
-    if [[ ${name} == *.* ]]; then
-        description="${_settingDescription[${project}/${variable}.*]:-${variable} settings}"
-    else
-        description="${_settingDescription[${project}/${name}]:-}"
-    fi
+    local description; description="${ _cfgDescriptionOf "${project}" "${variable}"; }"
+    [[ -z ${description} && ${name} == *.* ]] && description="${variable} settings"
     local comment="# ${description}"
 
     local -i i s placed=0
@@ -963,6 +961,8 @@ _cfgWriteSetting() {
     for (( i = 0; i < ${#lines[@]}; i++ )); do
         if [[ ${skip[${i}]:-} == statement ]]; then
             if [[ -n ${statement} ]]; then
+                # described if it is not already, e.g. as written by an older version
+                [[ -n ${description} ]] && ! { (( ${#out[@]} )) && [[ ${out[-1]} == \#* ]]; } && out+=("${comment}")
                 out+=("${statement}")
             elif (( ${#out[@]} )) && [[ ${out[-1]} == "${comment}" ]]; then
                 unset 'out[-1]' # the description written with it
@@ -984,6 +984,43 @@ _cfgWriteSetting() {
         rm -f "${file}" || fail "could not remove" path "${file}" # nothing is left in it
         return 0
     fi
+    local temp="${file}.new"
+    printf '%s\n' "${out[@]}" > "${temp}" || fail "could not write" path "${temp}"
+    mv "${temp}" "${file}" || fail "could not write" path "${file}"
+}
+
+# Outputs the description of the setting a config file variable holds: the setting of that name, or the group of
+# that name (see defineSetting). Outputs nothing if it is neither. Args: project variable
+
+_cfgDescriptionOf() {
+    local project="$1" variable="$2"
+    echo "${_settingDescription[${project}/${variable}]:-${_settingDescription[${project}/${variable}.*]:-}}"
+}
+
+# Adds a comment describing each setting in a project's config file that has none directly above it, e.g. one written
+# by an older version, or by hand. Every other line stays as it is. Args: project
+
+_cfgDescribeSettings() {
+    local project="$1"
+    local file; file="${ _cfgConfigFile "${project}"; }"
+    [[ -f ${file} ]] || return 0
+    local -a texts=() names=() flags=() first=() last=() lines=() out=()
+    _cfgReadStatements "${file}" texts names flags first last lines 2> /dev/null
+    local -A descriptionAt=()
+    local -i i s added=0
+    local description
+    for (( s = 0; s < ${#names[@]}; s++ )); do
+        description="${ _cfgDescriptionOf "${project}" "${names[s]}"; }"
+        [[ -n ${description} ]] && descriptionAt[${first[s]}]="${description}"
+    done
+    for (( i = 0; i < ${#lines[@]}; i++ )); do
+        if [[ -v descriptionAt[${i}] ]] && ! { (( ${#out[@]} )) && [[ ${out[-1]} == \#* ]]; }; then
+            out+=("# ${descriptionAt[${i}]}")
+            added=1
+        fi
+        out+=("${lines[i]}")
+    done
+    (( added )) || return 0
     local temp="${file}.new"
     printf '%s\n' "${out[@]}" > "${temp}" || fail "could not write" path "${temp}"
     mv "${temp}" "${file}" || fail "could not write" path "${file}"

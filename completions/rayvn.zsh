@@ -111,7 +111,7 @@ _rayvn() {
                     ;;
                 config)
                     _arguments \
-                    '(--edit)'--edit'[Edit the config file.]' \
+                    '(--edit)'--edit'[Open the config file in your editor ($VISUAL, else $EDITOR, else vi), adding a comment describing each setting that has none.]' \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
                     '(--path)'--path'[Output the config file'\''s path.]' \
                     '(--unset)'--unset'[Remove the value of the setting NAME, so that its default applies.]' \
