@@ -4,7 +4,9 @@ title: Home
 nav_order: 1
 ---
 
-# rayvn
+<img class="only-light" src="{{ '/assets/images/rayvn-logo.webp' | relative_url }}" alt="rayvn" width="183">
+<img class="only-dark" src="{{ '/assets/images/rayvn-logo-dark.webp' | relative_url }}" alt="rayvn" width="183">
+{: .page-logo}
 
 rayvn is an SDK for bash 5.3+, enabling you to create and maintain bash programs the way you would in other
 languages:
@@ -14,8 +16,8 @@ languages:
 - run tests and lint
 - try functions interactively in a [rayvn shell](#trying-rayvn-functions)
 - generate and update function doc comments with Claude, and audit them for missing or stale ones
-- generate documentation sites for GitHub Pages from doc comments, like those for [rayvn](https://rayvn.ink/rayvn/),
-  [valt](https://rayvn.ink/valt/) and [wardn](https://rayvn.ink/wardn/)
+- generate documentation sites for GitHub Pages from doc comments, like those for [rayvn](https://rayvn.ink/rayvn/)
+  and [valt](https://rayvn.ink/valt/)
 - release to GitHub, Homebrew and Nix
 
 rayvn also adds what larger programs need, and makes it easy to write polished, high-quality ones, with built-in
@@ -32,8 +34,7 @@ libraries for:
 
 **Why bash?** It is used everywhere, is stable and small, and has been maintained and improved for decades. Programming
 languages come and go, but bash is reliably available: programs written in it can be counted on to work far into the
-future (an important design goal for secure archives and backups created by [valt](https://rayvn.ink/valt/) and
-[wardn](https://rayvn.ink/wardn/)).
+future (an important design goal for secure archives and backups created by [valt](https://rayvn.ink/valt/)).
 
 **Why bash 5.3?** This release added some important performance improvements, most notably the new command substitution
 syntax `${ cmd; }`. The old syntax `$( cmd )` *always* creates a pipe and forks a subshell (the really expensive step)
@@ -198,6 +199,5 @@ working on rayvn itself: their functions are not meant to be called from your sc
 
 ## Related Projects
 
-- [valt](/valt) — public key encryption for files and archives, using age and minisign, with a printable paper key for
-  recovery
-- [wardn](/wardn) — encrypted Bitwarden vault backup and restore, using valt's [secure archives](/valt/api/valt-archive#secure-archives)
+- [valt](/valt) — public key encryption for files, archives and backups, e.g. of a Bitwarden vault, using age and
+  minisign, with a printable paper key for recovery
