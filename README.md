@@ -3,6 +3,8 @@
   <img src="etc/rayvn-logo-light.webp" alt="rayvn" width="183">
 </picture>
 
+<br><br>
+
 rayvn is an SDK for bash 5.3+, enabling you to create and maintain bash programs the way you would in other
 languages:
 
