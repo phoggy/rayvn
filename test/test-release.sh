@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Writing the release version, finding the flake inputs to lock to releases, and reporting why the Linux test failed.
+# Writing the release version, finding the flake inputs to lock to releases, reporting why the Linux test failed, and
+# the Homebrew install test.
 
 main() {
     init "$@"
@@ -9,6 +10,7 @@ main() {
     testOwnFlakeInputs
     testAuditDocsWithoutLibraries
     testLinuxTestFailure
+    testBrewInstallTest
 
     return 0
 }
@@ -87,6 +89,51 @@ testAuditDocsWithoutLibraries() {
     assertEqual 0 $? "a project without libraries must pass: ${output}"
     assertContains 'No libraries' "${output}"
 }
+
+# The Homebrew install test's run is found, and a failed install fails, but not one that GitHub had no runner for
+
+testBrewInstallTest() {
+    local runId output
+    declare -ga ghRuns=()
+    declare -g ghRan=0
+    _startBrewInstallTest alex/demo runId > /dev/null
+    assertEqual 123 "${runId}" "the run's id is found"
+
+    declare -ga ghRuns=('' 'queued ' 'completed success')
+    output="${ ( _checkBrewInstallTest alex/demo 1.2.3 123 ) 2>&1; }"
+    assertEqual 0 $? "a pass must succeed: ${output}"
+    assertContains 'install test passed' "${output}"
+
+    declare -ga ghRuns=('completed failure')
+    output="${ ( _checkBrewInstallTest alex/demo 1.2.3 123 ) 2>&1; }"
+    assertEqual 0 $? "no runner must not fail the release: ${output}"
+    assertContains 'gh run rerun 123 --repo alex/rayvn --failed' "${output}"
+
+    declare -g ghRan=1
+    output="${ ( _checkBrewInstallTest alex/demo 1.2.3 123 ) 2>&1; }"
+    assertNotEqual 0 $? "a failed install must fail"
+    assertContains 'v1.2.3 is released, but the Homebrew install test did not pass' "${output}"
+
+    declare -g ghRan='' # the jobs could not be read
+    assertFalse "an unexplained failure must fail" eval '( _checkBrewInstallTest alex/demo 1.2.3 123 ) &> /dev/null'
+}
+
+# Stand-ins for gh, whose answers about a run are those in ghRuns, in turn (the last one repeats), and for sleep
+
+gh() {
+    case "$1 $2" in
+        'workflow run') echo 'https://github.com/alex/rayvn/actions/runs/123' ;;
+        'run view')
+            echo "${ghRuns[0]}"
+            (( ${#ghRuns[@]} > 1 )) && ghRuns=("${ghRuns[@]:1}")
+            ;;
+        'api '*) echo "${ghRan}" ;;
+        *) fail "unexpected: gh $*" ;;
+    esac
+    return 0
+}
+
+sleep() { :; }
 
 source rayvn.up 'rayvn/test' 'rayvn/release'
 main "$@"

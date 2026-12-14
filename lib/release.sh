@@ -10,8 +10,8 @@
 #   version and release date in rayvn.pkg (and the version in flake.nix), so that the tagged release reports itself as
 #   that release; afterwards rayvn.pkg is marked as the post-release version (VERSION+, no date). Flake inputs that
 #   are the same owner's GitHub projects (e.g. rayvn, for valt) are locked to their latest releases first, before the
-#   tests. Rerunning
-#   the release of a version that rayvn.pkg already holds (an interrupted release) continues it.
+#   tests. Rerunning the release of a version that rayvn.pkg already holds (an interrupted release) continues it. Last,
+#   it waits for a test install with Homebrew on GitHub, and fails if that fails, though the release is out by then.
 #
 # · USAGE
 #
@@ -72,7 +72,8 @@ release() {
     _doRelease "${ghRepo}" "${version}" || fail
     _verifyNixBuild "${ghRepo}" "${version}" || fail
     _updateBrewFormula "${ghRepo}" "${version}" || fail
-    _startBrewInstallTest "${ghRepo}"
+    local brewRunId=''
+    _startBrewInstallTest "${ghRepo}" brewRunId
     _markPostRelease "${version}" || fail
 
     echo
@@ -81,6 +82,8 @@ release() {
     show bold "To use the new release via Nix:"
     echo "nix run github:${ghRepo}"
     echo
+
+    [[ -z ${brewRunId} ]] || _checkBrewInstallTest "${ghRepo}" "${version}" "${brewRunId}"
 }
 
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/release' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
@@ -236,26 +239,41 @@ _checkTestsWorkflow() {
     local url; url="${ gh run view "${runId}" --repo "${ghRepo}" --json url --jq .url; }"
     show "Waiting for" "${url}"
 
-    # Polls the run's status, rather than using 'gh run watch', which also needs its jobs: GitHub's API has failed on
-    # those (HTTP 502) for as long as a run took, while answering for the run. A failed check is tried again.
-
-    local status='' conclusion='' failures=0 started=${SECONDS} run
-    while :; do
-        run="${ gh run view "${runId}" --repo "${ghRepo}" --json status,conclusion \
-            --jq '"\(.status) \(.conclusion)"' 2> /dev/null; }"
-        if [[ -z ${run} ]]; then
-            (( ++failures > 20 )) && fail "could not get the status of the tests workflow run: ${url}"
-        else
-            failures=0
-            read -r status conclusion <<< "${run}"
-            [[ ${status} == completed ]] && break
-        fi
-        (( SECONDS - started > 7200 )) && fail "the tests workflow run did not finish within 2 hours: ${url}"
-        sleep 30
-    done
+    local conclusion=''
+    _waitForWorkflowRun "${ghRepo}" "${runId}" conclusion
+    case $? in
+        1) fail "could not get the status of the tests workflow run: ${url}" ;;
+        2) fail "the tests workflow run did not finish within 2 hours: ${url}" ;;
+    esac
     [[ ${conclusion} == success ]] ||
         fail "the tests workflow did not pass for ${commit:0:7} (${conclusion:-its result could not be read}): ${url}"
     echo "Tests workflow passed. ${successCheckMark}"
+}
+
+# Waits for a GitHub Actions run to finish and sets conclusionRef to its conclusion, e.g. success. Returns 1 if its
+# status could not be read, or 2 if it did not finish within 2 hours. Args: ghRepo runId conclusionRef
+#
+# Polls the run's status, rather than using 'gh run watch', which also needs its jobs: GitHub's API has failed on those
+# (HTTP 502) for as long as a run took, while answering for the run. A failed check is tried again.
+
+_waitForWorkflowRun() {
+    local ghRepo="$1" runId="$2"
+    local -n _wwrConclusionRef=$3
+    local _wwrStatus='' _wwrResult='' _wwrRun _wwrFailures=0 _wwrStarted=${SECONDS}
+    _wwrConclusionRef=''
+    while :; do
+        _wwrRun="${ gh run view "${runId}" --repo "${ghRepo}" --json status,conclusion \
+            --jq '"\(.status) \(.conclusion)"' 2> /dev/null; }"
+        if [[ -z ${_wwrRun} ]]; then
+            (( ++_wwrFailures > 20 )) && return 1
+        else
+            _wwrFailures=0
+            read -r _wwrStatus _wwrResult <<< "${_wwrRun}"
+            [[ ${_wwrStatus} == completed ]] && { _wwrConclusionRef="${_wwrResult}"; return 0; }
+        fi
+        (( SECONDS - _wwrStarted > 7200 )) && return 2
+        sleep 30
+    done
 }
 
 _updateFlakeDeps() {
@@ -547,17 +565,53 @@ _validatePkgFile() {
 }
 
 # Starts rayvn's Homebrew install workflow (.github/workflows/brew.yml in the owner's rayvn repo), which installs the
-# released formulas from the tap on Apple Silicon and Intel Macs and runs them, and shows where to see its result. The
-# release is out by then, so a failure to start it is only a warning.
+# released formulas from the tap on an Apple Silicon Mac and runs them, and sets runIdRef to the id of its run (see
+# _checkBrewInstallTest). The release is out by then, so a failure to start it is only a warning, and runIdRef is empty.
+# Args: ghRepo runIdRef
 
 _startBrewInstallTest() {
     local rayvnRepo="${1%%/*}/rayvn"
+    local -n _sbtRunIdRef=$2
+    local _sbtOutput
+    _sbtRunIdRef=''
     showHeader "Starting the Homebrew install test"
-    if gh workflow run brew.yml --repo "${rayvnRepo}" > /dev/null 2>&1; then
-        show "See its result at" "https://github.com/${rayvnRepo}/actions/workflows/brew.yml"
-    else
+    if ! _sbtOutput="${ gh workflow run brew.yml --repo "${rayvnRepo}" 2>&1; }"; then
         show warning "Could not start the Homebrew install test (brew.yml in ${rayvnRepo})."
+    elif [[ ${_sbtOutput} =~ /actions/runs/([0-9]+) ]]; then # older versions of gh do not say
+        _sbtRunIdRef="${BASH_REMATCH[1]}"
+        show "Started" url "https://github.com/${rayvnRepo}/actions/runs/${_sbtRunIdRef}"
+    else
+        show "See its result at" url "https://github.com/${rayvnRepo}/actions/workflows/brew.yml"
     fi
+}
+
+# Waits for the run of the Homebrew install test and reports its result. Fails if the test failed, since users then
+# cannot install the release with Homebrew. A run that never got a runner, or whose result could not be read, says
+# nothing about the release, so is only a warning. Args: ghRepo version runId
+
+_checkBrewInstallTest() {
+    local rayvnRepo="${1%%/*}/rayvn" version="$2" runId="$3"
+    local url="https://github.com/${rayvnRepo}/actions/runs/${runId}"
+    showHeader "Waiting for the Homebrew install test"
+    show "The release is out, so this can be interrupted:" url "${url}"
+
+    local conclusion=''
+    if ! _waitForWorkflowRun "${rayvnRepo}" "${runId}" conclusion; then
+        show warning "Could not get the result of the Homebrew install test. See" url "${url}"
+        return 0
+    fi
+    [[ ${conclusion} == success ]] && { echo "Homebrew install test passed. ${successCheckMark}"; return 0; }
+
+    # GitHub marks a run failed when it has no runner for a job, which is then cancelled, with no runner's name
+    local ran
+    ran="${ gh api "repos/${rayvnRepo}/actions/runs/${runId}/jobs" \
+        --jq '[.jobs[] | select(.conclusion != "success" and (.runner_name // "") != "")] | length' 2> /dev/null; }"
+    if [[ ${ran} == 0 ]]; then
+        show warning "The Homebrew install test did not run, as GitHub had no Mac free. Run it again with:"
+        echo "gh run rerun ${runId} --repo ${rayvnRepo} --failed"
+        return 0
+    fi
+    fail "v${version} is released, but the Homebrew install test did not pass (${conclusion}): ${url}"
 }
 
 _updateBrewFormula() {
