@@ -7,6 +7,7 @@ main() {
 
     testWriteReleaseVersion
     testOwnFlakeInputs
+    testAuditDocsWithoutLibraries
     testLinuxTestFailure
 
     return 0
@@ -76,6 +77,15 @@ testLinuxTestFailure() {
     assertEqual 'Docker stopped while the Linux tests ran' "${ _linuxTestFailure "${dir}/with-reason.log"; }"
     assertEqual '' "${ _linuxTestFailure "${dir}/without-reason.log"; }"
     assertEqual '' "${ _linuxTestFailure "${dir}/missing.log"; }" "a missing log gives no reason"
+}
+
+# A project with no libraries has no docs to audit, which must not stop its release
+
+testAuditDocsWithoutLibraries() {
+    local dir; dir="${ makeTempDir; }"
+    local output; output="${ ( cd "${dir}" && _auditDocs demo ) 2>&1; }"
+    assertEqual 0 $? "a project without libraries must pass: ${output}"
+    assertContains 'No libraries' "${output}"
 }
 
 source rayvn.up 'rayvn/test' 'rayvn/release'

@@ -564,6 +564,9 @@ _showPagesSetupInstructions() {
 #   packages such as coreutils map to that package). Reports missing entries and portability issues, and runs project deps plugins
 #   (plugins/*-plugin.sh). Files are only changed in fix mode. Returns non-zero if any problem is left unfixed.
 #
+#   Commands in rayvn.pkg's optionalCommands array, e.g. optionalCommands=(bw), need not be in flake.nix: those that only
+#   part of the project uses, and that it asks for when they are missing (see requireCommand).
+#
 # · ARGS
 #
 #   projectName (string)  Name of the rayvn project to scan (e.g. 'valt', 'rayvn').
@@ -640,8 +643,22 @@ findDependencies() {
         # Load nixBinaryMap from rayvn.pkg (maps nixPkgName → binary name).
         # sourceConfigFile uses declare -g, so unset the local first to avoid shadowing.
         local pkgFile="${projectRoot}/rayvn.pkg"
-        unset nixBinaryMap
+        unset nixBinaryMap optionalCommands
         [[ -f "${pkgFile}" ]] && sourceConfigFile "${pkgFile}"
+
+        # Leave out the commands that rayvn.pkg says are optional
+        if (( ${#optionalCommands[@]} )); then
+            local -a requiredBins=() optionalBins=()
+            for word in "${confirmedBins[@]}"; do
+                if memberOf "${word}" optionalCommands; then
+                    optionalBins+=("${word}")
+                else
+                    requiredBins+=("${word}")
+                fi
+            done
+            confirmedBins=("${requiredBins[@]}")
+            (( ${#optionalBins[@]} )) && show "Optional, so not needed in flake.nix:" primary "${optionalBins[*]}"
+        fi
 
         # Build reverse map: binary name → nix package name (default: the package that provides it, e.g. coreutils, else the
         # same name)
@@ -695,7 +712,7 @@ findDependencies() {
             local -a missingList=()
             for nixN in "${missingPkgs[@]}"; do missingList+=("pkgs.${nixN} (for ${missingFor[${nixN}]})"); done
             showList "${missingList[@]}"
-            show nl "Add them with" primary "rayvn deps --fix ${projectName}" glue ", or map or exclude a command in rayvn.pkg."
+            show nl "Add them with" primary "rayvn deps --fix ${projectName}" glue ", or in rayvn.pkg, map a command with nixBinaryMap or list it in optionalCommands."
             echo
             (( problems++ ))
         fi

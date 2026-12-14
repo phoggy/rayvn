@@ -115,6 +115,10 @@ _runLint() {
 _auditDocs() {
     local project="$1"
     showHeader "Auditing documentation"
+    if ! compgen -G 'lib/*.sh' > /dev/null; then # e.g. a project that is only a command
+        echo "No libraries, so no docs to audit."
+        return 0
+    fi
     auditDocs --release "${project}"
 }
 

@@ -13,6 +13,7 @@ main() {
     testDepsProjectRootFound
     testDepsProjectRootMissing
     testFindDependenciesReportsOnly
+    testFindDependenciesOptionalCommands
     testFindDependenciesFix
     testExtractCommandsSkipsCaseLabels
 }
@@ -197,6 +198,20 @@ testFindDependenciesReportsOnly() {
     [[ ${output} != *"'awk' found"* ]] || fail "message text must not be reported as awk: ${output}"
     local after; readFile "${dir}/flake.nix" after
     assertEqual "${before}" "${after}" "flake.nix must not change without --fix"
+}
+
+# Commands in rayvn.pkg's optionalCommands are named but not reported as missing; others still are
+
+testFindDependenciesOptionalCommands() {
+    local root; _newDepsFixtureProject root
+    printf 'declare -a optionalCommands=(jq)\n' >> "${root}/rayvn.pkg"
+
+    local result; result=${ stripAnsi "${ findDependencies depsfixture 2>&1; }"; }
+    assertContains 'Optional, so not needed in flake.nix: jq' "${result}" "names the optional command"
+    [[ ${result} != *'pkgs.jq'* ]] || fail "an optional command should not be reported as missing"
+    assertContains 'pkgs.coreutils (for sha1sum)' "${result}" "still reports a command that is not optional"
+
+    rm -rf "${root}"
 }
 
 testFindDependenciesFix() {
