@@ -97,6 +97,10 @@ Call functions at its prompt to see what they do. Its prompt and the terminal's 
 as `fail` exit, so one that fails ends the rayvn shell rather than yours, and you are back in your own shell, told why;
 `exit` or ctrl-d leaves it too.
 
+To try a program as a new user would, without touching your own config, give the shell a temporary home with
+`--temp-home` (`-T`): a new, empty `HOME`, with the XDG directories in it, deleted when the shell ends. Use `--keep-home`
+(`-k`) instead to keep it afterwards, e.g. to look at what the program wrote; the shell says where it is.
+
 Use `rayvn functions <library>` to list functions in a library. The unqualified name is ok here, so
 `rayvn functions prompt` works.
 

@@ -194,6 +194,8 @@ _rayvn() {
                 shell)
                     _arguments \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
+                    '(--keep-home -k)'{--keep-home,-k}'[Use a temporary home as --temp-home does, but keep it when the shell ends, and say where it is.]' \
+                    '(--temp-home -T)'{--temp-home,-T}'[Use a new, empty home directory (HOME and the XDG directories), e.g. to try a program as a new user would, without touching your own config. Your ~/.bashrc still runs first, with your own home, and your rayvn theme is copied. It is deleted when the shell ends.]' \
                     '(--tty -t)'{--tty,-t}'[Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the debug output of a script run with '\''--debug-tty .'\'' appears here.]' \
                     '*:LIBRARY...:'
                     ;;

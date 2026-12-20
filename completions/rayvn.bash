@@ -125,7 +125,7 @@ __rayvnComplete() {
                     (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 shell)
-                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --tty -h -t" -- "${cur}")); return; }
+                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --keep-home --temp-home --tty -h -k -t -T" -- "${cur}")); return; }
                     local _relIdx=$(( cword - 2 ))
                     ;;
                 test)

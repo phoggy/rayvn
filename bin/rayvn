@@ -209,8 +209,10 @@ declare -gA cliSpec=(
     # returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt starts with rayvn. (If
     # you instead source rayvn.up into your own shell, ctrl-c still just cancels the command line, but a fail exits it.)
     #   LIBRARY...  Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded.
-    #   --tty       Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the debug output of a script run with '--debug-tty .' appears here.
-    ['shell']='shell(--tty|-t --help|-h *)'
+    #   --tty        Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the debug output of a script run with '--debug-tty .' appears here.
+    #   --temp-home  Use a new, empty home directory (HOME and the XDG directories), e.g. to try a program as a new user would, without touching your own config. Your ~/.bashrc still runs first, with your own home, and your rayvn theme is copied. It is deleted when the shell ends.
+    #   --keep-home  Use a temporary home as --temp-home does, but keep it when the shell ends, and say where it is.
+    ['shell']='shell(--tty|-t --temp-home|-T --keep-home|-k --help|-h *)'
 
     # Stake a claim on a project name on rayvn central.
     #   NAME  The project name to register.
@@ -654,6 +656,19 @@ shellCmd() {
     [[ -n ${libraries} ]] && title+=": ${libraries}"
     local dir; dir="${ makeTempDir; }"
     local rcFile="${dir}/rc" exitFile="${dir}/exited"
+    local home="${HOME}" keepHome=${_opts['keep-home']:-0} tempHome=0 useHome=''
+    if (( _opts['temp-home'] || keepHome )); then
+        tempHome=1
+        _makeShellHome home
+        title+=" (temporary home)"
+
+        # Set after your .bashrc runs, which may need your own home (e.g. to source files from it), and before rayvn
+        # loads, so that its config, and that of what you run, is in the temporary one
+
+        local q; q="${ printf '%q' "${home}"; }"
+        useHome="export HOME=${q} XDG_CONFIG_HOME=${q}/.config XDG_DATA_HOME=${q}/.local/share"
+        useHome+=" XDG_STATE_HOME=${q}/.local/state XDG_CACHE_HOME=${q}/.cache"
+    fi
 
     # The prompt starts with 'rayvn' in italic blue (plain without color), each escape sequence in \[ \] so that bash
     # does not count it in the prompt's width
@@ -677,6 +692,7 @@ shellCmd() {
     # lint-skip-start (a script)
     cat > "${rcFile}" << EOF || fail
 [[ -f ~/.bashrc ]] && source ~/.bashrc
+${useHome}
 ${sourceLine} || exit
 _rayvnShellExited() { local frames=("\${FUNCNAME[@]:2}"); printf '%s\n' "\${frames[@]}" > "\${RAYVN_SHELL_EXIT_FILE}"; }
 addExitHandler _rayvnShellExited
@@ -686,9 +702,14 @@ EOF
 
     show "Starting a rayvn shell, with" bold literal "${loaded}" glue "; use" bold "exit" "or" bold "ctrl-d" \
          "to return to your own."
+    if (( tempHome )); then
+        local whenDone='deleted when the shell ends'
+        (( keepHome )) && whenDone='kept when the shell ends'
+        show "Its home is a new, empty directory, ${whenDone}:" path "${home}"
+    fi
     if (( _opts['tty'] )); then
         local ttyPath; ttyPath="${ tty; }" || fail "--tty needs a terminal"
-        echo "${ttyPath}" > "${HOME}/.debug.tty" || fail "could not write" path "${HOME}/.debug.tty"
+        echo "${ttyPath}" > "${home}/.debug.tty" || fail "could not write" path "${home}/.debug.tty"
         show "This is now the debug terminal: run a script with" bold "--debug-tty ." "to see its debug output here."
     fi
     echo
@@ -718,11 +739,29 @@ EOF
     else
         show warning "The rayvn shell ended (status ${status}) before it started; back in your own."
     fi
+    if (( keepHome )); then
+        show "Kept its home:" path "${home}"
+    elif (( tempHome )); then
+        rm -rf -- "${home}" || warn "could not delete its home:" path "${home}"
+    fi
     (( ${#frames[@]} )) || [[ ! -f ${exitFile} ]] && return ${status} # else exit at the prompt: its status is not ours
     return 0
 }
 
 SECTION="--+-+-----+-++(-++(---++++(---+( IMPLEMENTATION )+---)++++---)++-)++-+------+-+--"
+
+# Makes a home for 'rayvn shell --temp-home', setting the named var to its path: outside the session temp directory,
+# which goes when rayvn exits, so that --keep-home can keep it. Your rayvn theme is copied, so that colors are as in
+# your own shell rather than rayvn asking for a theme. Args: homeVar
+
+_makeShellHome() {
+    local -n shellHomeRef=$1
+    local tmp="${TMPDIR:-/tmp}"
+    shellHomeRef="${ mktemp -d "${tmp%/}/rayvn-home.XXXXXX"; }" || fail "could not make a temporary home"
+    ensureDir "${shellHomeRef}/.config/rayvn"
+    local themeFile; themeFile="${ configDirPath -p rayvn current.theme; }"
+    [[ -f ${themeFile} ]] && { cp "${themeFile}" "${shellHomeRef}/.config/rayvn/" || fail; }
+}
 
 printProject() {
     local projectName="$1"
@@ -1891,6 +1930,10 @@ parseShellArgs() {
         case "$1" in
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
+            --keep-home | -k) _opts+=(['keep-home']="1"); shift ;;
+            --keep-home=*) fail "--keep-home does not accept a value" ;;
+            --temp-home | -T) _opts+=(['temp-home']="1"); shift ;;
+            --temp-home=*) fail "--temp-home does not accept a value" ;;
             --tty | -t) _opts+=(['tty']="1"); shift ;;
             --tty=*) fail "--tty does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
@@ -1907,12 +1950,19 @@ shellCmdUsage() {
     show bold "starts with rayvn. (If you instead source rayvn.up into your own shell, ctrl-c still just cancels"
     show bold "the command line, but a fail exits it.)"
     echo
-    show "Usage:" bold blue "rayvn shell" "[LIBRARY...] [-t]"
+    show "Usage:" bold blue "rayvn shell" "[LIBRARY...] [-k] [-T] [-t]"
     echo
-    showOption "LIBRARY..." "Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded." 16
-    showOption "-t, --tty" "Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the" 16
-    showOption "" "debug output of a script run with '--debug-tty .' appears here." 16
-    showOption "-h, --help" "Print this help message." 16
+    showOption "LIBRARY..." "Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always" 21
+    showOption "" "loaded." 21
+    showOption "-t, --tty" "Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that" 21
+    showOption "" "the debug output of a script run with '--debug-tty .' appears here." 21
+    showOption "-T, --temp-home" "Use a new, empty home directory (HOME and the XDG directories), e.g. to try a" 21
+    showOption "" "program as a new user would, without touching your own config. Your ~/.bashrc" 21
+    showOption "" "still runs first, with your own home, and your rayvn theme is copied. It is" 21
+    showOption "" "deleted when the shell ends." 21
+    showOption "-k, --keep-home" "Use a temporary home as --temp-home does, but keep it when the shell ends, and" 21
+    showOption "" "say where it is." 21
+    showOption "-h, --help" "Print this help message." 21
     declare -F shellCmdUsageExtra > /dev/null && shellCmdUsageExtra
     bye "$@"
 }

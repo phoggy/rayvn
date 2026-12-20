@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Tests for prompt.sh public functions: request, secureRequest, confirm, choose
+# Tests for prompt.sh public functions: request, secureRequest, confirm, choose, countdown, waitFor
 #
 # Uses rayvnTest_ModifiableFunctions=1 to override terminal functions with mocks,
 # and startInputSimulation/stopInputSimulation to inject keystrokes via stdinFd.
@@ -39,6 +39,19 @@ main() {
     testChooseStartIndex
     testChooseEscapeCancel
     testChooseTimeout
+
+    # countdown tests
+    testCountdownEnterGoesAhead
+    testCountdownEscapeCancels
+    testCountdownGoesAheadAtZero
+    testCountdownArrowsDoNotRestart
+
+    # waitFor tests
+    testWaitForCheckSucceeds
+    testWaitForTimeout
+    testWaitForEscapeCancels
+    testWaitForIgnoresEnter
+    testTimeLeftFormats
 
     # choose layout calculation tests
     testRowsPerItem
@@ -315,6 +328,126 @@ testConfirmTimeout() {
         stopInputSimulation
         assertEqual "124" "${exitCode}" "confirm timeout: exit code"
     ) || exit 1
+}
+
+# --- countdown tests ---
+
+testCountdownEnterGoesAhead() {
+    (
+        local exitCode start=${EPOCHSECONDS}
+        startInputSimulation $'\n'
+        countdown "Opening the page" 30
+        exitCode=$?
+        stopInputSimulation
+        assertEqual "0" "${exitCode}" "countdown enter: exit code"
+        (( EPOCHSECONDS - start < 10 )) || fail "countdown enter: must go ahead at once, not wait for the count"
+    ) || exit 1
+}
+
+testCountdownEscapeCancels() {
+    (
+        local exitCode
+        startInputSimulation $'\e'
+        countdown "Opening the page" 30
+        exitCode=$?
+        stopInputSimulation
+        assertEqual "130" "${exitCode}" "countdown escape: exit code"
+    ) || exit 1
+}
+
+testCountdownGoesAheadAtZero() {
+    (
+        local exitCode
+        startInputSimulation ''
+        countdown "Opening the page" 1
+        exitCode=$?
+        stopInputSimulation
+        assertEqual "0" "${exitCode}" "countdown at zero: exit code (goes ahead, not a timeout)"
+    ) || exit 1
+}
+
+testCountdownArrowsDoNotRestart() {
+    (
+        local exitCode start=${EPOCHSECONDS}
+        startInputSimulation $'\e[A\e[B'
+        countdown "Opening the page" 2
+        exitCode=$?
+        stopInputSimulation
+        assertEqual "0" "${exitCode}" "countdown arrows: exit code"
+        (( EPOCHSECONDS - start < 6 )) || fail "countdown arrows: must not restart the count"
+    ) || exit 1
+}
+
+# --- waitFor tests ---
+
+# A waitFor check that succeeds on its second call, setting the named var
+
+_secondCallSucceeds() {
+    local -n foundRef=$1
+    (( ++_checkCalls >= 2 )) || return 1
+    foundRef='found it'
+}
+
+testWaitForCheckSucceeds() {
+    (
+        local exitCode found='' _checkCalls=0
+        startInputSimulation ''
+        waitFor "Waiting" 30 '✔' _secondCallSucceeds found
+        exitCode=$?
+        stopInputSimulation
+        assertEqual "0" "${exitCode}" "waitFor success: exit code"
+        assertEqual 'found it' "${found}" "waitFor success: the check sets the caller's variable"
+        assertEqual 2 ${_checkCalls} "waitFor success: checks until it succeeds"
+    ) || exit 1
+}
+
+testWaitForTimeout() {
+    (
+        local exitCode
+        startInputSimulation ''
+        waitFor "Waiting" 1 '✔' false
+        exitCode=$?
+        stopInputSimulation
+        assertEqual "124" "${exitCode}" "waitFor timeout: exit code"
+    ) || exit 1
+}
+
+testWaitForEscapeCancels() {
+    (
+        local exitCode
+        startInputSimulation $'\e'
+        waitFor "Waiting" 30 '✔' false
+        exitCode=$?
+        stopInputSimulation
+        assertEqual "130" "${exitCode}" "waitFor escape: exit code"
+    ) || exit 1
+}
+
+testWaitForIgnoresEnter() {
+    (
+        local exitCode
+        startInputSimulation $'\n'
+        waitFor "Waiting" 1 '✔' false
+        exitCode=$?
+        stopInputSimulation
+        assertEqual "124" "${exitCode}" "waitFor enter: must not end the wait"
+    ) || exit 1
+}
+
+# The time left, in the form the whole time calls for: seconds, minutes, hours or days
+
+testTimeLeftFormats() {
+    local left
+    _promptTimeLeft 5 5 left; assertEqual '5s' "${left}" "time left: seconds"
+    _promptTimeLeft 60 60 left; assertEqual '60s' "${left}" "time left: a minute, as seconds"
+    _promptTimeLeft 90 90 left; assertEqual '1:30' "${left}" "time left: minutes"
+    _promptTimeLeft 5 90 left; assertEqual '0:05' "${left}" "time left: minutes, near the end"
+    _promptTimeLeft 3600 3600 left; assertEqual '60:00' "${left}" "time left: an hour, as minutes"
+    _promptTimeLeft 7200 7200 left; assertEqual '2:00:00' "${left}" "time left: hours"
+    _promptTimeLeft 59 7200 left; assertEqual '0:00:59' "${left}" "time left: hours, near the end"
+    _promptTimeLeft 86400 86400 left; assertEqual '24:00:00' "${left}" "time left: a day, as hours"
+    _promptTimeLeft 273600 273600 left; assertEqual '3d 04:00:00' "${left}" "time left: days"
+    _promptTimeLeft 61 273600 left; assertEqual '0d 00:01:01' "${left}" "time left: days, near the end"
 }
 
 # --- choose tests ---

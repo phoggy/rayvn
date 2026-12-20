@@ -224,6 +224,87 @@ choose() {
             --init _chooseInit --paint _choosePaint --up _chooseUp --down _chooseDown --success _arrowPromptSuccess
 }
 
+# ◇ Count down before doing something, so that the user can read what is about to happen and stop it: Enter goes ahead
+#   at once, ESC cancels, and when the count reaches zero it goes ahead. Use it rather than asking, when running the
+#   command was itself the request (e.g. a page about to open in a browser), but the user should see what was shown
+#   first.
+#
+# · USAGE
+#
+#   countdown [-n] prompt [seconds] [doneLabel]
+#
+#   -n                  Suppress trailing newline on completion.
+#   prompt (string)     Displayed prompt text: what is about to happen, e.g. 'Opening the page in your browser'.
+#   seconds (int)       Seconds to count down from (default: 10); shown in days, hours or minutes when large enough
+#                       (see waitFor).
+#   doneLabel (string)  Shown after the prompt in place of the count when it goes ahead (default: 'now').
+#
+# · RETURNS
+#
+#   0    go ahead (Enter, or the count reached zero)
+#   130  user canceled (ESC pressed)
+#
+# · EXAMPLE
+#
+#   countdown "Opening the page in your browser" || return 0
+#   openUrl "${url}"
+
+countdown() {
+    parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
+    local prompt="$1"
+    local seconds="${2:-10}"
+    _timedPromptDoneLabel="${3:-now}"
+    _timedPromptFormat='in %s'
+    _timedPromptMinimum=1 # it goes ahead as the count reaches zero, so 0 is never seen
+    _prompt --prompt "${prompt}" --hint 'Enter to go ahead now, ESC to cancel' --result _timedPromptResult \
+            --reserveRows 2 --timeout "${seconds}" --timeoutSucceeds \
+            --init _timedPromptInit --paint _timedPromptPaint --tick _timedPromptPaint --success _timedPromptSuccess
+}
+
+# ◇ Wait for something to happen, e.g. a file to appear, showing the time left (minutes and seconds) until it gives up,
+#   and letting the user stop waiting with ESC. Like countdown, but it ends when a check succeeds, and running out of
+#   time is a timeout. Enter does nothing.
+#
+# · USAGE
+#
+#   waitFor [-n] prompt seconds doneLabel checkFunction [...]
+#
+#   -n                      Suppress trailing newline on completion.
+#   prompt (string)         Displayed prompt text: what is awaited, e.g. 'Waiting for your key info'.
+#   seconds (int)           Seconds to wait before giving up. The time left is shown as seconds (45s), or minutes,
+#                           hours and days when the wait is long enough for them (1:30, 2:00:00, 3d 04:00:00), in
+#                           the same form throughout.
+#   doneLabel (string)      Shown after the prompt in place of the time left when the check succeeds, e.g. '✔'.
+#   checkFunction (fnRef)   Function called about twice a second, with the remaining args, until it succeeds. It must
+#                           return at once, and runs in the caller's shell, so it can set the caller's variables (e.g.
+#                           through a nameref arg: one not named prompt, seconds or key, which waitFor uses).
+#   [...] (string)          Arguments for checkFunction.
+#
+# · RETURNS
+#
+#   0    the check succeeded
+#   124  timeout: the time ran out first
+#   130  user canceled (ESC pressed)
+#
+# · EXAMPLE
+#
+#   local file=''
+#   waitFor "Waiting for the download" 600 '✔' findDownload "${dir}" file || return 1
+#   echo "Downloaded ${file}"
+
+waitFor() {
+    parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
+    local prompt="$1"
+    local seconds="$2"
+    _timedPromptDoneLabel="$3"
+    _timedPromptFormat='%s left'
+    _timedPromptMinimum=0
+    _waitForCheck=("${@:4}")
+    _prompt --prompt "${prompt}" --hint 'ESC to stop waiting' --result _timedPromptResult \
+            --reserveRows 2 --timeout "${seconds}" --ignoreEnter \
+            --init _timedPromptInit --paint _timedPromptPaint --tick _waitForTick --success _timedPromptSuccess
+}
+
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/prompt' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_prompt() {
@@ -262,6 +343,15 @@ _init_rayvn_prompt() {
     declare -g _promptChoiceIndex
     declare -g _promptFinalizeArg
     declare -g _promptShowResult
+    declare -g _promptTimeoutSucceeds
+    declare -g _timedPromptResult
+    declare -g _timedPromptDoneLabel
+    declare -g _timedPromptFormat
+    declare -g _timedPromptMinimum
+    declare -g _timedPromptShown
+    declare -g _promptIgnoreEnter
+    declare -g _promptDone
+    declare -ga _waitForCheck
 
     # Callback functions
 
@@ -272,6 +362,7 @@ _init_rayvn_prompt() {
     declare -g _promptLeftKeyFunction
     declare -g _promptRightKeyFunction
     declare -g _promptSuccessFunction
+    declare -g _promptTickFunction
 
     # Internal state
 
@@ -312,6 +403,9 @@ _prompt() {
     _promptNumberChoices=0
     _promptChoiceIndex=0
     _promptShowResult=1
+    _promptTimeoutSucceeds=0
+    _promptIgnoreEnter=0
+    _promptDone=0
 
     # Set Callback function defaults
 
@@ -322,6 +416,7 @@ _prompt() {
     _promptLeftKeyFunction=
     _promptRightKeyFunction=
     _promptSuccessFunction=
+    _promptTickFunction=
 
     # Set internal state defaults
 
@@ -348,6 +443,9 @@ _prompt() {
             --init) shift; _promptInitFunction="$1" ;;
             --paint) shift; _promptPaintFunction="$1" ;;
             --success) shift; _promptSuccessFunction="$1" ;;
+            --tick) shift; _promptTickFunction="$1" ;; # called about twice a second while waiting
+            --timeoutSucceeds) _promptTimeoutSucceeds=1 ;; # the timeout is success, not a cancel
+            --ignoreEnter) _promptIgnoreEnter=1 ;; # only the tick function (setting _promptDone) succeeds
             --result) shift; _promptResultVarName="$1" ;;
             --reserveRows) shift; _promptReserveRows="$1" ;;
             --up) shift; _promptUpKeyFunction="$1" ;;
@@ -372,8 +470,9 @@ _prompt() {
     [[ -n ${_promptSuccessFunction} ]] || fail "success function is required"
     [[ -n ${_promptResultVarName} ]] || fail "result var name is required"
 
-    # Prepare and execute
+    # Prepare and execute. The timer starts before the first paint, for a prompt that shows the time left.
 
+    SECONDS=0
     _preparePrompt
     _executePrompt
 }
@@ -482,7 +581,9 @@ _executePrompt() {
 
             case "${key}" in
                 '' | $'\n' | $'\r') # Enter
-                    if (( _promptCancelOnEmpty )) && [[ -z "${_promptInput// /}" ]]; then
+                    if (( _promptIgnoreEnter )); then
+                        :
+                    elif (( _promptCancelOnEmpty )) && [[ -z "${_promptInput// /}" ]]; then
                         _finalizePrompt _promptCanceledMsgEmpty italic warning
                         return "${_promptCanceledOnEmptyError}"
                     else
@@ -501,7 +602,7 @@ _executePrompt() {
                         'r') [[ -v _promptRightKeyFunction ]] && ${_promptRightKeyFunction} ;; # right arrow
                         *) ;; # ignore others
                     esac
-                    SECONDS=0 # Reset timer
+                    (( _promptTimeoutSucceeds )) || SECONDS=0 # Reset timer, unless it is a countdown
                 else
                     _finalizePrompt _promptCanceledMsgEsc italic warning
                     return "${_promptCanceledOnEscError}"
@@ -526,7 +627,10 @@ _executePrompt() {
             esac
         fi
 
-        _hasPromptTimerExpired && return "${_promptCanceledOnTimeoutError}"
+        if _hasPromptTimerExpired; then
+            (( _promptTimeoutSucceeds || _promptDone )) && return 0
+            return "${_promptCanceledOnTimeoutError}"
+        fi
     done
 }
 
@@ -599,12 +703,18 @@ _clearHint() {
 }
 
 _hasPromptTimerExpired() {
-    if (( ++_promptTimeoutCheckCount >= 10 )); then
+    if (( ++_promptTimeoutCheckCount >= 5 )); then # about twice a second, so that a shown time left skips no second
         if (( SECONDS >= _promptTimeoutSeconds )); then
-            _finalizePrompt _promptCanceledMsgTimeout italic warning
+            if (( _promptTimeoutSucceeds )); then
+                ${_promptSuccessFunction}
+            else
+                _finalizePrompt _promptCanceledMsgTimeout italic warning
+            fi
             return 0
         fi
         _promptTimeoutCheckCount=0
+        [[ -n ${_promptTickFunction} ]] && ${_promptTickFunction}
+        (( _promptDone )) && return 0 # the tick function succeeded
     fi
     return ${_promptCanceledOnTimeoutError}
 }
@@ -659,8 +769,9 @@ _finalizePrompt() {
         fi
     fi
 
-    # Restore terminal settings
+    # Restore terminal settings, and the cursor if the prompt hid it (choices, hidden input, countdown, waitFor)
 
+    cursorShow
     [[ -t ${stdinFd} ]] && stty "${_originalStty}"
 }
 
@@ -831,4 +942,60 @@ _chooseDown() {
     _choosePaint
 }
 
+SECTION="--+-+-----+-++(-++(---++++(---+( countdown() and waitFor() support )+---)++++---)++-)++-+------+-+--"
 
+_timedPromptInit() {
+    _promptClearHint=0 # the hint stays, after the time
+    _timedPromptShown=''
+    cursorHide # nothing is typed, and a cursor jumping about as the time is painted is distracting
+}
+
+# Paints the time left after the prompt, in _timedPromptFormat (e.g. 'in %s'), never below _timedPromptMinimum
+
+_timedPromptPaint() {
+    local remaining=$(( _promptTimeoutSeconds - SECONDS ))
+    (( remaining < _timedPromptMinimum )) && remaining=${_timedPromptMinimum}
+    local left time; _promptTimeLeft ${remaining} ${_promptTimeoutSeconds} left
+    printf -v time "${_timedPromptFormat}" "${left}"
+    [[ ${time} == "${_timedPromptShown}" ]] && return 0 # unchanged since the last paint
+    _timedPromptShown="${time}"
+    cursorTo "${_promptRow}" "${_promptCol}"
+    builtin echo -n "${ show -n bold "${time}"; }${_promptHint} " >&${ttyFd}
+    eraseToEndOfLine
+}
+
+# Sets the named var to a time left in seconds, as the whole time calls for, so that its form does not change as it
+# counts down: 45s, else 1:30, else 2:00:00, else 3d 04:00:00. A unit is used once the whole time is more than one of
+# it, so that an hour counts down from 60:00, not 1:00:00. Args: seconds totalSeconds resultVar
+
+_promptTimeLeft() {
+    local seconds=$1 total=$2
+    local -n timeLeftRef=$3
+    local days=$(( seconds / 86400 )) hours=$(( seconds % 86400 / 3600 )) minutes=$(( seconds % 3600 / 60 ))
+    local secs=$(( seconds % 60 ))
+    if (( total > 86400 )); then
+        printf -v timeLeftRef '%dd %02d:%02d:%02d' ${days} ${hours} ${minutes} ${secs}
+    elif (( total > 3600 )); then
+        printf -v timeLeftRef '%d:%02d:%02d' $(( seconds / 3600 )) ${minutes} ${secs}
+    elif (( total > 60 )); then
+        printf -v timeLeftRef '%d:%02d' $(( seconds / 60 )) ${secs}
+    else
+        timeLeftRef="${seconds}s"
+    fi
+}
+
+_timedPromptSuccess() {
+    _promptInput="${_timedPromptDoneLabel}"
+    _promptSuccess 0
+}
+
+# waitFor's tick: run the check, and end the prompt if it succeeds, else paint the time left
+
+_waitForTick() {
+    if "${_waitForCheck[@]}"; then
+        _timedPromptSuccess
+        _promptDone=1
+    else
+        _timedPromptPaint
+    fi
+}
