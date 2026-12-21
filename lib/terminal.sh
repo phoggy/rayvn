@@ -197,6 +197,26 @@ eraseCurrentLine() {
     echo -n $'\e[2K\r' >&${ttyFd}
 }
 
+# ◇ Switch to the terminal's alternate screen, as less and vim do, clear it and move the cursor to the top-left. What is
+#   shown there never goes into the scrollback, and leaveAlternateScreen puts the screen back as it was: e.g. to show
+#   something sensitive only for as long as it is needed. If the program exits first, the screen is put back then.
+#   Does nothing when not interactive.
+
+enterAlternateScreen() {
+    (( isInteractive )) || return 0
+    echo -n $'\e[?1049h\e[2J\e[H' >&${ttyFd}
+    declare -g _rayvnAlternateScreen=1 # for _restoreTerminal, on exit
+}
+
+# ◇ Leave the alternate screen (see enterAlternateScreen), putting back the screen and the cursor as they were. Does
+#   nothing if it is not in use.
+
+leaveAlternateScreen() {
+    (( isInteractive && ${_rayvnAlternateScreen:-0} )) || return 0
+    echo -n $'\e[?1049l' >&${ttyFd}
+    _rayvnAlternateScreen=0
+}
+
 # ◇ Clear the entire terminal and move the cursor to the top-left.
 
 clearTerminal() {

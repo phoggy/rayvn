@@ -87,7 +87,10 @@ show() {
         literal=${nextLiteral}; nextLiteral=0
         [[ $1 == literal ]] && (( $# >= 2 )) && { literal=1; shift; }
         if [[ -n $1 ]]; then
-            if (( ! literal )) && [[ -v _textFormats[$1] ]]; then
+            if (( ! literal )) && [[ $1 == nl ]]; then
+                output+=$'\n' # at once, so that no space comes before it
+                addSpace=0
+            elif (( ! literal )) && [[ -v _textFormats[$1] ]]; then
                 currentFormat+=${_textFormats[$1]}
                 [[ $1 == path ]] && tilde=1
                 [[ $1 == path || $1 == url ]] && nextLiteral=1
@@ -332,7 +335,8 @@ showOption() {
 #   showList [--indent N] ...
 #
 #   --indent N (int)  Leading spaces before each item (default: 4).
-#   ... (string)      Items to list; each becomes one numbered line.
+#   ... (string)      Items to list; each is numbered, and any lines after its first (e.g. from show's nl) are
+#                     indented to line up under its text.
 
 showList() {
     local indent=4
@@ -342,11 +346,12 @@ showList() {
     (( count == 0 )) && return 0
     local places; places=${ numericPlaces ${count} 1; }
     local pad; pad=${ printf '%*s' "${indent}" ''; }
-    local num
+    local num item
     local -i i
     for (( i = 0; i < count; i++ )); do
         num=${ padNumber $(( i + 1 )) ${places}; }
-        echo "${pad}${num}. ${items[${i}]}"
+        item="${items[${i}]//$'\n'/$'\n'"${pad}${num//?/ }  "}" # an item's later lines, under its first
+        echo "${pad}${num}. ${item}"
     done
 }
 
@@ -2395,6 +2400,7 @@ _cleanupOrphanedTempDirs() {
 _restoreTerminal() {
     if (( isInteractive )); then
         [[ -n ${_originalStty} ]] && stty "${_originalStty}" 2> /dev/null || stty sane 2> /dev/null
+        (( ${_rayvnAlternateScreen:-0} )) && printf '\e[?1049l' >&${ttyFd} # see enterAlternateScreen
         printf '\e[0K\e[?25h' >&${ttyFd}
     fi
 }
