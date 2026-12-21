@@ -29,7 +29,7 @@
 
         rayvn = pkgs.stdenv.mkDerivation {
           pname = "rayvn";
-          version = "0.9.0";
+          version = "0.10.0";
           src = self;
 
           nativeBuildInputs = [ pkgs.makeWrapper ];
