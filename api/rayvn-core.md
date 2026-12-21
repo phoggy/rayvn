@@ -206,7 +206,7 @@ Prints a numbered list of items, with right-aligned numbers padded to a consiste
 | | |
 |---|---|
 | `--indent N` *(int)* | Leading spaces before each item (default: 4). |
-| `...` *(string)* | Items to list; each becomes one numbered line. |
+| `...` *(string)* | Items to list; each is numbered, and any lines after its first (e.g. from show's nl) are indented to line up under its text. |
 {: .usage-table}
 
 ### showOption()

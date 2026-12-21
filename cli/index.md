@@ -556,12 +556,19 @@ Start a bash shell with rayvn loaded, and any libraries named: a child of your s
 starts with rayvn. (If you instead source rayvn.up into your own shell, ctrl-c still just cancels
 the command line, but a fail exits it.)
 
-Usage: rayvn shell [LIBRARY...] [-t]
+Usage: rayvn shell [LIBRARY...] [-k] [-T] [-t]
 
-    LIBRARY...  Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded.
-    -t, --tty   Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that the
-                debug output of a script run with '--debug-tty .' appears here.
-    -h, --help  Print this help message.
+    LIBRARY...       Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always
+                     loaded.
+    -t, --tty        Make this terminal the debug terminal: write its tty to ~/.debug.tty, so that
+                     the debug output of a script run with '--debug-tty .' appears here.
+    -T, --temp-home  Use a new, empty home directory (HOME and the XDG directories), e.g. to try a
+                     program as a new user would, without touching your own config. Your ~/.bashrc
+                     still runs first, with your own home, and your rayvn theme is copied. It is
+                     deleted when the shell ends.
+    -k, --keep-home  Use a temporary home as --temp-home does, but keep it when the shell ends, and
+                     say where it is.
+    -h, --help       Print this help message.
 ```
 
 With `--tty`, the rayvn shell is also where debug output goes. It writes its terminal's tty to `~/.debug.tty`, and a

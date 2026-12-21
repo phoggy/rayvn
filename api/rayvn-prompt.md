@@ -18,6 +18,8 @@ Interactive user prompts.
 | [**secureRequest**](#securerequest) | Read user input without echoing it to the terminal. |
 | [**confirm**](#confirm) | Ask the user to confirm a side-by-side choice, e.g. 'yes' or 'no'. |
 | [**choose**](#choose) | Choose from a list of options using the arrow keys. |
+| [**countdown**](#countdown) | Count down before doing something, so that the user can read what is about to happen and stop it. |
+| [**waitFor**](#waitfor) | Wait for something to happen, e.g. a file to appear, showing the time left (minutes and seconds) until it gives up, and letting the user stop waiting with ESC. |
 {: .list-table}
 
 ### request()
@@ -156,4 +158,79 @@ local choices=("Apple" "Banana" "Cherry")
 local chosenIndex
 choose "Pick a fruit:" choices chosenIndex
 echo "You picked index: ${chosenIndex}"
+```
+
+### countdown()
+
+Count down before doing something, so that the user can read what is about to happen and stop it: Enter goes ahead
+at once, ESC cancels, and when the count reaches zero it goes ahead. Use it rather than asking, when running the
+command was itself the request (e.g. a page about to open in a browser), but the user should see what was shown
+first.
+
+
+*usage*
+
+`countdown [-n] prompt [seconds] [doneLabel]`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `-n` | Suppress trailing newline on completion. |
+| `prompt` *(string)* | Displayed prompt text: what is about to happen, e.g. 'Opening the page in your browser'. |
+| `seconds` *(int)* | Seconds to count down from (default: 10); shown in days, hours or minutes when large enough (see waitFor). |
+| `doneLabel` *(string)* | Shown after the prompt in place of the count when it goes ahead (default: 'now'). |
+{: .usage-table}
+
+*returns*
+
+| | |
+|---|---|
+| `0` | go ahead (Enter, or the count reached zero) |
+| `130` | user canceled (ESC pressed) |
+{: .args-table}
+
+*example*
+
+```bash
+countdown "Opening the page in your browser" || return 0
+openUrl "${url}"
+```
+
+### waitFor()
+
+Wait for something to happen, e.g. a file to appear, showing the time left (minutes and seconds) until it gives up,
+and letting the user stop waiting with ESC. Like countdown, but it ends when a check succeeds, and running out of
+time is a timeout. Enter does nothing.
+
+
+*usage*
+
+`waitFor [-n] prompt seconds doneLabel checkFunction [...]`
+{: .usage-signature}
+
+| | |
+|---|---|
+| `-n` | Suppress trailing newline on completion. |
+| `prompt` *(string)* | Displayed prompt text: what is awaited, e.g. 'Waiting for your key info'. |
+| `seconds` *(int)* | Seconds to wait before giving up. The time left is shown as seconds (45s), or minutes, hours and days when the wait is long enough for them (1:30, 2:00:00, 3d 04:00:00), in the same form throughout. |
+| `doneLabel` *(string)* | Shown after the prompt in place of the time left when the check succeeds, e.g. '✔'. |
+| `checkFunction` *(fnRef)* | Function called about twice a second, with the remaining args, until it succeeds. It must return at once, and runs in the caller's shell, so it can set the caller's variables (e.g. through a nameref arg: one not named prompt, seconds or key, which waitFor uses). |
+| `[...]` *(string)* | Arguments for checkFunction. |
+{: .usage-table}
+
+*returns*
+
+| | |
+|---|---|
+| `0` | the check succeeded |
+| `124` | timeout: the time ran out first |
+| `130` | user canceled (ESC pressed) |
+{: .args-table}
+
+*example*
+
+```bash
+local file=''
+waitFor "Waiting for the download" 600 '✔' findDownload "${dir}" file || return 1
+echo "Downloaded ${file}"
 ```

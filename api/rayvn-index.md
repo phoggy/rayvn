@@ -92,6 +92,9 @@ Confirms external binaries via command -v and maps them to nix package names via
 packages such as coreutils map to that package). Reports missing entries and portability issues, and runs project deps plugins
 (plugins/*-plugin.sh). Files are only changed in fix mode. Returns non-zero if any problem is left unfixed.
 
+Commands in rayvn.pkg's optionalCommands array, e.g. optionalCommands=(bw), need not be in flake.nix: those that only
+part of the project uses, and that it asks for when they are missing (see requireCommand).
+
 
 *args*
 

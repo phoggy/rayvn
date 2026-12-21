@@ -34,6 +34,8 @@ Cursor control and terminal output.
 | [**cursorDownOneAndEraseLine**](#cursordownoneanderaseline) | Move the cursor down one row and erase the entire line. |
 | [**eraseToEndOfLine**](#erasetoendofline) | Erase from the cursor position to the end of the current line. |
 | [**eraseCurrentLine**](#erasecurrentline) | Erase the entire current line and move the cursor to column 1. |
+| [**enterAlternateScreen**](#enteralternatescreen) | Switch to the terminal's alternate screen, as less and vim do, clear it and move the cursor to the top-left. |
+| [**leaveAlternateScreen**](#leavealternatescreen) | Leave the alternate screen (see enterAlternateScreen), putting back the screen and the cursor as they were. |
 | [**clearTerminal**](#clearterminal) | Clear the entire terminal and move the cursor to the top-left. |
 | [**reserveRows**](#reserverows) | Scroll the terminal to ensure requiredRows are available below the cursor, adjusting the cursor position to account for any scrolling that occurred. |
 {: .list-table}
@@ -177,6 +179,18 @@ Erase from the cursor position to the end of the current line.
 ### eraseCurrentLine()
 
 Erase the entire current line and move the cursor to column 1.
+
+### enterAlternateScreen()
+
+Switch to the terminal's alternate screen, as less and vim do, clear it and move the cursor to the top-left. What is
+shown there never goes into the scrollback, and leaveAlternateScreen puts the screen back as it was: e.g. to show
+something sensitive only for as long as it is needed. If the program exits first, the screen is put back then.
+Does nothing when not interactive.
+
+### leaveAlternateScreen()
+
+Leave the alternate screen (see enterAlternateScreen), putting back the screen and the cursor as they were. Does
+nothing if it is not in use.
 
 ### clearTerminal()
 
