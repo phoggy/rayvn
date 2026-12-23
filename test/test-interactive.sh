@@ -12,6 +12,7 @@ main() {
     testPromptWithInputRedirected
     testPromptWithOutputRedirected
     testInterruptedPromptRestoresTerminal
+    testOnlyOurSubshellIsEnded
     testPromptOnSilentTerminal
     testPromptWithoutTerminal
     testPromptWithoutSessionDir
@@ -147,6 +148,23 @@ testInterruptedPromptRestoresTerminal() {
     done
 }
 
+# A subshell that died at a prompt leaves its pid recorded, which another program may have by the time of a ctrl-c
+
+testOnlyOurSubshellIsEnded() {
+    local other child nested
+    other="${ bash -c 'sleep 20 > /dev/null & echo $!'; }" # its parent has gone, so it is not ours
+    sleep 20 & child=$!
+    ( sleep 20; : ) & nested=$!
+    sleep 0.3
+    _isOurSubshell "${other}" && fail "another program is not ours"
+    _isOurSubshell "${BASHPID}" && fail "this shell is not its own subshell"
+    _isOurSubshell '' && fail "no pid is not ours"
+    _isOurSubshell "${child}" || fail "a child is ours"
+    _isOurSubshell "${ pgrep -P ${nested}; }" || fail "a child of a subshell is ours"
+    kill ${other} ${child} ${ pgrep -P ${nested}; } ${nested} 2> /dev/null
+    return 0
+}
+
 # A terminal that does not say where the cursor is must not hang the prompt
 
 testPromptOnSilentTerminal() {
@@ -257,7 +275,27 @@ set env(PS1) ""
 spawn -noecho env -u rayvnTest_NonInteractive bash -c "stty rows 40 cols 120; trap : INT; $command; stty -a < /dev/tty | tr ' ;' '\n\n' | grep -xE 'echo|icanon' | sort | tr '\n' ' ' > modes; echo modes: \$(cat modes)"
 expect {
     -ex "\033\[6n" {
-        if {$silent eq ""} { send "\033\[10;1R"; sleep 0.5; send [subst -nocommands -novariables $keys] }
+        if {$silent eq ""} {
+            send "\033\[10;1R"
+            # Wait until it is at its prompt: it hides the cursor (if the prompt does), then turns echo off. Wait by
+            # reading, not with sleep: on macOS stty waits for its terminal's output to be read, so the program would
+            # still be in it when the keys arrive
+            set timeout 2
+            expect {
+                -ex "\033\[?25l" {}
+                timeout {}
+            }
+            set timeout 1
+            for {set tries 0} {$tries < 20} {incr tries} {
+                expect {
+                    NEVER {}
+                    timeout {}
+                }
+                if {[string match "* -echo *" [exec stty -a < $spawn_out(slave,name)]]} { break }
+            }
+            set timeout 30
+            send [subst -nocommands -novariables $keys]
+        }
         exp_continue
     }
     eof

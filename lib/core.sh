@@ -2009,6 +2009,7 @@ _init_rayvn_core() {
     declare -gr _terminalFd
     declare -g _savedTerminalModes='' # see _setTerminalModes
     declare -g _startTerminalModes='' # see _onRayvnInt
+    declare -g _exitTerminalModes=''  # see _restoreTerminalOnSignal
     (( isInteractive )) && [[ -n ${_terminalFd} ]] && _startTerminalModes="${ stty -g <&${_terminalFd} 2> /dev/null; }"
 
     # Write error output with >&${terminalErrFd}, not to ${terminalErr}: the terminal when interactive, else fd 2. On
@@ -2604,7 +2605,7 @@ _setTerminalModes() {
     if ! _terminalModesSaved; then
         _savedTerminalModes="${ stty -g <&${_terminalFd} 2> /dev/null; }"
         [[ -n ${_savedTerminalModes} ]] || return 1
-        { builtin echo "${_savedTerminalModes}" > "${_rayvnTempDir}/.stty"; } 2> /dev/null
+        { printf '%s\n' "${_savedTerminalModes}" ${BASHPID} > "${_rayvnTempDir}/.stty"; } 2> /dev/null
     fi
     stty "$@" <&${_terminalFd} 2> /dev/null
 }
@@ -2636,16 +2637,51 @@ _restoreTerminal() {
     fi
 }
 
+# Restores the terminal when a signal ends the program, and has _onRayvnExit put its modes back again: a signal that
+# arrives during a 'read -n' is handled inside it, and read then puts back the modes it found, those of the prompt. If
+# a subshell is at the prompt, its reads would do so too, and it may not have been stopped (bash has some ignore ctrl-c),
+# so end it first, waiting for that, though not for long.
+
+_restoreTerminalOnSignal() {
+    if [[ -n ${_savedTerminalModes} ]]; then
+        _exitTerminalModes="${_savedTerminalModes}"
+    elif _terminalModesSaved; then
+        local pid='' tries
+        { IFS= read -r _exitTerminalModes; IFS= read -r pid; } < "${_rayvnTempDir}/.stty"
+        if _isOurSubshell "${pid}" && kill ${pid} 2> /dev/null; then
+            for (( tries=0; tries < 20; tries++ )); do
+                kill -0 ${pid} 2> /dev/null || break
+                sleep 0.05
+            done
+        fi
+    fi
+    _restoreTerminal
+}
+
+# Succeeds if a process was started by this shell, or by one that was: a pid recorded by a subshell that has since died
+# may be another program's by now. Args: pid
+
+_isOurSubshell() {
+    local pid="$1"
+    [[ ${pid} == "${BASHPID}" ]] && return 1
+    while [[ ${pid} =~ ^[0-9]+$ ]] && (( pid > 1 )); do
+        pid="${ ps -o ppid= -p ${pid} 2> /dev/null; }"
+        pid="${pid//[[:space:]]/}"
+        [[ ${pid} == "${BASHPID}" ]] && return 0
+    done
+    return 1
+}
+
 _onRayvnTerm() {
     trap '' INT TERM HUP # see _onRayvnExit
-    _restoreTerminal
+    _restoreTerminalOnSignal
     _rayvnExitMessage="${ show italic red "🔺 killed" ;}"
     exit 1
 }
 
 _onRayvnHup() {
     trap '' INT TERM HUP
-    _restoreTerminal
+    _restoreTerminalOnSignal
     _rayvnExitMessage="${ show italic red "🔺 killed (SIGHUP)" ;}"
     exit 1
 }
@@ -2654,7 +2690,7 @@ _onRayvnInt() {
     trap '' INT TERM HUP
     printf '\n' >&${ttyFd}
     _terminalModesSaved || _savedTerminalModes="${_startTerminalModes}" # a program we ran may have changed them
-    _restoreTerminal
+    _restoreTerminalOnSignal
     _rayvnExitMessage="${ show italic red "🔺 exiting (ctrl-c)" ;}"
     exit 1
 }
@@ -2667,6 +2703,7 @@ _onRayvnExit() {
 
     trap '' INT TERM HUP
     _restoreTerminal
+    [[ -n ${_exitTerminalModes} ]] && stty "${_exitTerminalModes}" <&${_terminalFd} 2> /dev/null
 
     # Run any added tasks first (they may reposition the cursor and need the temp dir), each in a subshell unless it
     # asked not to be, so that one that exits cannot skip the rest
