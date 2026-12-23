@@ -651,13 +651,15 @@ varDefined() {
 #   varName (stringRef)  Name of a variable to erase; may be repeated, silently ignored if unset.
 
 eraseVars() {
-    local varName declLine flags i k elemLen value
+    local varName flags i k elemLen value
     while (( $# > 0 )); do
         varName="$1"
         if declare -p "${varName}" &> /dev/null; then
-            declLine=${ declare -p "${varName}"; }
-            flags="${declLine#declare -}"
-            flags="${flags%% *}"
+
+            # Only its flags, from a pipe: ${ declare -p ...; } would hold its value, and bash writes what ${ } captures
+            # to a file in TMPDIR (on macOS, where that is on disk)
+
+            IFS=' ' read -r _ flags _ < <(declare -p "${varName}")
             if [[ ${flags} == *a* ]]; then
                 local -n eraseVarRef="${varName}"
                 for i in "${!eraseVarRef[@]}"; do

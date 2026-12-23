@@ -36,6 +36,7 @@ main() {
     testNoExitLineWhenRedirected
     testExitHandlerFailureIsIsolated
     testMainExitHandler
+    testEraseVarsWritesNoFile
     testScriptNameUnwrapsNixWrapper
     testMakeTempFile
     testMakeTempDir
@@ -455,6 +456,31 @@ addExitHandler --main '[[ ${BASHPID} == $$ ]] && value+=" main"'
 addExitHandler --last --main 'value+=" last"; echo "${value}"'
 EOF
     assertEqual 'before main last' "${ bash "${dir}/main-handler" 2> /dev/null; }"
+}
+
+# eraseVars must not write what it erases to a file, as bash does with all that ${ } captures (in TMPDIR)
+
+testEraseVarsWritesNoFile() {
+    local dir; dir=${ makeTempDir; }
+    (
+        declare() {
+            [[ $1 == -p && -f /dev/fd/1 ]] && echo "$2" >> "${dir}/in-files"
+            builtin declare "$@"
+        }
+        local secret='s3cret' secretList=(one two)
+        local -A secretMap=([a]=one)
+        eraseVars secret secretList secretMap
+        [[ -v secret || -v secretList || -v secretMap ]] && echo "not erased" >> "${dir}/in-files"
+        true
+    )
+    (
+        printf() { [[ $1 == -v ]] && echo "$2" >> "${dir}/erased"; builtin printf "$@"; }
+        local IFS=$'\n' # which must not matter
+        local secretList=(one two)
+        eraseVars secretList
+    )
+    assertEqual 'secretList[0] secretList[1]' "${ tr '\n' ' ' < "${dir}/erased" | gsed 's/ $//'; }"
+    [[ ! -e ${dir}/in-files ]] || fail "eraseVars wrote to a file: ${ cat "${dir}/in-files"; }"
 }
 
 testMakeTempFile() {
