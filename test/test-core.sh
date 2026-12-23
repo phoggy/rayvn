@@ -220,6 +220,7 @@ testRepeat() {
     assertEqual "ababab" "${ repeat "ab" 3; }" "repeat string 3 times"
     assertEqual "" "${ repeat "x" 0; }" "repeat 0 times returns empty"
     assertEqual "" "${ repeat "" 5; }" "repeat empty string returns empty"
+    assertEqual '&\&\' "${ repeat '&\' 2; }" "repeat keeps & and backslashes"
 }
 
 testPadString() {

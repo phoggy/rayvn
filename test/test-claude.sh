@@ -6,6 +6,7 @@ main() {
     testProjectsTable
     testProjectsTableNoneFound
     testRenderReplacesPlaceholders
+    testRenderKeepsAmpersands
     testUpdateWritesOnlyWhenChanged
 
     return 0
@@ -67,6 +68,14 @@ testRenderReplacesPlaceholders() {
     for placeholder in rayvnGuideProjects rayvnHome rayvnConfigDir; do
         [[ ${guide} != *"\${${placeholder}}"* ]] || fail "placeholder \${${placeholder}} was not replaced"
     done
+}
+
+# Unquoted, bash would replace an '&' in the replacement of ${var//pattern/replacement} with what was matched
+
+testRenderKeepsAmpersands() {
+    newFakeProject 'gamma' 'Encrypt & sign C:\\files.'
+    local guide; PATH="${testRoot}/gamma/bin:${testPath}" _renderClaudeGuide guide
+    assertContains 'Encrypt & sign C:\\files.' "${guide}"
 }
 
 testUpdateWritesOnlyWhenChanged() {

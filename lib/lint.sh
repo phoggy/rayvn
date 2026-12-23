@@ -112,6 +112,58 @@ _init_rayvn_lint() {
     '
     # lint-skip-end
 
+    # A gawk program for _lintGawkCheck that finds an unquoted expansion in the replacement of ${var/pattern/replacement},
+    # where bash replaces each & with the text matched, and drops backslashes: "${text//X/${value}}" rather than
+    # "${text//X/"${value}"}". An expansion that can only be a number ($#, $?, ${#name} or $((...))) is allowed. It keeps a stack
+    # of the open contexts, as _lintSingleQuotedBlanker does; each ${...} also has the part of it that is being read
+    # (name, subscript, pattern, replacement or other), and whether that is in double quotes of its own, which are what
+    # matter here: those around the whole ${...} do not quote the replacement. Each line is read on its own.
+
+    # lint-skip-start (a gawk program)
+    declare -gr _lintUnquotedReplacementScript='
+    function push(closer, part) { sp++; closers[sp] = closer; parts[sp] = part; quoted[sp] = 0; depth[sp] = 0 }
+    NR == FNR || /^[[:space:]]*#/ { next }
+    {
+        sp = 0; quoted[0] = 0; parts[0] = ""; closers[0] = ""; n = length($0)
+        for (i = 1; i <= n; i++) {
+            c = substr($0, i, 1); next1 = substr($0, i + 1, 1); next2 = substr($0, i + 2, 1); part = parts[sp]
+            if (c == "\\") { i++; continue }
+            if (part == "name" && c !~ /[A-Za-z0-9_!@*]/) {
+                if (c == "[") { parts[sp] = "subscript"; continue }
+                if (c == "/") { parts[sp] = "pattern"; if (next1 ~ /[\/#%]/) i++; continue }
+                part = parts[sp] = "other"
+            }
+            if (c == "\047" && !quoted[sp] && (part != "other" || !quoted[sp - 1])) {
+                j = index(substr($0, i + 1), "\047")
+                if (j) i += j
+                continue
+            }
+            if (c == "$" && next1 ~ /[A-Za-z0-9_@*{(]/) {
+                if (part == "replacement" && !quoted[sp] && next1 next2 != "((" && next1 next2 != "{#") {
+                    print FNR ":" $0
+                    next
+                }
+                if (next1 == "(") { push(")", ""); i++ }
+                else if (next1 == "{") { push("}", next2 ~ /[ \t|]/ ? "" : (next2 == "#" ? "other" : "name")); i++ }
+                continue
+            }
+            if (c == "\"") { quoted[sp] = !quoted[sp]; continue }
+            if (quoted[sp]) continue
+            if (part == "subscript") {
+                if (c == "[") depth[sp]++
+                else if (c == "]" && depth[sp]-- == 0) parts[sp] = "name"
+                continue
+            }
+            if (sp > 0 && c == closers[sp]) { sp--; continue }
+            if (part == "pattern" && c == "/") { parts[sp] = "replacement"; continue }
+            if (part != "") continue
+            if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[[:space:];]/)) next
+            if (c == "(") push(")", "")
+            else if (c == "{") push("}", "")
+        }
+    }'
+    # lint-skip-end
+
     declare -gA _lintLibraryFunctions=() # see _lintLoadLibraryFunctions
 
     # A gawk program that converts the old-style command substitutions on a line, $(...) and `...`, to ${ ...; }, but
@@ -639,6 +691,9 @@ _lintRunChecks() {
     _lintCheck '(?:<<<(?!\s)|<>(?!\s)|[0-9]*(?:>>(?!\s)|(?<!\\)>(?![>&(=\s])|(?<!<)(?<!\\)<(?![<>&(=\s]))|&>>(?!\s)|&>(?![>\s]))' \
                                                     "${_lintRunChecksFile}" 'redirect operator without space — e.g. 2> /dev/null not 2>/dev/null' \
                                                                                                                                         REDIRECT_NO_SPACE     _lintRunChecksRef _lintRunChecksFixRef
+
+    _lintGawkCheck "${_lintUnquotedReplacementScript}" "${_lintRunChecksFile}" \
+        'unquoted expansion in a replacement, where an & is special — use ${var//pattern/"${value}"}' _lintRunChecksRef
 
     # Stateful gawk check: local/declare combined with command substitution assignment.
     # Prefer: local foo; foo=${ cmd; }  so that || fail can be used on the assignment.

@@ -38,6 +38,7 @@ main() {
     testLintDetectsShadowedFunction
     testLintDetectsExpansionsInDoubleQuotes
     testLintAllowsLiteralExpansions
+    testLintDetectsUnquotedReplacement
 }
 
 init() {
@@ -377,6 +378,27 @@ testLintAllowsLiteralExpansions() {
     echo "${out//\`/\\\`}"
 }' > /dev/null
     assertTrue "runLint ignores expansions that are single-quoted or escaped" runLint "${lintTestProject}" 2> /dev/null
+}
+
+# In ${var/pattern/replacement}, bash replaces an '&' in an unquoted expansion with what was matched
+
+testLintDetectsUnquotedReplacement() {
+    local line
+    for line in 'echo "${text//foo/${value}}"' 'text=${text/foo/$1}' 'echo "${text//"${match}"/<b>${value}</b>}"' \
+                'echo "${text/#\$HOME/${HOME}}"' 'echo "${map[a b]//\{X\}/${map[c]}}"' 'echo "${text// /${ cat file; }}"' \
+                "echo \"\${text//'\${A}'/\${value}}\"" 'echo "${text//\//${value}}"' 'echo "${text//${pattern}/${value}}"'; do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        _writeLintFixture "replacement.sh" "myFunc() { ${line}; }" > /dev/null
+        assertContains "unquoted expansion in a replacement" "${ runLint "${lintTestProject}" 2>&1; }" "must be found: ${line}"
+    done
+    for line in 'echo "${text//foo/"${value}"}"' 'text=${text/foo/"$1"}' 'echo "${text//"${match}"/<b>"${value}"</b>}"' \
+                'echo "${text//${pattern}/}"' 'echo "${text//${pattern}}"' 'echo "${text//foo/bar} ${value}"' \
+                'echo "${text%%/*}/${value}"' 'echo "${text:-/a/${value}}"' 'echo "${text#*/}/x/${value}"' \
+                'echo "${dir}/a/${value}"' 'echo "${text//foo/\$5}"' 'echo "${text//foo/$#$?}"' "echo '\${text//foo/\${value}}'"; do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        _writeLintFixture "replacement.sh" "myFunc() { ${line}; }" > /dev/null
+        [[ ${ runLint "${lintTestProject}" 2>&1; } != *"unquoted expansion in a replacement"* ]] || fail "must be allowed: ${line}"
+    done
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/lint' 'rayvn/test'

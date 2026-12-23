@@ -614,6 +614,23 @@ _checkBrewInstallTest() {
     fail "v${version} is released, but the Homebrew install test did not pass (${conclusion}): ${url}"
 }
 
+# Sets the named var to the formula template with its markers replaced, using projectDescription from rayvn.pkg.
+# Args: templateFile project url sha256 depsBlock resultRef
+
+_renderBrewFormula() {
+    local templateFile="$1" project="$2" url="$3" sha256="$4" depsBlock="$5"
+    local -n _rbfResultRef=$6
+    local _rbfContent
+    _rbfContent="${ cat "${templateFile}"; }" || fail "Failed to read template file" path "${templateFile}"
+    _rbfContent="${_rbfContent//\{URL\}/"${url}"}"
+    _rbfContent="${_rbfContent//\{SHA256\}/"${sha256}"}"
+    _rbfContent="${_rbfContent//\{DEPENDS_ON\}/"${depsBlock}"}"
+    _rbfContent="${_rbfContent//\$\{projectName\}/"${project}"}"
+    _rbfContent="${_rbfContent//\$\{projectDescription\}/"${projectDescription}"}"
+    _rbfContent="${_rbfContent//\$\{projectNameClass\}/"${project^}"}"
+    _rbfResultRef="${_rbfContent}"
+}
+
 _updateBrewFormula() {
     local ghRepo="$1"
     local version="$2"
@@ -645,17 +662,10 @@ _updateBrewFormula() {
     local pkgFile='rayvn.pkg'
     [[ -f "${pkgFile}" ]] || fail "rayvn.pkg not found"
     sourceConfigFile "${pkgFile}" project
-    local projectNameClass="${project^}"
 
     # Read formula template and substitute markers
     local formulaContent
-    formulaContent="${ cat "${templateFile}"; }" || fail "Failed to read template file" path "${templateFile}"
-    formulaContent="${formulaContent//\{URL\}/${url}}"
-    formulaContent="${formulaContent//\{SHA256\}/${sha256}}"
-    formulaContent="${formulaContent//\{DEPENDS_ON\}/${depsBlock}}"
-    formulaContent="${formulaContent//\$\{projectName\}/${project}}"
-    formulaContent="${formulaContent//\$\{projectDescription\}/${projectDescription}}"
-    formulaContent="${formulaContent//\$\{projectNameClass\}/${projectNameClass}}"
+    _renderBrewFormula "${templateFile}" "${project}" "${url}" "${sha256}" "${depsBlock}" formulaContent
 
     # Push to tap via GitHub API
     local tapApiPath="repos/${brewTapRepo}/contents/Formula/${project}.rb"

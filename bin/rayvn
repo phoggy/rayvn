@@ -1145,7 +1145,7 @@ templatePath() {
     local directive; directive="${ grep -m1 '^# rayvn:new ' "${templateFile}"; }" ||
         fail "no '# rayvn:new PATH' line, saying where to create the file, in" path "${templateFile}"
     local _tpPath="${directive#\# rayvn:new }" # not path, which a caller may name as pathRef
-    _tpPath="${_tpPath//\$\{newName\}/${name}}"
+    _tpPath="${_tpPath//\$\{newName\}/"${name}"}"
     [[ -n ${_tpPath} && ${_tpPath} != /* && ${_tpPath} != *..* ]] ||
         fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "must be within the project:" path "${_tpPath}"
     [[ ${_tpPath} != *'${'* ]] ||

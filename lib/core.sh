@@ -946,7 +946,7 @@ repeat() {
     local count=$2
     local result
     printf -v result "%*s" "${count}" ""
-    result=${result// /${str}}
+    result=${result// /"${str}"} # quoted, so that an & is kept
     echo -n "${result}"
 }
 
@@ -1216,7 +1216,7 @@ replaceRandomHex() {
     local hex
     while [[ ${replaceRef} == *${replaceChar}* ]]; do
         randomHexChar hex
-        replaceRef="${replaceRef/${replaceChar}/${hex}}"
+        replaceRef="${replaceRef/${replaceChar}/"${hex}"}"
     done
 }
 
@@ -1811,8 +1811,8 @@ downloadsDir() {
                 [[ ${line} =~ ^[[:space:]]*XDG_DOWNLOAD_DIR=\"(.*)\"[[:space:]]*$ ]] && { dir="${BASH_REMATCH[1]}"; break; }
             done < "${file}"
         fi
-        dir="${dir/#\$\{HOME\}/${HOME}}"
-        dir="${dir/#\$HOME/${HOME}}"
+        dir="${dir/#\$\{HOME\}/"${HOME}"}"
+        dir="${dir/#\$HOME/"${HOME}"}"
         dir="${dir%/}"
         [[ ${dir} == /* && ${dir} != "${HOME%/}" ]] || dir='' # not a path, or the home directory, which turns it off
     fi

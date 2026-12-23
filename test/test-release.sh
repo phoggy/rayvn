@@ -8,6 +8,7 @@ main() {
 
     testWriteReleaseVersion
     testOwnFlakeInputs
+    testRenderBrewFormula
     testAuditDocsWithoutLibraries
     testLinuxTestFailure
     testBrewInstallTest
@@ -46,6 +47,18 @@ testWriteReleaseVersion() {
     printf '{\n  version = "0.4.0";\n}\n' > "${dir}/flake.nix"
     assertFalse "a flake with no version of the project's package must fail" \
         eval '( _writeReleaseVersion "${dir}/rayvn.pkg" "${dir}/flake.nix" 0.5.0 today ) 2> /dev/null'
+}
+
+# Every marker in the formula template is replaced, keeping an & or a backslash in the description
+
+testRenderBrewFormula() {
+    local dir; dir="${ makeTempDir; }"
+    printf '%s\n' 'class ${projectNameClass} < Formula' '  desc "${projectDescription}"' '  url "{URL}"' \
+        '  sha256 "{SHA256}"' '{DEPENDS_ON}' '  # ${projectName}' > "${dir}/demo.rb"
+    local projectDescription='Encrypt & sign C:\files' formula
+    _renderBrewFormula "${dir}/demo.rb" demo 'https://example.com/v1.tar.gz?a=1&b=2' abc123 '  depends_on "age"' formula
+    assertEqual $'class Demo < Formula\n  desc "Encrypt & sign C:\\files"\n  url "https://example.com/v1.tar.gz?a=1&b=2"\n  sha256 "abc123"\n  depends_on "age"\n  # demo' \
+        "${formula}"
 }
 
 # Only root inputs that are the owner's GitHub projects are listed, not other owners' or followed inputs
