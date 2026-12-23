@@ -12,6 +12,7 @@ main() {
     testPromptWithInputRedirected
     testPromptWithOutputRedirected
     testInterruptedPromptRestoresTerminal
+    testPromptHonorsCallersTraps
     testOnlyOurSubshellIsEnded
     testPromptOnSilentTerminal
     testPromptWithoutTerminal
@@ -139,10 +140,34 @@ testPromptWithOutputRedirected() {
 
 testInterruptedPromptRestoresTerminal() {
     local dir mode output redirect='> out'
-    for mode in secret subshell child; do
+    for mode in secret subshell child slow-trap; do
         dir="${ makeTempDir; }"
         [[ ${mode} == child ]] && redirect='' # a program it runs turns echo off, not a prompt of ours
         output="${ askOnTerminal "${dir}" "bash ask.sh ${mode} ${redirect}" '\003'; }"
+        [[ ! -e ${dir}/answer ]] || fail "${mode}: must be stopped: ${output}"
+        assertContains 'modes: echo icanon' "${output}" "${mode}"
+    done
+}
+
+# A program's own traps must work at a prompt as they do elsewhere
+
+testPromptHonorsCallersTraps() {
+    local dir output
+    dir="${ makeTempDir; }"
+    output="${ askOnTerminal "${dir}" "bash ask.sh return-trap" 'ab\003'; }"
+    assertEqual 'status 130, answer <>' "${ cat "${dir}/answer"; }" "a trap that returns ends the prompt: ${output}"
+    assertContains 'modes: echo icanon' "${output}" 'return-trap'
+
+    dir="${ makeTempDir; }"
+    output="${ askOnTerminal "${dir}" "bash ask.sh noting-trap" '\003hunter2\r'; }"
+    assertEqual 'status 0 INT yes, answer <hunter2>' "${ cat "${dir}/answer"; }" "after one that does not, it goes on: ${output}"
+    [[ ${output} != *hunter2* ]] || fail "what is typed must stay hidden: ${output}"
+    assertContains 'modes: echo icanon' "${output}" 'noting-trap'
+
+    local mode
+    for mode in changing-trap ignored no-trap; do
+        dir="${ makeTempDir; }"
+        output="${ askOnTerminal "${dir}" "bash ask.sh ${mode}" "${ [[ ${mode} != changing-trap ]] || echo '\003'; }"; }"
         [[ ! -e ${dir}/answer ]] || fail "${mode}: must be stopped: ${output}"
         assertContains 'modes: echo icanon' "${output}" "${mode}"
     done
@@ -224,7 +249,7 @@ testCtrlCInRayvnShell() {
     local dir; dir="${ makeTempDir; }"
     cat > "${dir}/shell.exp" <<'EOF'
 set timeout 20
-spawn env -u rayvnTest_NonInteractive -u RAYVN_SHELL rayvn shell --temp-home
+spawn env -u rayvnTest_NonInteractive -u RAYVN_SHELL rayvn shell --temp-home rayvn/prompt
 expect {
     "to return to your own" {}
     timeout { puts "no shell"; exit 1 }
@@ -249,6 +274,30 @@ expect {
     timeout { puts "not stopped" }
 }
 set timeout 20
+
+# At a prompt run by the shell itself, which has no traps: the terminal must show what is typed afterwards
+
+send "secureRequest Passphrase answer true 10\r"
+expect {
+    -ex "\033\[6n" { send "\033\[10;1R" }
+    timeout { puts "no prompt"; exit 1 }
+}
+set timeout 2
+expect {
+    NEVER {}
+    timeout {}
+}
+send "\003"
+expect {
+    NEVER {}
+    timeout {}
+}
+set timeout 20
+send "stty -a | tr ' ;' '\\n\\n' | grep -xE -- '-?echo' | sed 's/^/mode=/'\r"
+expect {
+    -re {mode=-?echo} {}
+    timeout { puts "no modes" }
+}
 send "exit\r"
 expect eof
 EOF
@@ -256,6 +305,7 @@ EOF
     output="${ expect "${dir}/shell.exp" 2>&1; }"
     output="${ stripAnsi "${output}"; }"
     assertContains 'status=130' "${output}" "ctrl-c must stop a program run from a rayvn shell"
+    assertContains 'mode=echo' "${output}" "ctrl-c at a prompt run by the shell must leave echo on"
     assertContains 'Left the rayvn shell' "${output}" "ctrl-c must not end the rayvn shell, or rayvn"
 }
 
@@ -313,6 +363,27 @@ main() {
     case "${mode}" in
         secret) secureRequest "Passphrase" answer true 10; status=$? ;;
         no-session-dir) rm -rf "${_rayvnTempDir}"; secureRequest "Passphrase" answer true 10; status=$? ;;
+        return-trap)
+            trap 'return 130' INT
+            secureRequest "Passphrase" answer true 5; status=$? ;;
+        noting-trap)
+            trap 'signal=INT ended=yes' INT # names our functions might use too
+            secureRequest "Passphrase" answer true 5; status="$? ${signal} ${ended}" ;;
+        no-trap) # though another's names it
+            trap - TERM
+            trap 'kill -s SIGTERM 0' INT
+            { sleep 1; kill -TERM $$; } &
+            secureRequest "Passphrase" answer true 5; status=$? ;;
+        changing-trap) # the second must run what the first one set
+            trap 'trap _onRayvnInt INT; { sleep 0.5; kill -INT $$; } &' INT
+            secureRequest "Passphrase" answer true 5; status=$? ;;
+        ignored) # must not hide one that is not
+            trap '' HUP
+            { sleep 1; kill -TERM $$; kill -HUP $$; } &
+            secureRequest "Passphrase" answer true 5; status=$? ;;
+        slow-trap) # takes longer than a prompt waits for a key, which must not cut it short
+            trap 'sleep 0.3; _onRayvnInt' INT
+            secureRequest "Passphrase" answer true 10; status=$? ;;
         child) bash -c 'stty -echo; printf "\e[6n"; sleep 20' ;;
         quiet) addExitHandler "echo > exited"; sleep 2; return 0 ;;
         choose) local fruit=(apple pear); choose "Fruit" fruit answer; status=$? ;;

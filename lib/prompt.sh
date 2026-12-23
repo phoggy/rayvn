@@ -373,6 +373,8 @@ _init_rayvn_prompt() {
     declare -g _promptCol
     declare -g _promptExtraRows
     declare -g _promptEndRow
+    declare -g _promptSignals
+    declare -g _promptStopped
     declare -g _promptEndCol
     declare -g _promptColumns
     declare -g _promptTimeoutCheckCount
@@ -640,12 +642,15 @@ _preparePromptChoices() {
 }
 
 _executePrompt() {
-    local key # local, or a caller's own key would be overwritten
+    local key gotKey # local, or a caller's own key would be overwritten
+    _promptStopped= # see _readPromptKey
     SECONDS=0 # Reset seconds counter
     (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
 
     while true; do
-        if IFS= read -u ${_promptKeysFd} -t 0.1 -r -n1 key 2> /dev/null; then
+        _readPromptKey key 0.1 && gotKey=1 || gotKey=0
+        [[ -n ${_promptStopped} ]] && return ${_promptStopped}
+        if (( gotKey )); then
             (( _promptClearHint )) && _clearHint
 
             case "${key}" in
@@ -672,6 +677,8 @@ _executePrompt() {
                         *) ;; # ignore others
                     esac
                     (( _promptTimeoutSucceeds )) || SECONDS=0 # Reset timer, unless it is a countdown
+                elif [[ -n ${_promptStopped} ]]; then
+                    return ${_promptStopped}
                 else
                     _finalizePrompt _promptCanceledMsgEsc italic warning
                     return "${_promptCanceledOnEscError}"
@@ -703,13 +710,81 @@ _executePrompt() {
     done
 }
 
+# Reads a key into the named var; fails if none is typed within a number of seconds, or if the prompt must stop, with
+# _promptStopped set. Args: keyVar seconds
+#
+# Bash runs a trap that a signal triggers during read inside that read, and if its time then runs out, it jumps out of
+# the trap, wherever that is. Our traps first ignore further signals, so a ctrl-c could be lost, and every later one with
+# it. So only note signals while reading, and send them again afterwards, when the traps are as they were just before (a
+# callback, or a trap, may change them). Leave ignored ones ignored. In a subshell, traps are not inherited.
+
+_readPromptKey() {
+    local -n _rpkKeyRef=$1
+    local _rpkStatus _rpkRestore='' _rpkSignal
+    local -A _rpkTraps=()
+    if (( BASHPID != $$ )); then
+        IFS= read -r -u ${_promptKeysFd} -n1 -t $2 _rpkKeyRef 2> /dev/null
+        return
+    fi
+    _promptSignals=
+    for _rpkSignal in INT TERM HUP; do
+        _rpkTraps[${_rpkSignal}]="${ trap -p ${_rpkSignal}; }"
+        [[ ${_rpkTraps[${_rpkSignal}]} == "trap -- '' "* ]] && continue
+        _rpkRestore+="${_rpkTraps[${_rpkSignal}]:-trap - ${_rpkSignal}}"$'\n'
+        trap "_promptSignals+=' ${_rpkSignal}'" ${_rpkSignal}
+    done
+    IFS= read -r -u ${_promptKeysFd} -n1 -t $2 _rpkKeyRef 2> /dev/null
+    _rpkStatus=$?
+    eval "${_rpkRestore}"
+    [[ -n ${_promptSignals} ]] && _resendPromptSignals
+    [[ -z ${_promptStopped} ]] && return ${_rpkStatus}
+    return 1
+}
+
+# Sends the signals noted by _readPromptKey again, now that the caller's own traps are back. If one has no trap, the
+# terminal is put back first, since nothing may do so afterwards (e.g. at a prompt run directly in an interactive shell).
+# Otherwise it is not, unless the trap stops the prompt, since what is typed meanwhile must stay hidden. The traps run in
+# these functions, so the names of their local variables must not be ones that a trap may use.
+
+_resendPromptSignals() {
+    local _rpkSent=' ' _rpkRestored=0
+    for _rpkSignal in ${_promptSignals}; do
+        [[ ${_rpkSent} == *" ${_rpkSignal} "* ]] && continue
+        _rpkSent+="${_rpkSignal} "
+        [[ -n ${_rpkTraps[${_rpkSignal}]} ]] || { _restoreTerminalModes; cursorShow; _rpkRestored=1; }
+        _resendPromptSignal ${_rpkSignal}
+    done
+    if [[ -n ${_promptStopped} ]]; then
+        _restoreTerminalModes
+        cursorShow
+    elif (( _rpkRestored )); then # e.g. TERM, which an interactive shell ignores
+        (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
+        (( _promptEcho && _promptMaxChoicesIndex == 0 )) || cursorHide
+    fi
+}
+
+# Sends a signal to this shell. A trap that uses return ends _sendPromptSignal early, which is how we know to stop the
+# prompt, with its status, as it would if it had run in the prompt itself.
+
+_resendPromptSignal() {
+    local _rpkEnded=1 _rpkSendStatus
+    _sendPromptSignal $1
+    _rpkSendStatus=$?
+    (( _rpkEnded )) && _promptStopped=${_rpkSendStatus}
+}
+
+_sendPromptSignal() {
+    kill -s $1 ${BASHPID}
+    _rpkEnded=0 # our caller's
+}
+
 _readPromptEscapeSequence() {
     local -n resultVarRef="$1"
     local c
 
     # Is there more input?
 
-    if IFS= read -r -u ${_promptKeysFd} -n1 -t 0.1 c; then
+    if _readPromptKey c 0.1; then
 
         # Yes, it is an escape sequence
 
@@ -720,7 +795,7 @@ _readPromptEscapeSequence() {
 
                 local code
                 resultVarRef='?'
-                while IFS= read -r -u ${_promptKeysFd} -n1 -t 1 c; do
+                while _readPromptKey c 1; do
                     printf -v code '%d' "'${c}"
                     (( code >= 0x20 && code <= 0x3F )) || break # not a parameter, so the final one
                 done
@@ -729,7 +804,7 @@ _readPromptEscapeSequence() {
                     'B') resultVarRef='d' ;;  # Down
                     'C') resultVarRef='r' ;;  # Right
                     'D') resultVarRef='l' ;;  # Left
-                    '[') IFS= read -r -u ${_promptKeysFd} -n1 -t 1 c ;; # F1 to F5 on the Linux console send one more
+                    '[') _readPromptKey c 1 ;; # F1 to F5 on the Linux console send one more
                 esac
                 ;;
 
@@ -737,7 +812,7 @@ _readPromptEscapeSequence() {
                  # editor), which sends ESC O A rather than ESC [ A
 
                 resultVarRef='?'
-                if IFS= read -r -u ${_promptKeysFd} -n1 -t 0.1 c; then
+                if _readPromptKey c 0.1; then
                     case "${c}" in
                         'A') resultVarRef='u' ;;  # Up
                         'B') resultVarRef='d' ;;  # Down
@@ -754,7 +829,7 @@ _readPromptEscapeSequence() {
                     # fail here if it becomes an issue.
 
                 local debugBuffer="${c}"
-                while IFS= read -r -u ${_promptKeysFd} -n1 -t 0.05 c; do
+                while _readPromptKey c 0.05; do
                     debugBuffer+="${c}"
                 done
                 debugBinary "Unknown keyboard ESC sequence: " "${debugBuffer}"
