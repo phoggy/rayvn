@@ -113,6 +113,12 @@ main() {
     testSecureTempDirIsRamBackedOnMacOS
     testWithTimeLimit
     testSecureTempDirNoRamTemp
+    testKilledProgramIsCleanedUp
+    testOrphanedRamDiskIsIdentified
+    testSecureTempDirWhenRamIsFull
+    testSubshellLeavesNoTempDir
+    testUsePrivateDir
+    testProcessIsGone
     testListRayvnProjects
     testDownloadsDir
     testPlural
@@ -1743,29 +1749,22 @@ testSecureTempDirIsRamBackedOnMacOS() {
     local output; output="${ env RAYVN_TMP_PATH=/nonexistent-rayvn-tmp bash -c '
         source rayvn.up
         makeSecureTempDir dir isRamBacked 16
-        echo "${isRamBacked} ${_hdiutilSecureDevices[0]#*:} ${dir}"' 2>&1; }"
-    local isRamBacked device dir
-    read -r isRamBacked device dir <<< "${output}"
+        ( makeSecureTempDir dir isRamBacked 16; echo "${isRamBacked} ${dir}"; mount | grep -F "${dir%/*}" ) # lint-ok
+        mount | grep -cF "${_rayvnTempDir}"
+        echo "${isRamBacked} ${dir}"
+        mount | grep -F "${dir%/*}"
+        find "${_rayvnTempDir%/*}" "${_rayvnTempDir}" -maxdepth 0 -perm 700 | wc -l' 2>&1; }"
+    local isRamBacked subDir dir subMount mount count private
+    { read -r isRamBacked subDir; read -r subMount; read -r count; read -r _ dir; read -r mount; read -r private; } <<< "${output}"
     assertEqual 1 "${isRamBacked}" "the secure temp dir must be RAM backed: ${output}"
-    [[ ${device} == /dev/disk* && ${dir} == /Volumes/* ]] || fail "expected a RAM disk device and its volume: ${output}"
-    # The volume name is unique, unlike the device, which another test running meanwhile may get once it is detached
-    [[ -d ${dir%/*} ]] && fail "the RAM disk ${device} (${dir%/*}) must be detached on exit"
+    [[ ${subDir%/*} != "${dir%/*}" ]] || fail "the main shell must not use the subshell's disk: ${output}"
+    assertEqual 1 "${count}" "a subshell's RAM disk must be detached when it exits, and only that: ${output}"
 
-    # One made in a subshell, which does not run the main shell's EXIT trap, must be detached when the subshell exits,
-    # and must not be the main shell's
-    output="${ env RAYVN_TMP_PATH=/nonexistent-rayvn-tmp bash -c '
-        source rayvn.up
-        ( makeSecureTempDir dir isRamBacked 16; echo "${_hdiutilSecureDevices[0]#*:} ${dir}" )
-        makeSecureTempDir dir isRamBacked 16
-        echo "${_hdiutilSecureDevices[0]#*:} ${dir}"' 2>&1; }"
-    local subDevice subDir mainDevice mainDir
-    { read -r subDevice subDir; read -r mainDevice mainDir; } <<< "${output}"
-    [[ ${subDevice} == /dev/disk* && ${mainDevice} == /dev/disk* ]] || fail "expected two RAM disks: ${output}"
-    [[ ${subDir%/*} != "${mainDir%/*}" ]] || fail "the main shell must not use the subshell's volume: ${output}"
-    local volume
-    for volume in "${subDir%/*}" "${mainDir%/*}"; do
-        [[ -d ${volume} ]] && fail "the RAM disk volume ${volume} must be detached on exit: ${output}"
-    done
+    # Only this user may reach the files. The parents are closed to others, in case the volume ignores ownership
+
+    [[ ${mount} == /dev/disk*nobrowse* && ${mount} != *noowners* ]] || fail "not mounted privately: ${output}"
+    assertEqual 2 "${private}" "the directories it is mounted in must have mode 700: ${output}"
+    assertEqual '' "${ mount | grep -F -e "${dir%/*}" -e "${subDir%/*}"; }" "the RAM disks must be detached on exit"
 
     # File names are kept as given (APFS, unlike HFS+, does not decompose accented letters, e.g. ñ into n and a
     # combining ~), and a size too small for APFS (under 8 MB) still gives a RAM disk
@@ -1777,6 +1776,135 @@ testSecureTempDirIsRamBackedOnMacOS() {
     { read -r isRamBacked; read -r listed; } <<< "${output}"
     assertEqual 1 "${isRamBacked}" "a small secure temp dir must be RAM backed: ${output}"
     assertEqual "${name}" "${listed}" "a file name on the RAM disk must be kept as given"
+    return 0
+}
+
+# What a killed program leaves (its session directory, and a RAM disk on macOS) is removed by the next one. One stopped
+# while a RAM disk is being made leaves nothing.
+
+testKilledProgramIsCleanedUp() {
+    local dir; dir="${ makeTempDir; }"
+    local -a env=(env RAYVN_TMP_PATH=/nonexistent-rayvn-tmp TMPDIR="${dir}")
+    (( onLinux )) && return 0 # /dev/shm is always used
+    "${env[@]}" bash -c 'source rayvn.up
+        makeSecureTempDir dir isRamBacked 16
+        echo secret > "${dir}/file"
+        echo "${dir}/file" > "${TMPDIR}/ready"
+        sleep 30' &
+    local pid=$! i
+    for (( i = 0; i < 200; i++ )); do [[ -s ${dir}/ready ]] && break; sleep 0.1; done
+    { kill -9 "${pid}"; wait "${pid}"; } 2> /dev/null
+    local file; file="${ cat "${dir}/ready"; }"
+    assertFile "${file}"
+    "${env[@]}" bash -c 'source rayvn.up'
+    [[ ! -e ${file} ]] || fail "still there: ${file}"
+    assertEqual '' "${ mount | grep -F "${dir}"; }" "the RAM disk must be detached"
+    assertEqual '' "${ ls -A "${dir}/rayvn-${UID}"; }" "nothing must be left"
+
+    # Stopped with TERM, then killed, as soon as hdiutil starts. The next program may come while it is still attaching the
+    # disk, and must not forget it. An odd size, as other tests make RAM disks at the same time
+
+    local signal
+    for signal in TERM KILL; do
+        "${env[@]}" bash -c 'source rayvn.up
+            makeSecureTempDir dir isRamBacked 41
+            sleep 30' > /dev/null 2>&1 &
+        pid=$!
+        for (( i = 0; i < 1000; i++ )); do compgen -G "${dir}/rayvn-${UID}/*/.ram-disk-*/pid" > /dev/null && break; sleep 0.01; done
+        { kill -${signal} "${pid}"; wait "${pid}"; } 2> /dev/null
+        for (( i = 0; i < 20; i++ )); do
+            [[ ${signal} == KILL ]] && "${env[@]}" bash -c 'source rayvn.up'
+            [[ -z ${ ls -A "${dir}/rayvn-${UID}"; } ]] && break
+            sleep 0.2
+        done
+        assertEqual '' "${ ls -A "${dir}/rayvn-${UID}"; }" "${signal}: nothing must be left"
+        assertEqual '' "${ hdiutil info | gawk '/^blockcount/ && $3 >= 83968 && $3 < 100352'; }" "${signal}: no RAM disk must be left"
+    done
+}
+
+# An hdiutil disk is only taken for one that a killed program left if it is a RAM disk of the same size, mounted where
+# that was or nowhere. Its record is kept until it is known to be gone.
+
+testOrphanedRamDiskIsIdentified() {
+    (
+        local dir; dir="${ makeTempDir; }"
+        local detached="${dir}/detached" infoStatus=0 detachStatus=0
+        hdiutil() {
+            [[ $1 == detach ]] && { echo "$2" >> "${detached}"; return ${detachStatus}; }
+            printf '================================================\nimage-path      : %s\nblockcount      : %s\n' "${image}" "${size}"
+            printf '/dev/disk9\t\t\n'
+            [[ -n ${volume} ]] && printf '%s\tGUID\t%s\n' "${volume}" "${mountedAt}"
+            return ${infoStatus}
+        }
+        sweep() { # expected detach count, expected status, description
+            rm -f "${detached}"; local status=0
+            _detachOrphanedRamDisks "${dir}" || status=$?
+            local count=0; [[ -f ${detached} ]] && count=${ grep -cx /dev/disk9 "${detached}"; }
+            assertEqual "$1 $2" "${count} ${status}" "$3"
+        }
+        local disk="${dir}/.ram-disk-1-2" image='ram://32776' size=32776 volume=/dev/disk10s1 mountedAt="/private${dir}/.ram-disk-1-2/mnt"
+        mkdir "${disk}" && printf '/dev/disk9   \t\n' > "${disk}/device" && echo 32776 > "${disk}/sectors" || fail
+        sweep 1 0 "ours, mounted"
+        mountedAt=''; sweep 1 0 "ours, not mounted yet"
+        volume=''; sweep 1 0 "ours, with no volume yet"
+        detachStatus=1; sweep 1 1 "it could not be detached"; detachStatus=0
+        infoStatus=1; sweep 0 1 "hdiutil failed"; infoStatus=0
+        size=32784; sweep 0 0 "another RAM disk now has its name"; size=32776
+        volume=/dev/disk10s1; mountedAt='/Volumes/Other'; sweep 0 0 "mounted elsewhere"; mountedAt=''
+        image='/Users/alex/backup.dmg'; sweep 0 0 "not a RAM disk"
+        : > "${disk}/device"; sweep 0 1 "hdiutil may be about to start"
+        echo $$ > "${disk}/pid"; sweep 0 1 "hdiutil is still attaching it"
+        ( exit 0 ) & echo $! > "${disk}/pid"; wait $!; sweep 0 0 "hdiutil attached nothing"
+    ) || exit 1
+}
+
+testProcessIsGone() {
+    _processIsGone $$ && fail "this process is not gone"
+    _processIsGone 1 && fail "another user's process is not gone"
+    ( exit 0 ) & wait $!
+    _processIsGone $! || fail "a finished process is gone"
+}
+
+# With too little space in RAM, the directory is on a RAM disk (macOS), or else really is on disk, and is removed
+
+testSecureTempDirWhenRamIsFull() {
+    local dir; dir="${ makeTempDir; }"
+    local output; output="${ env rayvnTest_ModifiableFunctions=1 TMPDIR="${dir}" bash -c '
+        source rayvn.up
+        _sessionIsInRam() { :; }
+        _availableMb() { echo 5; }
+        _makeRamDisk() { return 1; }
+        makeSecureTempDir small ramSmall 5
+        makeSecureTempDir large ramLarge 6
+        for i in 1 2 3 4 5 6; do ( makeSecureTempDir large ramLarge 6 ) & done; wait # at the same time
+        echo "${ramSmall} ${ramLarge}"
+        [[ ${small} == "${_rayvnTempDir}"/* && ${large} != "${_rayvnTempDir}"/* && -d ${large} ]] && echo "placed" # lint-ok
+        echo "${large}"' 2>&1; }"
+    assertContains $'1 0\nplaced\n'"${dir}/rayvn-${UID}/" "${output}"
+    assertEqual '' "${ ls -A "${dir}/rayvn-${UID}"; }" "nothing must be left on disk"
+}
+
+# A session directory made by a subshell would never be removed
+
+testSubshellLeavesNoTempDir() {
+    local dir; dir="${ makeTempDir; }"
+    local output; output="${ env RAYVN_TMP_PATH=/nonexistent-rayvn-tmp TMPDIR="${dir}" bash -c 'source rayvn.up
+        file="${ cat <(makeTempFile); }"
+        [[ -n ${_rayvnTempDir} && ${file} == "${_rayvnTempDir}"/* ]] && echo "in the main shell'"'"'s directory"' 2>&1; }"
+    assertContains "in the main shell's directory" "${output}"
+    assertEqual '' "${ find "${dir}" -name 'rayvn-*' ! -name "rayvn-${UID}"; }"
+}
+
+# A directory for temp files must be the user's own: not another's, nor a link
+
+testUsePrivateDir() {
+    local dir; dir="${ makeTempDir; }"
+    _usePrivateDir "${dir}/new" || fail "must make it"
+    mkdir "${dir}/open" && chmod 777 "${dir}/open" && ln -s "${dir}/new" "${dir}/link" || fail
+    _usePrivateDir "${dir}/open" || fail "must close it to others"
+    assertEqual 2 "$(( ${ find "${dir}/new" "${dir}/open" -maxdepth 0 -perm 700 | wc -l; } ))" "both must have mode 700"
+    _usePrivateDir "${dir}/link" && fail "must not use a link"
+    (( UID != 0 )) && _usePrivateDir /etc && fail "must not use another user's"
     return 0
 }
 
@@ -1793,6 +1921,12 @@ testWithTimeLimit() {
     assertEqual "hi" "${ _withTimeLimit 5 echo hi; }" "the command's output must be passed on"
     status=0; _withTimeLimit 5 bash -c 'exit 3' || status=$?
     assertEqual 3 "${status}" "the command's status must be passed on"
+
+    # On exit, TERM is ignored, by commands run then too
+
+    start=${EPOCHREALTIME}
+    ( trap '' TERM; _withTimeLimit 1 sleep 30 )
+    gawk -v s="${start}" -v e="${EPOCHREALTIME}" 'BEGIN { exit !(e - s < 10) }' || fail "a command that ignores TERM must be stopped"
 }
 
 # rayvnTest_NoRamTemp makes a secure temp dir an ordinary (disk-backed) one, as when no RAM-backed storage is available
@@ -1801,7 +1935,7 @@ testSecureTempDirNoRamTemp() {
     local rayvnTest_NoRamTemp=1 dir isRamBacked=1
     makeSecureTempDir dir isRamBacked 16
     assertEqual 0 "${isRamBacked}" "rayvnTest_NoRamTemp must give disk-backed storage"
-    [[ -d ${dir} && ${dir} != /Volumes/* ]] || fail "expected an ordinary temp dir: ${dir}"
+    [[ -d ${dir} && ${dir} != */.ram-disk-* ]] || fail "expected an ordinary temp dir: ${dir}"
 }
 
 # Finds checkouts and installed projects from the PATH, the first of a name winning; -c finds only checkouts

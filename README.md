@@ -444,7 +444,7 @@ rayvn's secure temporary files (`makeSecureTempDir`) are kept in RAM-backed stor
 files stay out of persistent storage entirely:
 
 - **Linux:** `/dev/shm` is used automatically: nothing to configure.
-- **macOS 10.15+:** a RAM disk is created each time one is needed, which takes a second or two. To skip that, set up a
+- **macOS 10.15+:** a RAM disk is created each time one is needed, which takes about half a second. To skip that, set up a
   tmpfs mount once, with `rayvn-tmp`:
 
 ```bash

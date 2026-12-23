@@ -1328,7 +1328,7 @@ binaryPath() {
 #   fileName (string)    Optional file name to append to the temp dir path.
 
 tempDirPath() {
-    _ensureRayvnTempDir
+    _ensureRayvnTempDir || fail "could not create a temp directory"
     if [[ $1 == '-r' ]]; then
         shift
         local template="${1:-}" fileName i
@@ -1397,17 +1397,17 @@ makeTempDir() {
 #
 #   dirRef (stringRef)          Variable to receive the directory path.
 #   isRamBackedRef (stringRef)  Optional variable name; receives 1 if RAM-backed, 0 if disk-backed (default temp).
-#   sizeMb (int)                Optional RAM disk size in MB for hdiutil fallback (default: 64).
-#                               Ignored when an existing tmpfs/shm is used.
+#   sizeMb (int)                Optional space needed in MB (default: 64), which is also the size of an hdiutil RAM disk.
 #
 # · NOTES
 #
 #   Strategy, in order of preference:
-#     1. Existing tmpfs/shm (set by rayvn-tmp or Linux /dev/shm): zero overhead.
-#     2. hdiutil RAM disk (macOS only, no sudo required): ~1–2s overhead to format and mount. It is APFS, which keeps
-#        file names as given, and at least 8 MB. It is detached automatically when the process (or subshell) that made
-#        it exits. Making it is given 30 seconds a step; if a step takes longer, the disk is detached and 3. is used.
-#     3. Regular mktemp: no overhead, but not RAM-backed; isRamBackedRef receives 0.
+#     1. Existing tmpfs/shm (set by rayvn-tmp or Linux /dev/shm), if sizeMb is free there: zero overhead.
+#     2. hdiutil RAM disk (macOS only, no sudo required): well under a second to format and mount. It is APFS, which
+#        keeps file names as given, and at least 8 MB. It is mounted in the session temp directory, where no other user
+#        can reach it, and detached when the process (or subshell) that made it exits, or, if that was killed, when the
+#        next rayvn program starts. Making it is given 30 seconds a step; if a step takes longer, 3. is used.
+#     3. A directory on disk: no overhead, but not RAM-backed; isRamBackedRef receives 0.
 #
 #   Callers that require RAM-backing (e.g. to ensure sensitive data never touches disk) should
 #   check isRamBackedRef and warn or abort when it is 0. rayvnTest_NoRamTemp skips 1 and 2, so that
@@ -1422,46 +1422,15 @@ makeSecureTempDir() {
     if [[ -n ${rayvnTest_NoRamTemp:-} ]]; then
         : # to try or test what happens without RAM-backed storage
 
-    elif [[ -n ${_secureTempBase} ]]; then
-        # Existing tmpfs/shm — use it if it has enough space for the requested size
-        local _availMb; _availMb=${ df -m "${_secureTempBase}" | gawk 'NR==2 {print $4}'; }
-        if (( _availMb >= _dirSizeMb )); then
-            _resultDir=${ makeTempDir; }
-            _isRamBacked=1
-        fi
-        # else fall through to hdiutil or disk
+    elif _sessionIsInRam && (( ${ _availableMb "${_secureTempBase}"; } >= _dirSizeMb )); then
+        _resultDir=${ makeTempDir; }
+        _isRamBacked=1
 
-    elif (( onMacOS )); then
-        # hdiutil RAM disk — ~1–2s overhead to format and mount; no sudo required. At least 8 MB, the least APFS takes.
-        # Each step has a time limit, since diskutil has been seen to hang (once, on a CI runner): past it, the disk is
-        # detached and a regular temp directory is used instead
-        (( _dirSizeMb < 8 )) && _dirSizeMb=8
-        local _diskSectors=$(( _dirSizeMb * 2048 ))
-        local _diskDevice
-        _diskDevice=${ _withTimeLimit 30 hdiutil attach -nomount "ram://${_diskSectors}" 2> /dev/null; }
-        _diskDevice="${_diskDevice%%[[:space:]]*}" # hdiutil pads the device name with spaces and tabs
-        if [[ ${_diskDevice} == /dev/disk* ]]; then
-            # Named for this process (BASHPID: a subshell shares $$) and made unique, so that it cannot be mistaken for
-            # another process's disk under /Volumes
-            local _diskLabel="rayvn-s-${BASHPID}-${SRANDOM}"
-            local _diskMount="/Volumes/${_diskLabel}"
-            # APFS keeps file names as given; HFS+ would decompose accented letters (e.g. ñ into n and a combining ~),
-            # so a file copied through it would come back with a different name
-            if _withTimeLimit 30 diskutil erasevolume APFS "${_diskLabel}" "${_diskDevice}" > /dev/null 2>&1 &&
-               [[ -d ${_diskMount} ]]; then
-                _resultDir=${ withUmask 0077 mktemp -d "${_diskMount}/tmp.XXXXXX"; }
-            fi
-            if [[ -n ${_resultDir} && -d ${_resultDir} ]]; then
-                chmod 700 "${_resultDir}"
-                _registerHdiutilCleanup
-                _hdiutilSecureDevices+=("${BASHPID}:${_diskDevice}")
-                _isRamBacked=1
-            else
-                debug "could not make a RAM disk on ${_diskDevice}; using a regular temp directory"
-                _withTimeLimit 30 hdiutil detach "${_diskDevice}" -force > /dev/null 2>&1 || true
-                _resultDir=''
-            fi
-        fi
+    elif (( onMacOS )) && _makeRamDisk ${_dirSizeMb} _resultDir; then
+        _isRamBacked=1
+
+    elif _sessionIsInRam; then
+        _resultDir=${ _makeDiskTempDir; } || fail # not in the session directory, which has too little space
     fi
 
     # Fallback to regular temp directory
@@ -2032,8 +2001,6 @@ _init_rayvn_core() {
     declare -gr inContainer=${ [[ -f /.dockerenv || -f /run/.containerenv ]] && echo 1 || echo 0; }
     declare -gr inNix=${ [[ ${rayvnHome} == /nix/store/* ]] && echo 1 || echo 0; }
     declare -g _rayvnExitMessage=''
-    declare -ga _hdiutilSecureDevices=() # PID:DEVICE of each hdiutil RAM disk, see makeSecureTempDir
-    declare -gi _hdiutilCleanupPid=0
     declare -gAr _rayvnEnvVars=(
         ['RAYVN_PROMPT_TIMEOUT']="Seconds a prompt waits for a key press before it gives up. Overrides 'rayvn config promptTimeout'."
     )
@@ -2049,12 +2016,13 @@ _init_rayvn_core() {
     elif (( onMacOS )); then
         local _tmpBase
         _tmpBase="${RAYVN_TMP_PATH:-/private/var/rayvn-tmp}"
-        if [[ -d "${_tmpBase}" ]] && /sbin/mount | grep -q " on ${_tmpBase} (tmpfs"; then
+        local _userTmpDir="${_tmpBase}/${UID}" _isTmpfs=0
+        [[ -d "${_tmpBase}" ]] && /sbin/mount | grep -q " on ${_tmpBase} (tmpfs" && _isTmpfs=1
+        if (( _isTmpfs )) && _usePrivateDir "${_userTmpDir}"; then
             declare -gr _secureTempStrategy='macos_tmpfs'
-            local _userTmpDir="${_tmpBase}/${UID}"
-            [[ -d ${_userTmpDir} ]] || withUmask 0077 mkdir "${_userTmpDir}"
             declare -gr _secureTempBase="${_userTmpDir}"
         else
+            (( _isTmpfs )) && printf 'Warning: not using %s for temp files, since it is not yours.\n' "${_userTmpDir}" >&2
             declare -gr _secureTempStrategy='secure_temp'
             declare -gr _secureTempBase=''
         fi
@@ -2063,9 +2031,16 @@ _init_rayvn_core() {
         declare -gr _secureTempBase=''
     fi
 
-    # Clean up any orphaned session temp dirs left by processes that were SIGKILL'd or crashed.
+    # Where session temp directories go without RAM-backed storage
+
+    local _diskTmp="${TMPDIR:-/tmp}"
+    declare -gr _diskTempBase="${_diskTmp%/}/rayvn-${UID}"
+
+    # Clean up what processes that were SIGKILL'd or crashed left, then make this one's directory. If it cannot be made,
+    # that only matters to a program that needs it, which will fail then.
 
     _cleanupOrphanedTempDirs
+    _ensureRayvnTempDir
 
     # Ensure system and rayvn config dirs set to valid directories
 
@@ -2327,8 +2302,8 @@ _showDashed() {
 }
 
 # Runs a command, killing it if it has not finished in the given seconds (by the clock, so a busy machine does not
-# stretch it). Returns its status, or 143 (TERM) if it was killed. Polls rather than starting a timer process, so that
-# nothing is left running. Args: seconds command [arg...]
+# stretch it). Returns its status, or 143 (TERM) or 137 (KILL, if it ignores TERM) if it was killed. Polls rather than
+# starting a timer process, so that nothing is left running. Args: seconds command [arg...]
 
 _withTimeLimit() {
     local deadline=$(( EPOCHSECONDS + $1 )) pid status=0
@@ -2337,7 +2312,8 @@ _withTimeLimit() {
     pid=$!
     while kill -0 "${pid}" 2> /dev/null; do
         if (( EPOCHSECONDS >= deadline )); then
-            kill -TERM "${pid}" 2> /dev/null
+            # On exit, TERM is ignored (see _onRayvnExit), by what is run then too
+            kill -TERM "${pid}" 2> /dev/null; sleep 0.2; kill -KILL "${pid}" 2> /dev/null
             break
         fi
         sleep 0.1
@@ -2363,57 +2339,225 @@ _setFileSystemVar() {
     resultVarRef="${realFile}"
 }
 
-# Detaches the hdiutil RAM disks this process created (a subshell inherits the list of its parent's disks too).
+# Succeeds if the session temp directory is in RAM-backed storage.
 
-_cleanupHdiutilDevices() {
-    local entry
-    for entry in "${_hdiutilSecureDevices[@]}"; do
-        [[ ${entry%%:*} == "${BASHPID}" ]] || continue
-        hdiutil detach "${entry#*:}" -force > /dev/null 2>&1 || true
+_sessionIsInRam() {
+    [[ -n ${_secureTempBase} ]] && _ensureRayvnTempDir && [[ ${_rayvnTempDir} == "${_secureTempBase}"/* ]]
+}
+
+_availableMb() {
+    df -m "$1" | gawk 'NR==2 {print $4}'
+}
+
+# Makes a unique directory on disk, outputting its path, when the session temp directory is in RAM. Its parent is named
+# for that, so that the main shell can remove it on exit even if a subshell made it.
+
+_makeDiskTempDir() {
+    local parent="${_diskTempBase}/${_rayvnTempDir##*/}-disk"
+    _usePrivateDir "${_diskTempBase}" || fail "could not use" path "${_diskTempBase}" error "for temp files"
+    _usePrivateDir "${parent}" || fail "could not create temp directory" path "${parent}" # or a parallel subshell has
+    [[ -s ${parent}/.pid ]] || builtin echo $$ > "${parent}/.pid"
+    withUmask 0077 mktemp -d "${parent}/XXXXXXXX" || fail "could not create a temp directory in" path "${parent}"
+}
+
+# Makes a RAM disk (macOS) and a directory on it, setting the named var to its path. All about it is kept in a
+# directory in the session temp directory, .ram-disk-PID-N, so that it can be detached on exit, or by a later program
+# if this one is killed: 'sectors', its size; 'pid', hdiutil's; 'device', what it attached; and 'mnt', where the
+# volume is mounted. There, only this user can reach it: macOS mounts it in /Volumes ignoring ownership, so that its
+# files would be open to every user. Returns 1, leaving no disk, if it cannot. Args: sizeMb dirRef
+
+_makeRamDisk() {
+    local sizeMb=$1
+    local -n _mrdDirRef=$2
+    local disk device volume='' mountPoint deadline sectors
+    _ensureRayvnTempDir || return 1
+    (( sizeMb < 8 )) && sizeMb=8 # the least APFS takes
+    sectors=$(( sizeMb * 2048 + SRANDOM % 2048 * 8 )) # up to 8 MB more, so that its size tells it from other RAM disks
+    disk="${_rayvnTempDir}/.ram-disk-${BASHPID}-${SRANDOM}" # BASHPID: a subshell shares $$
+    mountPoint="${disk}/mnt"
+    withUmask 0077 mkdir -p "${mountPoint}" || return 1
+
+    # The main shell detaches every disk when it exits. A subshell, which does not run its EXIT trap, needs its own.
+
+    (( BASHPID == $$ )) || trap '_detachRamDisks "${BASHPID}-"' EXIT
+
+    # Each step has a time limit, since diskutil has been seen to hang (once, on a CI runner). APFS keeps file names as
+    # given; HFS+ would decompose accented letters (e.g. ñ into n and a combining ~), so a file copied through it would
+    # come back with a different name. newfs_apfs does not mount the volume, as diskutil would, but takes a moment to
+    # appear.
+
+    if _withTimeLimit 30 _attachRamDisk ${sectors} "${disk}" && _ramDiskDevice "${disk}" device &&
+       _withTimeLimit 30 /sbin/newfs_apfs -v "rayvn-s-${BASHPID}" "${device}" > /dev/null 2>&1; then
+        deadline=$(( EPOCHSECONDS + 30 ))
+        while (( EPOCHSECONDS < deadline )); do
+            volume="${ _withTimeLimit 30 hdiutil info 2> /dev/null | _ramDiskInfo "${device}" volume; }"
+            [[ -n ${volume} ]] && break
+            sleep 0.05
+        done
+        if [[ -n ${volume} ]] &&
+           _withTimeLimit 30 /sbin/mount_apfs -o nobrowse,nodev,nosuid "${volume}" "${mountPoint}" > /dev/null 2>&1; then
+            _mrdDirRef="${ withUmask 0077 mktemp -d "${mountPoint}/tmp.XXXXXX"; }" && return 0
+        fi
+    fi
+    debug "could not make a RAM disk; using a regular temp directory"
+    _detachRamDisk "${disk}"
+    _mrdDirRef=''
+    return 1
+}
+
+# Attaches a RAM disk, recording it first. Run in the background, so a ctrl-c does not stop it. Args: sectors disk
+
+_attachRamDisk() {
+    builtin echo "$1" > "$2/sectors"
+    builtin echo ${BASHPID} > "$2/pid"
+    exec hdiutil attach -nomount "ram://$1" > "$2/device" 2> /dev/null
+}
+
+# Sets the named var to the device of a RAM disk of ours, given its directory. Fails if it has none.
+
+_ramDiskDevice() {
+    local -n _rddDeviceRef=$2
+    { read -r _rddDeviceRef _ < "$1/device"; } 2> /dev/null # hdiutil pads the name with spaces and tabs
+    [[ ${_rddDeviceRef} =~ ^/dev/disk[0-9]+$ ]]
+}
+
+# Reads hdiutil info's output, and outputs, for a RAM disk's device: its size in sectors, the device of its APFS volume,
+# or where that is mounted. Outputs nothing if the device is not a RAM disk. Args: device sectors|volume|mounts
+
+_ramDiskInfo() {
+    gawk -F '\t' -v device="$1" -v what="$2" '
+        function finish(i) {
+            if (isRam && isOurs) for (i = 1; i <= count; i++) print found[i]
+            isRam = isOurs = count = 0
+        }
+        /^=+$/ { finish() }
+        /^image-path *: ram:\/\// { isRam = 1 }
+        /^blockcount *: / && what == "sectors" { sub(/.*: */, ""); found[++count] = $0 }
+        /^\/dev\// {
+            name = $1; gsub(/ +$/, "", name)
+            if (name == device) isOurs = 1
+            if (what == "volume" && name ~ /s[0-9]+$/) found[++count] = name
+            if (what == "mounts" && $3 != "") found[++count] = $3
+        }
+        END { finish() }'
+}
+
+# Detaches a RAM disk, given its directory, and removes that. If a ctrl-c came while it was being attached, waits for
+# that to finish, or it would be left behind.
+
+_detachRamDisk() {
+    local disk="$1" pid='' device tries
+    for (( tries = 0; tries < 100; tries++ )); do
+        _ramDiskDevice "${disk}" device && break
+        { read -r pid < "${disk}/pid"; } 2> /dev/null
+        if [[ -n ${pid} ]]; then
+            kill -0 "${pid}" 2> /dev/null || break
+        elif (( tries >= 10 )); then
+            break # it never started
+        fi
+        sleep 0.1
+    done
+    _ramDiskDevice "${disk}" device && { _withTimeLimit 30 hdiutil detach "${device}" -force > /dev/null 2>&1 || return 1; }
+    rm -rf -- "${disk}" 2> /dev/null
+}
+
+# Detaches the RAM disks in the session temp directory, or only those whose names start with a prefix: PID-.
+
+_detachRamDisks() {
+    local disk
+    [[ -n ${_rayvnTempDir} ]] || return 0
+    for disk in "${_rayvnTempDir}/.ram-disk-$1"*; do
+        [[ -d ${disk} ]] && _detachRamDisk "${disk}"
     done
 }
 
-# Arranges for this process's hdiutil RAM disks to be detached when it exits: by an exit handler in the main shell, or in
-# a subshell, which does not run the main shell's EXIT trap, by a trap of its own.
+# Detaches the RAM disks of a program that was killed, given its session temp directory. Returns 1 if one is, or may
+# be, still attached, so that the directory, the only record of it, must be kept for a later program to try again. The
+# device may have been detached since, and its name given to another disk, so it must still be a RAM disk of the size
+# recorded, mounted where ours was or nowhere.
 
-_registerHdiutilCleanup() {
-    (( _hdiutilCleanupPid == BASHPID )) && return 0
-    _hdiutilCleanupPid=${BASHPID}
-    if (( BASHPID == $$ )); then
-        addExitHandler --main '_cleanupHdiutilDevices' # compares BASHPID
-    else
-        trap '_cleanupHdiutilDevices' EXIT
-    fi
+_detachOrphanedRamDisks() {
+    local dir="$1" disk device pid sectors info mounts result=0
+    for disk in "${dir}"/.ram-disk-*; do
+        [[ -d ${disk} ]] || continue
+        if ! _ramDiskDevice "${disk}" device; then
+            { read -r pid < "${disk}/pid"; } 2> /dev/null || pid=''
+            if [[ -n ${pid} ]]; then
+                _processIsGone "${pid}" || result=1 # hdiutil is still attaching it
+            elif [[ -n ${ find "${disk}" -maxdepth 0 -mmin -1 2> /dev/null; } ]]; then
+                result=1 # it may be about to
+            fi
+            continue
+        fi
+        { read -r sectors < "${disk}/sectors"; } 2> /dev/null || sectors=''
+        info="${ _withTimeLimit 10 hdiutil info 2> /dev/null; }" || { result=1; continue; }
+        [[ -n ${sectors} && ${ _ramDiskInfo "${device}" sectors <<< "${info}"; } == "${sectors}" ]] || continue
+        mounts="${ _ramDiskInfo "${device}" mounts <<< "${info}"; }"
+        [[ -z ${mounts} || ${mounts} == *"/${dir##*/}/${disk##*/}/mnt" ]] || continue
+        _withTimeLimit 10 hdiutil detach "${device}" -force > /dev/null 2>&1 || result=1
+    done
+    return ${result}
 }
+
+# Succeeds only if there is no such process: being refused (another user's, or in a sandbox) does not mean that.
+
+_processIsGone() {
+    [[ ${ kill -0 "$1" 2>&1; } == *'No such process'* ]]
+}
+
+# Makes sure that a directory exists, is this user's and is closed to others, so that no one else can have put
+# anything in it, or replace what is. Fails if it is another user's, e.g. made first by them in a directory everyone
+# can write to.
+
+_usePrivateDir() {
+    local dir="$1"
+    [[ -e ${dir} || -L ${dir} ]] || withUmask 0077 mkdir "${dir}" 2> /dev/null
+    [[ -d ${dir} && ! -L ${dir} && -O ${dir} ]] && chmod 700 "${dir}" 2> /dev/null
+}
+
+# Makes the session temp directory, if it has not been made: in RAM-backed storage if there is some, or else on disk,
+# where a later program can find it if this one is killed (see _cleanupOrphanedTempDirs). Called in the main shell at
+# init, since one made by a subshell would be unknown to the main shell, and never removed.
 
 _ensureRayvnTempDir() {
-    if [[ ! -n ${_rayvnTempDir} ]]; then
-        local dir
-        if [[ -n "${_secureTempBase}" ]]; then
-            dir="${ withUmask 0077 mktemp -d "${_secureTempBase}/rayvn-XXXXXX"; }" || fail "could not create temp directory in ${_secureTempBase}"
-        else
-            dir="${ withUmask 0077 mktemp -d; }" || fail "could not create temp directory"
-        fi
-        declare -gr _rayvnTempDir="${dir}"
-        declare -gr _rayvnTempDirOwner=${BASHPID}
-        chmod 700 "${_rayvnTempDir}" || fail "chmod failed on temp dir"
-        builtin echo ${BASHPID} > "${_rayvnTempDir}/.pid"
-    fi
+    [[ -z ${_rayvnTempDir} ]] || return 0
+    local dir=''
+    [[ -n ${_secureTempBase} ]] && dir="${ withUmask 0077 mktemp -d "${_secureTempBase}/rayvn-XXXXXX" 2> /dev/null; }"
+    [[ -z ${dir} ]] && _usePrivateDir "${_diskTempBase}" &&
+        dir="${ withUmask 0077 mktemp -d "${_diskTempBase}/rayvn-XXXXXX" 2> /dev/null; }"
+    [[ -n ${dir} ]] || dir="${ withUmask 0077 mktemp -d 2> /dev/null; }"
+    [[ -n ${dir} ]] || return 1
+    declare -gr _rayvnTempDir="${dir}"
+    declare -gr _rayvnTempDirOwner=${BASHPID}
+    builtin echo ${BASHPID} > "${_rayvnTempDir}/.pid"
 }
 
+# Removes session temp directories, and detaches RAM disks, left by processes that were killed.
+
 _cleanupOrphanedTempDirs() {
-    [[ -n ${_secureTempBase} && -d ${_secureTempBase} ]] || return 0
-    local dir pid
-    for dir in "${_secureTempBase}"/rayvn-*; do
-        [[ -d ${dir} ]] || continue
-        { read -r pid < "${dir}/.pid"; } 2> /dev/null || pid='' # the braces silence a missing file too
-        if [[ -n ${pid} ]]; then
-            kill -0 "${pid}" 2> /dev/null && continue  # process still alive
-        else
-            # No .pid file; only remove if old enough to avoid racing a concurrent init
-            [[ -n ${ find "${dir}" -maxdepth 0 -mmin +60 2> /dev/null; } ]] || continue
-        fi
-        rm -rf -- "${dir}" 2> /dev/null
+    local base dir pid
+    for base in "${_secureTempBase}" "${_diskTempBase}"; do
+        [[ -n ${base} && -d ${base} && ! -L ${base} ]] || continue
+        [[ ${base} == "${_diskTempBase}" && ! -O ${base} ]] && continue
+        for dir in "${base}"/rayvn-*; do
+            [[ -d ${dir} && ! -L ${dir} && -O ${dir} ]] || continue
+            { read -r pid < "${dir}/.pid"; } 2> /dev/null || pid='' # the braces silence a missing file too
+            if [[ -n ${pid} ]]; then
+                _processIsGone "${pid}" || continue
+            else
+                # No .pid file; only remove if old enough to avoid racing a concurrent init
+                [[ -n ${ find "${dir}" -maxdepth 0 -mmin +60 2> /dev/null; } ]] || continue
+            fi
+            _detachOrphanedRamDisks "${dir}" || continue
+            rm -rf -- "${dir}" 2> /dev/null
+        done
+    done
+
+    # RAM disks made by rayvn 0.10 and earlier, which were mounted in /Volumes and named for their process
+
+    for dir in /Volumes/rayvn-s-*; do
+        [[ -d ${dir} && ${dir} =~ /rayvn-s-([0-9]+)-[0-9]+$ ]] || continue
+        _processIsGone "${BASH_REMATCH[1]}" && _withTimeLimit 10 hdiutil detach "${dir}" -force > /dev/null 2>&1
     done
 }
 
@@ -2477,7 +2621,8 @@ _onRayvnExit() {
     # Delete temp dir if we created it
 
     if [[ -n ${_rayvnTempDir} ]] && (( BASHPID == _rayvnTempDirOwner )); then
-        rm -rf -- "${_rayvnTempDir}" &> /dev/null
+        _detachRamDisks # first, since they are mounted in it
+        rm -rf -- "${_rayvnTempDir}" "${_diskTempBase}/${_rayvnTempDir##*/}-disk" &> /dev/null
     fi
     exit ${exitStatus}
 }
