@@ -1640,16 +1640,34 @@ popIFS() {
 #
 # · USAGE
 #
-#   addExitHandler [--last] command
+#   addExitHandler [--last] [--main] command
 #
 #   --last              Run it after the handlers registered without --last.
+#   --main              Run it in the main shell rather than in a subshell (see NOTES). It must not exit or fail.
 #   command (string)    The command to run.
+#
+# · NOTES
+#
+#   Each command runs in a subshell, so that if it fails or exits, the handlers after it still run, the session's temp
+#   files are still removed, and the program's exit status is kept. It sees the program's variables, but cannot change
+#   them for a later handler, nor its file descriptors: one that must do so needs --main, as does one that compares
+#   BASHPID. Handlers cannot use spinners, which have already been stopped, and run with INT, TERM and HUP ignored, so
+#   that a second ctrl-c does not cut the cleanup short: they should not wait for long.
 
 addExitHandler() {
-    if [[ $1 == --last ]]; then
-        _rayvnLastExitTasks+=("$2")
+    local last=0 mode=sub
+    while (( $# > 1 )); do
+        case "$1" in
+            --last) last=1 ;;
+            --main) mode=main ;;
+            *) invalidArgs "unknown option: $1" ;;
+        esac
+        shift
+    done
+    if (( last )); then
+        _rayvnLastExitTasks+=("${mode} $1")
     else
-        _rayvnExitTasks+=("$1")
+        _rayvnExitTasks+=("${mode} $1")
     fi
 }
 
@@ -1910,7 +1928,7 @@ _init_rayvn_core() {
 
     # Setup exit handling
 
-    declare -g _rayvnExitTasks=()
+    declare -g _rayvnExitTasks=() # MODE COMMAND, where MODE is sub or main (see addExitHandler)
     declare -g _rayvnLastExitTasks=() # run after those (see addExitHandler --last)
     trap '_onRayvnExit' EXIT
     if [[ $- != *i* ]]; then # a script; in a shell rayvn was sourced into, signals do what the shell does (ctrl-c
@@ -2360,7 +2378,7 @@ _registerHdiutilCleanup() {
     (( _hdiutilCleanupPid == BASHPID )) && return 0
     _hdiutilCleanupPid=${BASHPID}
     if (( BASHPID == $$ )); then
-        addExitHandler '_cleanupHdiutilDevices'
+        addExitHandler --main '_cleanupHdiutilDevices' # compares BASHPID
     else
         trap '_cleanupHdiutilDevices' EXIT
     fi
@@ -2406,18 +2424,21 @@ _restoreTerminal() {
 }
 
 _onRayvnTerm() {
+    trap '' INT TERM HUP # see _onRayvnExit
     _restoreTerminal
     _rayvnExitMessage="${ show italic red "🔺 killed" ;}"
     exit 1
 }
 
 _onRayvnHup() {
+    trap '' INT TERM HUP
     _restoreTerminal
     _rayvnExitMessage="${ show italic red "🔺 killed (SIGHUP)" ;}"
     exit 1
 }
 
 _onRayvnInt() {
+    trap '' INT TERM HUP
     printf '\n' >&${ttyFd}
     _restoreTerminal
     _rayvnExitMessage="${ show italic red "🔺 exiting (ctrl-c)" ;}"
@@ -2425,13 +2446,24 @@ _onRayvnInt() {
 }
 
 _onRayvnExit() {
+    local exitStatus=$? # first, before anything changes it
+
+    # From here on, an exit would end the shell at once, before the cleanup is done, so ignore the signals whose traps
+    # exit (e.g. a second ctrl-c)
+
+    trap '' INT TERM HUP
     _restoreTerminal
 
-    # Run any added tasks first (they may reposition the cursor and need the temp dir)
+    # Run any added tasks first (they may reposition the cursor and need the temp dir), each in a subshell unless it
+    # asked not to be, so that one that exits cannot skip the rest
 
     local task
     for task in "${_rayvnExitTasks[@]}" "${_rayvnLastExitTasks[@]}"; do
-        eval "${task}"
+        if [[ ${task} == 'main '* ]]; then
+            eval "${task#main }"
+        else
+            ( eval "${task#sub }" )
+        fi
     done
 
     # Add a line and any deferred signal message after exit tasks have repositioned the cursor. The line
@@ -2445,4 +2477,5 @@ _onRayvnExit() {
     if [[ -n ${_rayvnTempDir} ]] && (( BASHPID == _rayvnTempDirOwner )); then
         rm -rf -- "${_rayvnTempDir}" &> /dev/null
     fi
+    exit ${exitStatus}
 }

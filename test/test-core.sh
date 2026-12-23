@@ -34,6 +34,8 @@ main() {
     testShowCommonOptions
     testShowCommonOptionsPositional
     testNoExitLineWhenRedirected
+    testExitHandlerFailureIsIsolated
+    testMainExitHandler
     testScriptNameUnwrapsNixWrapper
     testMakeTempFile
     testMakeTempDir
@@ -413,6 +415,46 @@ testNoExitLineWhenRedirected() {
     printf '%s\n' '#!/usr/bin/env bash' 'source rayvn.up "rayvn/core" || exit' "printf 'data'" > "${dir}/emit"
     env -u rayvnTest_NoEchoOnExit bash "${dir}/emit" > "${dir}/out" 2> /dev/null
     assertEqual "4" "${ wc -c < "${dir}/out" | tr -d ' '; }" "redirected stdout must not get the exit spacing line"
+}
+
+# An exit handler that fails must not keep the others from running, the temp dir from being removed, nor change the status
+
+testExitHandlerFailureIsIsolated() {
+    local dir; dir=${ makeTempDir; }
+    cat > "${dir}/failing" << 'EOF'
+#!/usr/bin/env bash
+main() {
+    echo "secret" > "${ makeTempFile secret; }"
+    echo "${_rayvnTempDir}" > "$1/temp-dir"
+    addExitHandler 'fail "could not close"'
+    addExitHandler "echo second >> '$1/log'"
+    addExitHandler --last "echo last >> '$1/log'; exit 7"
+    addExitHandler "echo third >> '$1/log'"
+    exit 5
+}
+source rayvn.up 'rayvn/core' || exit
+main "$@"
+EOF
+    local status=0
+    bash "${dir}/failing" "${dir}" > /dev/null 2>&1 || status=$?
+    assertEqual 5 ${status} "the program's exit status must be kept"
+    assertEqual 'second third last' "${ tr '\n' ' ' < "${dir}/log" | gsed 's/ $//'; }" "every handler must run, in order"
+    [[ ! -e ${ cat "${dir}/temp-dir"; } ]] || fail "the temp dir must be removed"
+}
+
+# A handler added with --main can change the main shell, e.g. its file descriptors, for those after it
+
+testMainExitHandler() {
+    local dir; dir=${ makeTempDir; }
+    cat > "${dir}/main-handler" << 'EOF'
+#!/usr/bin/env bash
+source rayvn.up 'rayvn/core' || exit
+value=before
+addExitHandler 'value=subshell'
+addExitHandler --main '[[ ${BASHPID} == $$ ]] && value+=" main"'
+addExitHandler --last --main 'value+=" last"; echo "${value}"'
+EOF
+    assertEqual 'before main last' "${ bash "${dir}/main-handler" 2> /dev/null; }"
 }
 
 testMakeTempFile() {

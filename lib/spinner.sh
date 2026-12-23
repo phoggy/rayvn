@@ -199,7 +199,7 @@ _init_rayvn_spinner() {
 
     # Add shutdown handler
 
-    addExitHandler _spinnerShutdown
+    addExitHandler --main _spinnerShutdown # compares BASHPID
 }
 
 _spinnerShutdown() {

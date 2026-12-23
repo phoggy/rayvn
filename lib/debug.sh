@@ -342,7 +342,7 @@ _setDebug() {
         _prepareLogFile ${clearLog}
     fi
 
-    addExitHandler --last _debugExit # after any other exit handler, which may still log
+    addExitHandler --last --main _debugExit # after any other exit handler, which may still log
 
     (( status )) && _debugStatus
 }

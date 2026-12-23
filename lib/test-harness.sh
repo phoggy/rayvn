@@ -364,7 +364,7 @@ _runAllTasksParallel() {
     local taskCount=${#_taskTypes[@]}
     local i j lineNumber=0
 
-    addExitHandler _cancelAllTasks
+    addExitHandler --main _cancelAllTasks # compares BASHPID
     declare -g _testManagerPid=${BASHPID}
 
     if (( ! isInteractive )); then
