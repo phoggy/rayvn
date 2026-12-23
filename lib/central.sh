@@ -26,7 +26,7 @@ registerProjectOnRayvnCentral() {
 
     # Fail if already registered
 
-    registryFile="${ getProjectRegistryPath ${projectName}; }"
+    registryFile="${ getProjectRegistryPath "${projectName}"; }"
     if [[ -f "${registryFile}" ]]; then
         projectUrl=${ cat "${registryFile}" | grep projectUrl | cut -d'=' -f2 | tr -d "'"; }
         fail "project name '${projectName}' is taken, registered to ${projectUrl}"
@@ -83,7 +83,7 @@ registerProjectOnRayvnCentral() {
         echo "projectUrl=${projectUrl}"
         echo "projectRegisteredDate='${registeredDate}'"
 
-    } > ${entryFile}
+    } > "${entryFile}"
 
     # Create the issue in the registry repo
 
@@ -124,7 +124,7 @@ _init_rayvn_central() {
             cd "${configDir}" || fail
             mkdir rayvn-central || fail
             echo "Cloning rayvn-central registry repo"
-            git clone --quiet "https://github.com/rayvn-central/registry" ${_rayvnCentralRegistryRepoDir} || fail
+            git clone --quiet "https://github.com/rayvn-central/registry" "${_rayvnCentralRegistryRepoDir}" || fail
         )
     else
 
