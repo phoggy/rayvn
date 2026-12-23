@@ -119,6 +119,7 @@ main() {
     testSubshellLeavesNoTempDir
     testUsePrivateDir
     testProcessIsGone
+    testCaptureSecret
     testListRayvnProjects
     testDownloadsDir
     testPlural
@@ -1863,6 +1864,20 @@ testProcessIsGone() {
     _processIsGone 1 && fail "another user's process is not gone"
     ( exit 0 ) & wait $!
     _processIsGone $! || fail "a finished process is gone"
+}
+
+# captureSecret stores a command's output without giving it a file to write to, and passes on its status
+
+testCaptureSecret() {
+    local dir; dir="${ makeTempDir; }"
+    local result status=0 _result name
+    describe() { [[ -f /dev/fd/1 ]] && echo "${dir}" > "${dir}/in-file"; printf '%s|' "$@"; cat; printf '\n\n'; return 3; }
+    captureSecret result describe 'a b' '*' < <(echo "input") || status=$?
+    assertEqual 'a b|*|input' "${result}"
+    assertEqual 3 "${status}"
+    [[ ! -e ${dir}/in-file ]] || fail "the output went to a file"
+    captureSecret _result echo x; captureSecret name echo y
+    assertEqual 'x y' "${_result} ${name}"
 }
 
 # With too little space in RAM, the directory is on a RAM disk (macOS), or else really is on disk, and is removed

@@ -121,6 +121,9 @@ $ my-rayvn-app --debug-tty .
     - Array slices: `${arr[@]:${offset}}` not `${arr[@]:offset}`
     - Arithmetic for loops: `for (( i=0; i < ${max}; i++ ))` not `i < max`
 - **Command substitution**: Always use ${ cmd; } syntax (bash 5.3+ with trailing semicolon)
+  - Exception: to capture a secret, use `captureSecret varName command [arg...]`, since bash keeps what ${ } captures in
+    a file in `TMPDIR`, which is on disk on macOS. Pipe a secret to a command, too, rather than using `<<<`, which writes
+    64 KB or more to such a file
 - **Reading files into variables**: Use `readFile file varName` instead of command substitution
   - Correct: `local html; readFile "${templateFile}" html`
   - Incorrect: `local html; html=${ cat "${templateFile}"; }`

@@ -1353,6 +1353,34 @@ tempDirPath() {
     fi
 }
 
+# ◇ Runs a command and stores its output, without trailing newlines, in a variable, like var="${ command; }", but without
+#   writing it to a file. Use it when the output is or contains a secret: bash 5.3 keeps what ${ } captures in an unnamed
+#   file in TMPDIR, which is on disk on macOS.
+#
+# · ARGS
+#
+#   resultVar (stringRef)  Name of the variable to receive the output.
+#   command (string)       The command or function to run. For a pipeline, write a function.
+#   [arg...]               Its arguments.
+#
+# · RETURNS
+#
+#   The command's status.
+#
+# · NOTES
+#
+#   The command runs in a subshell, so variables it sets are lost, and if it fails with fail(), the caller must check the
+#   status. Do not pass secrets to external commands as arguments, where other processes can see them.
+#
+# · EXAMPLE
+#
+#   captureSecret passphrase phraze --words 5 || fail
+
+captureSecret() {
+    local -n _captureSecretRef=$1
+    _captureSecretRef="$("${@:2}")" # lint-ok ($( ) uses a pipe)
+}
+
 # ◇ Creates a unique temp file in the session temp dir, outputting its path.
 #
 # · ARGS
