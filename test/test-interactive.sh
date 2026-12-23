@@ -9,6 +9,14 @@ main() {
 
     testInteractiveOutput
     testSecondCtrlC
+    testPromptWithInputRedirected
+    testPromptWithOutputRedirected
+    testInterruptedPromptRestoresTerminal
+    testPromptOnSilentTerminal
+    testPromptWithoutTerminal
+    testPromptWithoutSessionDir
+    testExitLeavesTerminalModesAlone
+    testBackgroundExitIsNotStopped
 
     return 0
 }
@@ -91,6 +99,156 @@ EOF
     assertContains 'exiting (ctrl-c)' "${output}"
     assertContains 'exit=1' "${output}"
     [[ ! -e ${ cat "${dir}/temp-dir"; } ]] || fail "the temp dir must be removed: ${output}"
+}
+
+# Prompts use the terminal whatever input and output are: a hidden answer is what was typed, and is never shown
+
+testPromptWithInputRedirected() {
+    local dir; dir="${ makeTempDir; }"
+    printf 'from-the-file\nsecond\n' > "${dir}/input"
+    local output; output="${ askOnTerminal "${dir}" "bash ask.sh secret < input" 'hunter2\r'; }"
+    assertEqual 'status 0, answer <hunter2>' "${ cat "${dir}/answer"; }" "${output}"
+    [[ ${output} != *hunter2* ]] || fail "the passphrase typed must not be shown: ${output}"
+    assertContains 'modes: echo icanon' "${output}"
+
+    rm "${dir}/answer"
+    output="${ askOnTerminal "${dir}" "bash ask.sh loop < input" 'hunter2\r'; }"
+    assertEqual $'from-the-file: hunter2\nsecond: hunter2' "${ cat "${dir}/answer"; }" "in a loop reading a file: ${output}"
+    [[ ${output} != *hunter2* ]] || fail "the passphrase typed must not be shown: ${output}"
+}
+
+testPromptWithOutputRedirected() {
+    local dir; dir="${ makeTempDir; }"
+    local output; output="${ askOnTerminal "${dir}" "bash ask.sh secret > out" 'hunter2\r'; }"
+    assertEqual 'status 0, answer <hunter2>' "${ cat "${dir}/answer"; }" "${output}"
+    assertEqual 'the output' "${ cat "${dir}/out"; }" "only the program's own output goes to the file"
+    [[ ${output} != *hunter2* ]] || fail "the passphrase typed must not be shown: ${output}"
+    assertContains 'modes: echo icanon' "${output}"
+
+    # A list of choices is painted on the terminal too
+
+    rm "${dir}/answer"
+    output="${ askOnTerminal "${dir}" "bash ask.sh choose > out" '\033\[B\r'; }"
+    assertEqual 'status 0, answer <1>' "${ cat "${dir}/answer"; }" "${output}"
+    assertEqual 'the output' "${ cat "${dir}/out"; }" "only the program's own output goes to the file"
+}
+
+# Ctrl-c at a prompt with output redirected, in the program or in a subshell of it, puts back the terminal's modes
+
+testInterruptedPromptRestoresTerminal() {
+    local dir mode output redirect='> out'
+    for mode in secret subshell child; do
+        dir="${ makeTempDir; }"
+        [[ ${mode} == child ]] && redirect='' # a program it runs turns echo off, not a prompt of ours
+        output="${ askOnTerminal "${dir}" "bash ask.sh ${mode} ${redirect}" '\003'; }"
+        [[ ! -e ${dir}/answer ]] || fail "${mode}: must be stopped: ${output}"
+        assertContains 'modes: echo icanon' "${output}" "${mode}"
+    done
+}
+
+# A terminal that does not say where the cursor is must not hang the prompt
+
+testPromptOnSilentTerminal() {
+    local dir; dir="${ makeTempDir; }"
+    local output; output="${ askOnTerminal "${dir}" "bash ask.sh secret" '' silent; }"
+    assertContains 'this terminal did not say where its cursor is' "${output}"
+    assertContains 'modes: echo icanon' "${output}"
+}
+
+testPromptWithoutTerminal() {
+    command -v perl > /dev/null || { echo "perl is not installed: skipped"; return 0; }
+    local dir; dir="${ makeTempDir; }"
+    writeAskScript "${dir}"
+    # In a new session, so with no terminal, even if these tests have one
+    local output; output="${ cd "${dir}" && echo 'from-the-file' | env -u rayvnTest_NonInteractive perl -MPOSIX -e \
+        'exit(waitpid(fork || do { setsid; exec @ARGV }, 0) && $? >> 8)' bash ask.sh secret 2>&1; }" &&
+        fail "must fail without a terminal: ${output}"
+    assertContains 'cannot ask, since there is no terminal: Passphrase' "${output}"
+    [[ ! -e ${dir}/answer ]] || fail "must not take an answer from its input: ${output}"
+}
+
+# The terminal's modes must be put back even if they could not be saved in the session directory
+
+testPromptWithoutSessionDir() {
+    local dir; dir="${ makeTempDir; }"
+    local output; output="${ askOnTerminal "${dir}" "bash ask.sh no-session-dir" 'hunter2\r'; }"
+    assertEqual 'status 0, answer <hunter2>' "${ cat "${dir}/answer"; }" "${output}"
+    assertContains 'modes: echo icanon' "${output}"
+    [[ ${output} != *'No such file'* ]] || fail "unexpected error: ${output}"
+}
+
+# A program that has not changed the terminal's modes must not put back those it found: they may have been another's, at
+# a prompt since answered
+
+testExitLeavesTerminalModesAlone() {
+    local dir; dir="${ makeTempDir; }"
+    local output; output="${ askOnTerminal "${dir}" \
+        "stty -echo -icanon; bash ask.sh quiet & sleep 1; stty echo icanon; wait" ''; }"
+    assertFile "${dir}/exited"
+    assertContains 'modes: echo icanon' "${output}"
+}
+
+# Nor may it try to in the background, which would stop it before its cleanup
+
+testBackgroundExitIsNotStopped() {
+    local dir; dir="${ makeTempDir; }"
+    local output; output="${ askOnTerminal "${dir}" \
+        "set -m; bash ask.sh quiet < /dev/null & wait %1; jobs -s; kill -9 %1 2> /dev/null; set +m" ''; }"
+    assertFile "${dir}/exited"
+    [[ ${output} != *Stopped* ]] || fail "stopped: ${output}"
+}
+
+# Runs a command that uses ask.sh, in a directory, on a terminal that says where its cursor is unless 'silent', typing
+# keys at each prompt; outputs what the terminal shows, then which of echo and icanon are on afterwards.
+# Args: dir command keys [silent]
+
+askOnTerminal() {
+    local dir="$1"
+    writeAskScript "${dir}"
+    # lint-skip-start (an expect script)
+    cat > "${dir}/ask.exp" << 'EOF'
+set timeout 30
+lassign $argv dir command keys silent
+cd $dir
+set env(PS1) ""
+spawn -noecho env -u rayvnTest_NonInteractive bash -c "stty rows 40 cols 120; trap : INT; $command; stty -a < /dev/tty | tr ' ;' '\n\n' | grep -xE 'echo|icanon' | sort | tr '\n' ' ' > modes; echo modes: \$(cat modes)"
+expect {
+    -ex "\033\[6n" {
+        if {$silent eq ""} { send "\033\[10;1R"; sleep 0.5; send [subst -nocommands -novariables $keys] }
+        exp_continue
+    }
+    eof
+}
+EOF
+    # lint-skip-end
+    expect "${dir}/ask.exp" "$1" "$2" "$3" "${4:-}" 2>&1
+}
+
+writeAskScript() {
+    cat > "$1/ask.sh" << 'EOF'
+#!/usr/bin/env bash
+main() {
+    local mode="$1" answer='' status line
+    case "${mode}" in
+        secret) secureRequest "Passphrase" answer true 10; status=$? ;;
+        no-session-dir) rm -rf "${_rayvnTempDir}"; secureRequest "Passphrase" answer true 10; status=$? ;;
+        child) bash -c 'stty -echo; printf "\e[6n"; sleep 20' ;;
+        quiet) addExitHandler "echo > exited"; sleep 2; return 0 ;;
+        choose) local fruit=(apple pear); choose "Fruit" fruit answer; status=$? ;;
+        subshell) cat <(secureRequest "Passphrase" answer true 10); status=$? ;;
+        loop)
+            while read -r line; do
+                secureRequest "Passphrase" answer true 10
+                echo "${line}: ${answer}" >> answer
+            done
+            return 0 ;;
+    esac
+    echo "status ${status}, answer <${answer}>" >> answer
+    echo "the output"
+}
+source rayvn.up 'rayvn/core' 'rayvn/prompt'
+main "$@"
+EOF
 }
 
 source rayvn.up 'rayvn/test'

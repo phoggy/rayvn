@@ -473,8 +473,23 @@ _prompt() {
     # Prepare and execute. The timer starts before the first paint, for a prompt that shows the time left.
 
     SECONDS=0
-    _preparePrompt
-    _executePrompt
+    if [[ -n ${_terminalFd} && ! -v _stdinSimFile ]]; then
+        _promptKeysFd=${_terminalFd}
+    elif [[ -v _stdinSimFile ]] || (( rayvnTest_NonInteractive )); then
+        _promptKeysFd=${stdinFd} # a test
+    else
+        fail "cannot ask, since there is no terminal:" literal "${_promptPlain}"
+    fi
+    withTerminal _runPrompt
+}
+
+# Shows the prompt and reads the answer. Everything printed goes to the terminal, never to a redirected stdout.
+
+_runPrompt() {
+    {
+        _preparePrompt
+        _executePrompt
+    } >&${ttyFd}
 }
 
 _preparePrompt() {
@@ -573,10 +588,10 @@ _preparePromptChoices() {
 _executePrompt() {
     local key # local, or a caller's own key would be overwritten
     SECONDS=0 # Reset seconds counter
-    [[ -t ${stdinFd} ]] && stty cbreak -echo
+    (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
 
     while true; do
-        if IFS= read -u ${stdinFd} -t 0.1 -r -n1 key 2> /dev/null; then
+        if IFS= read -u ${_promptKeysFd} -t 0.1 -r -n1 key 2> /dev/null; then
             (( _promptClearHint )) && _clearHint
 
             case "${key}" in
@@ -640,34 +655,35 @@ _readPromptEscapeSequence() {
 
     # Is there more input?
 
-    if read -u ${stdinFd} -n1 -t 0.1 c; then
+    if IFS= read -r -u ${_promptKeysFd} -n1 -t 0.1 c; then
 
         # Yes, it is an escape sequence
 
         case "${c}" in
 
-            '[') # CSI sequence, read up to 3 more characters and process last
+            '[') # CSI sequence: parameters (e.g. the 3 that Delete sends), ignored, then a final character. All of it
+                 # must be read, or the rest would be taken as typed. The pause allowed is longer, since more must come.
 
-                for (( promptIndex=0; promptIndex < 3; promptIndex++ )); do
-                    if ! read -u ${stdinFd} -n1 -t 0.1 c; then
-                        break # timeout, assume we already read the last char
-                    fi
-
-                    case "${c}" in
-                        'A') resultVarRef='u'; break ;;  # Up
-                        'B') resultVarRef='d'; break ;;  # Down
-                        'C') resultVarRef='r'; break ;;  # Right
-                        'D') resultVarRef='l'; break ;;  # Left
-                        *)   resultVarRef='?'; break ;;  # Unknown/don't care
-                    esac
+                local code
+                resultVarRef='?'
+                while IFS= read -r -u ${_promptKeysFd} -n1 -t 1 c; do
+                    printf -v code '%d' "'${c}"
+                    (( code >= 0x20 && code <= 0x3F )) || break # not a parameter, so the final one
                 done
+                case "${c}" in
+                    'A') resultVarRef='u' ;;  # Up
+                    'B') resultVarRef='d' ;;  # Down
+                    'C') resultVarRef='r' ;;  # Right
+                    'D') resultVarRef='l' ;;  # Left
+                    '[') IFS= read -r -u ${_promptKeysFd} -n1 -t 1 c ;; # F1 to F5 on the Linux console send one more
+                esac
                 ;;
 
             'O') # SS3 sequence: arrow keys when the terminal is in application cursor mode (e.g. left on by a shell or
                  # editor), which sends ESC O A rather than ESC [ A
 
                 resultVarRef='?'
-                if read -u ${stdinFd} -n1 -t 0.1 c; then
+                if IFS= read -r -u ${_promptKeysFd} -n1 -t 0.1 c; then
                     case "${c}" in
                         'A') resultVarRef='u' ;;  # Up
                         'B') resultVarRef='d' ;;  # Down
@@ -684,7 +700,7 @@ _readPromptEscapeSequence() {
                     # fail here if it becomes an issue.
 
                 local debugBuffer="${c}"
-                while read -u ${stdinFd} -n1 -t 0.05 c; do
+                while IFS= read -r -u ${_promptKeysFd} -n1 -t 0.05 c; do
                     debugBuffer+="${c}"
                 done
                 debugBinary "Unknown keyboard ESC sequence: " "${debugBuffer}"
@@ -772,7 +788,7 @@ _finalizePrompt() {
     # Restore terminal settings, and the cursor if the prompt hid it (choices, hidden input, countdown, waitFor)
 
     cursorShow
-    [[ -t ${stdinFd} ]] && stty "${_originalStty}"
+    _restoreTerminalModes
 }
 
 

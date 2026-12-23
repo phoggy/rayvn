@@ -35,7 +35,30 @@ terminalSize() {
     read -r rowsVarRef colsVarRef < <(stty size <&${ttyFd})
 }
 
-# ◇ Read the current cursor position.
+# ◇ Run a command that asks for input at the terminal, or shows something there, so that it works even when the program's
+#   output is redirected (e.g. 'program > file'). While it runs, this library's functions, and output sent to ${ttyFd},
+#   use the terminal rather than being discarded. If there is no terminal, only runs the command. The prompts in
+#   'rayvn/prompt' do this themselves.
+#
+# · ARGS
+#
+#   command (string)  The command, usually a function, to run in this shell.
+#   [arg...]          Its arguments.
+#
+# · RETURNS
+#
+#   The command's status.
+
+withTerminal() {
+    # No local variables: they could hide the caller's from the command
+    if (( isInteractive )) || [[ -z ${_terminalFd} ]]; then
+        "$@"
+    else
+        eval '"$@"'" ${ttyFd}>&${_terminalFd}"
+    fi
+}
+
+# ◇ Read the current cursor position. Fails if the terminal does not reply within 5 seconds.
 #
 # · ARGS
 #
@@ -60,29 +83,24 @@ cursorPosition() {
         return 0
     fi
 
-    local response=''
-    local c
+    # Read until the reply is complete: it may follow keys typed ahead. A terminal that cannot reply must not hang us.
 
-    stty -icanon -echo min 1 time 0
+    local response='' c wasSaved=0 deadline=$(( EPOCHSECONDS + 5 ))
+    _terminalModesSaved && wasSaved=1
+    _setTerminalModes -icanon -echo min 1 time 0
     echo -n $'\e[6n' >&${ttyFd}
-
-    # Read the response character by character until we get 'R'
-
-    while IFS= read -r -n1 c <&${ttyFd}; do
+    while (( EPOCHSECONDS < deadline )) && IFS= read -r -n1 -t $(( deadline - EPOCHSECONDS )) c <&${ttyFd}; do
         response+="${c}"
-        [[ "${c}" == 'R' ]] && break
+        [[ ${response} =~ ${_cursorParsePattern} ]] && break
     done
-
-    stty "${_originalStty}"
+    (( wasSaved )) || _restoreTerminalModes
 
     # Parse ESC[row;colR
 
-    if [[ ${response} =~ ${_cursorParsePattern} ]]; then
-        rowVarRef=${BASH_REMATCH[1]}
-        colVarRef=${BASH_REMATCH[2]}
-    else
-        fail 'could not read cursor position'
-    fi
+    [[ ${response} =~ ${_cursorParsePattern} ]] ||
+        fail "this terminal did not say where its cursor is, which is needed to ask for input"
+    rowVarRef=${BASH_REMATCH[1]}
+    colVarRef=${BASH_REMATCH[2]}
 }
 
 # ◇ Save the current cursor position. Note: save/restore does not work correctly if scrolling
@@ -261,8 +279,6 @@ reserveRows() {
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/terminal' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_terminal() {
-    (( isInteractive )) || return 0  # Silently succeed when not interactive
-
     declare -g _cursorRow=
     declare -g _cursorCol=
     declare -gr _cursorParsePattern=$'\e\\[([0-9]+);([0-9]+)R'

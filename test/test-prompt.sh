@@ -16,6 +16,7 @@ main() {
     testRequestEmptyInputAllowed
     testRequestEscapeCancel
     testRequestHiddenInput
+    testRequestIgnoresLongKeySequences
     testRequestTimeout
 
     # secureRequest tests
@@ -112,7 +113,6 @@ _installMocks() {
     clearTerminal() { :; }
 
     # Set variables that _init_rayvn_terminal skips when isInteractive=0
-    [[ -n ${_originalStty} ]] || declare -g _originalStty="sane"
     declare -gi _cursorRow=10
     declare -gi _cursorCol=1
 }
@@ -205,6 +205,20 @@ testRequestHiddenInput() {
         stopInputSimulation
         assertEqual "0" "${exitCode}" "request hidden input: exit code"
         assertEqual "secret" "${result}" "request hidden input: result"
+    ) || exit 1
+}
+
+# Keys that send a sequence with parameters must leave none of it in the answer
+
+testRequestIgnoresLongKeySequences() {
+    (
+        local keys result
+        for keys in '3~' '5~' '15~' '1;5A' '1;2D' '[A' 'H'; do # Delete, Page Up, F5, ctrl-up, shift-left, F1, Home
+            startInputSimulation $'hun\e['"${keys}"$'ter2\n'
+            request "Name" result false
+            stopInputSimulation
+            assertEqual 'hunter2' "${result}" "after ESC [ ${keys}"
+        done
     ) || exit 1
 }
 

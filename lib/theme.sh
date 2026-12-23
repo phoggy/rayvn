@@ -156,13 +156,10 @@ _detectBackground() {
 # Query terminal background color using OSC 11 (by Claude)
 _queryBackgroundColor() {
     local response
-    local oldSettings
-
-    # Save current terminal settings
-    oldSettings=${ stty -g 2> /dev/null; } || return 1
 
     # Set terminal to raw mode for reading response
-    stty raw -echo min 0 2> /dev/null || return 1
+    [[ -t 0 && -n ${_terminalFd} ]] || return 1
+    _setTerminalModes raw -echo min 0 || return 1
 
     # Send OSC 11 query (query background color)
     printf '\e]11;?\a' >&${ttyFd}
@@ -171,7 +168,7 @@ _queryBackgroundColor() {
     IFS= read -r -t 0.1 response <&${ttyFd}
 
     # Restore terminal settings
-    stty "${oldSettings}" 2> /dev/null
+    _restoreTerminalModes
 
     # Parse response: should be like "\e]11;rgb:RRRR/GGGG/BBBB\a" or similar
     if [[ "${response}" =~ rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+) ]]; then

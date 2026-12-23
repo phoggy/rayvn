@@ -1971,6 +1971,18 @@ _init_rayvn_core() {
     exec {ttyFd}<>"${terminal}"
     declare -gr ttyFd
 
+    # The terminal itself, for prompts (see withTerminal in 'rayvn/terminal') and its modes, which are needed even when
+    # output is redirected (e.g. 'program > file'). Empty if there is none, e.g. in a cron job.
+
+    declare -g _terminalFd=''
+    if (( rayvnTest_NonInteractive )) || ! { exec {_terminalFd}<> /dev/tty; } 2> /dev/null; then
+        _terminalFd=''
+    fi
+    declare -gr _terminalFd
+    declare -g _savedTerminalModes='' # see _setTerminalModes
+    declare -g _startTerminalModes='' # see _onRayvnInt
+    (( isInteractive )) && [[ -n ${_terminalFd} ]] && _startTerminalModes="${ stty -g <&${_terminalFd} 2> /dev/null; }"
+
     # Write error output with >&${terminalErrFd}, not to ${terminalErr}: the terminal when interactive, else fd 2. On
     # Linux, opening /dev/stderr reopens the file stderr is redirected to, with its own position, so output written to
     # it and to stdout can overwrite each other (on macOS it only duplicates the descriptor); fd 2 follows any later
@@ -1981,11 +1993,6 @@ _init_rayvn_core() {
     else
         declare -gri terminalErrFd=2
     fi
-
-    # Save original terminal settings for restoration on exit or interrupt.
-    # Captured here so _restoreTerminal can always replay the exact initial state,
-    # even when rayvn/terminal is not loaded.
-    declare -gr _originalStty="${ stty -g <&${ttyFd} 2> /dev/null; }"
 
     exec {stdinFd}<&0
     declare -gr stdinFd
@@ -2561,11 +2568,43 @@ _cleanupOrphanedTempDirs() {
     done
 }
 
+# Changes the terminal's modes, saving them first unless they are already. They are saved in a file too, so that if a
+# subshell is stopped at a prompt, the main shell can put them back. Args: as stty
+
+_setTerminalModes() {
+    [[ -n ${_terminalFd} ]] || return 0
+    if ! _terminalModesSaved; then
+        _savedTerminalModes="${ stty -g <&${_terminalFd} 2> /dev/null; }"
+        [[ -n ${_savedTerminalModes} ]] || return 1
+        { builtin echo "${_savedTerminalModes}" > "${_rayvnTempDir}/.stty"; } 2> /dev/null
+    fi
+    stty "$@" <&${_terminalFd} 2> /dev/null
+}
+
+_terminalModesSaved() {
+    [[ -n ${_savedTerminalModes} || ( -n ${_rayvnTempDir} && -s ${_rayvnTempDir}/.stty ) ]]
+}
+
+# Puts back the terminal's modes if _setTerminalModes changed them, and only then: another program may have changed them
+# since, and a background job is stopped if it tries.
+
+_restoreTerminalModes() {
+    _terminalModesSaved || return 0
+    local modes="${_savedTerminalModes}"
+    [[ -n ${modes} ]] || read -r modes < "${_rayvnTempDir}/.stty"
+    _savedTerminalModes=''
+    [[ -n ${_rayvnTempDir} && -e ${_rayvnTempDir}/.stty ]] && { : > "${_rayvnTempDir}/.stty"; } 2> /dev/null
+    stty "${modes}" <&${_terminalFd} 2> /dev/null
+}
+
 _restoreTerminal() {
     if (( isInteractive )); then
-        [[ -n ${_originalStty} ]] && stty "${_originalStty}" 2> /dev/null || stty sane 2> /dev/null
+        _restoreTerminalModes
         (( ${_rayvnAlternateScreen:-0} )) && printf '\e[?1049l' >&${ttyFd} # see enterAlternateScreen
         printf '\e[0K\e[?25h' >&${ttyFd}
+    elif _terminalModesSaved; then # output is redirected, and the program was stopped at a prompt
+        _restoreTerminalModes
+        printf '\e[0K\e[?25h\n' >&${_terminalFd}
     fi
 }
 
@@ -2586,6 +2625,7 @@ _onRayvnHup() {
 _onRayvnInt() {
     trap '' INT TERM HUP
     printf '\n' >&${ttyFd}
+    _terminalModesSaved || _savedTerminalModes="${_startTerminalModes}" # a program we ran may have changed them
     _restoreTerminal
     _rayvnExitMessage="${ show italic red "🔺 exiting (ctrl-c)" ;}"
     exit 1
