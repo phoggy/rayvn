@@ -719,7 +719,11 @@ EOF
 
     local status=0
     [[ -t 1 ]] && printf '\e[22;0t'
-    trap '' INT # ctrl-c is the child's, to cancel its command line
+
+    # Ctrl-c is for the child and what it runs. Handle it here by doing nothing, rather than ignore it (trap ''): what
+    # is run from the shell would inherit that, and ctrl-c could not stop it
+
+    trap : INT
     RAYVN_SHELL=1 RAYVN_SHELL_EXIT_FILE="${exitFile}" "${BASH}" --rcfile "${rcFile}" -i || status=$?
     trap '_onRayvnInt' INT
     [[ -t 1 ]] && printf '\e[23;0t'

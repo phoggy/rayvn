@@ -17,6 +17,7 @@ main() {
     testPromptWithoutSessionDir
     testExitLeavesTerminalModesAlone
     testBackgroundExitIsNotStopped
+    testCtrlCInRayvnShell
 
     return 0
 }
@@ -196,6 +197,48 @@ testBackgroundExitIsNotStopped() {
         "set -m; bash ask.sh quiet < /dev/null & wait %1; jobs -s; kill -9 %1 2> /dev/null; set +m" ''; }"
     assertFile "${dir}/exited"
     [[ ${output} != *Stopped* ]] || fail "stopped: ${output}"
+}
+
+# Ctrl-c must stop a program run from a rayvn shell, and leave the shell, and rayvn, running. The marks are written in
+# two parts so that the command line's echo does not match them.
+
+testCtrlCInRayvnShell() {
+    local dir; dir="${ makeTempDir; }"
+    cat > "${dir}/shell.exp" <<'EOF'
+set timeout 20
+spawn env -u rayvnTest_NonInteractive -u RAYVN_SHELL rayvn shell --temp-home
+expect {
+    "to return to your own" {}
+    timeout { puts "no shell"; exit 1 }
+}
+send "echo rea''dy\r"
+expect {
+    "ready" {}
+    timeout { puts "no prompt"; exit 1 }
+}
+send "bash -c 'echo run\"\"ning; exec sleep 15'\r"
+expect {
+    "running" {}
+    timeout { puts "not run"; exit 1 }
+}
+sleep 0.5
+send "\003"
+sleep 0.5
+send "echo sta''tus=\$?\r"
+set timeout 5
+expect {
+    -re {status=[0-9]+} {}
+    timeout { puts "not stopped" }
+}
+set timeout 20
+send "exit\r"
+expect eof
+EOF
+    local output
+    output="${ expect "${dir}/shell.exp" 2>&1; }"
+    output="${ stripAnsi "${output}"; }"
+    assertContains 'status=130' "${output}" "ctrl-c must stop a program run from a rayvn shell"
+    assertContains 'Left the rayvn shell' "${output}" "ctrl-c must not end the rayvn shell, or rayvn"
 }
 
 # Runs a command that uses ask.sh, in a directory, on a terminal that says where its cursor is unless 'silent', typing
