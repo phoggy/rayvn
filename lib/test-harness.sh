@@ -62,6 +62,7 @@ _init_rayvn_test-harness() {
     declare -g _testResultColumn
     declare -g _testLogDir
     declare -g _testResultDir
+    declare -g _testSlotsFd=
     declare -g _testNoMatchMsg=''
     declare -ga _testProjects=()
     declare -ga _testMatchArgs=()
@@ -366,6 +367,7 @@ _runAllTasksParallel() {
 
     addExitHandler --main _cancelAllTasks # compares BASHPID
     declare -g _testManagerPid=${BASHPID}
+    _openTestSlots
 
     if (( ! isInteractive )); then
 
@@ -534,7 +536,7 @@ _startLocalTask() {
         fi
         (
             _spinnerCloseInheritedFds
-            _withTestTimeLimit _executeTestFile "${testFile}" "${exports[@]}" &> "${logFile}"
+            _withTestSlot _withTestTimeLimit _executeTestFile "${testFile}" "${exports[@]}" &> "${logFile}"
             echo $? > "${resultFile}"
         ) &
         _taskPids+=($!)
@@ -654,7 +656,7 @@ _startNixTask() {
         _testHomeEnv homeEnv
         (
             _spinnerCloseInheritedFds
-            _withTestTimeLimit executeClean rayvnTest_NonInteractive=1 \
+            _withTestSlot _withTestTimeLimit executeClean rayvnTest_NonInteractive=1 \
                 nix develop --no-warn-dirty "${projectRoot}" \
                 --command env "${homeEnv[@]}" "${BASH}" --noprofile --norc "${nixTestFile}" "${debugArgs[@]}" \
                 &> "${logFile}"
@@ -823,6 +825,34 @@ _setPadding() {
     local adjust="${2:-0}"
     local count=$(( ${columnRef} - ${#project} + ${adjust} - 1 ))
     (( count >= 0 )) && printf -v _testPadding '\e[0m%*s' "${count}" '' || _testPadding=$'\e[0m'
+}
+
+# Limits how many tests run at once to the number of processors: with all of them at once, a small machine was so busy
+# that what normally takes a moment (e.g. making a RAM disk) ran into its time limit. The slots are bytes in a pipe, which
+# a test takes one of and puts back, so that those waiting use no processor time.
+
+_openTestSlots() {
+    local pipe; pipe="${ makeTempDir; }/slots" || fail
+    mkfifo "${pipe}" || fail "could not create" path "${pipe}"
+    exec {_testSlotsFd}<> "${pipe}" || fail "could not open" path "${pipe}"
+    printf "%*s" "${ _testSlotCount; }" '' >&${_testSlotsFd}
+}
+
+_testSlotCount() {
+    local count; count="${ getconf _NPROCESSORS_ONLN 2> /dev/null; }"
+    [[ ${count} =~ ^[1-9][0-9]*$ ]] || count=4
+    echo "${count}"
+}
+
+# Runs a test's command once there is a slot for it, returning its status. Args: command [arg...]
+
+_withTestSlot() {
+    local slot status=0
+    TMOUT='' IFS= read -r -n 1 -u ${_testSlotsFd} slot || # an exported TMOUT would limit the wait
+        { echo "🔺 Not run: could not wait for a slot."; return 1; }
+    "$@" || status=$?
+    printf ' ' >&${_testSlotsFd}
+    return ${status}
 }
 
 # Runs a test's command, stopping it, with every process it started, if it runs longer than _testTimeoutMinutes, so
