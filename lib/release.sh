@@ -4,23 +4,26 @@
 # Use via: require 'rayvn/release'
 #@internal
 
-# ◇ Perform a full release pipeline for a GitHub project: run tests, update flake.nix and flake.lock, verify the Nix build,
-#   create the GitHub release, and sets the post-release version. The GitHub 'account/repo' is derived from the
-#   current directory's git 'origin' remote, whose repo name must match the project. The release commit sets the
+# ◇ Perform a full release pipeline for a GitHub project: run tests, update flake.nix and flake.lock, push the version tag,
+#   verify its Nix build and hash its tarball, create the GitHub release, update the Homebrew formula, and set the
+#   post-release version. Run it in the project's root directory, on the default branch. The GitHub 'account/repo' is
+#   derived from the git 'origin' remote, whose repo name must match the project. The release commit sets the
 #   version and release date in rayvn.pkg (and the version in flake.nix), so that the tagged release reports itself as
 #   that release; afterwards rayvn.pkg is marked as the post-release version (VERSION+, no date). Flake inputs that
 #   are the same owner's GitHub projects (e.g. rayvn, for valt) are locked to their latest releases first, before the
-#   tests. Rerunning the release of a version that rayvn.pkg already holds (an interrupted release) continues it. Last,
-#   it waits for a test install with Homebrew on GitHub, and fails if that fails, though the release is out by then.
+#   tests. Rerunning the release of a version that rayvn.pkg already holds (an interrupted release) continues it: if the
+#   GitHub release was already made from the current commit, only the steps after that are run. Last, it waits for a test
+#   install with Homebrew on GitHub, and fails if that fails, though the release is out by then. A pre-release is marked
+#   as one on GitHub, so is not its latest release, and is not published to Homebrew.
 #
 # · USAGE
 #
 #   release [--yes] project version
 #
 #   --yes             Answer yes to the questions (release, push), e.g. to run without a terminal; an existing
-#                     GitHub release of the version is then not deleted, but stops the release.
+#                     GitHub release of the version from another commit is then not deleted, but stops the release.
 #   project (string)  The project name; must match the current repo's name.
-#   version (string)  Version string to release (e.g. '1.2.3').
+#   version (string)  Version to release: MAJOR.MINOR.PATCH, with -SUFFIX for a pre-release (e.g. '1.2.3', '2.0.0-rc.1').
 
 release() {
     local yes=0
@@ -30,20 +33,12 @@ release() {
 
     [[ -n ${project} ]] || fail "project required"
     [[ -n ${version} ]] || fail "version required"
+    _isReleaseVersion "${version}" || fail "not a version:" literal "${version}" error "(use e.g. 1.2.3, or 1.2.3-rc.1)"
     command -v nix > /dev/null 2>&1 || fail "'rayvn release' requires Nix. See https://github.com/phoggy/rayvn#installing-nix"
 
     local ghRepo; ghRepo=${ _deriveGhRepo "${project}"; }
 
-    # The new version must be greater than the current rayvn.pkg version
-
-    [[ -f rayvn.pkg ]] || fail "no rayvn.pkg in the current directory; run from the project root"
-    local currentVersion; currentVersion=${ gawk -F"'" '/^projectVersion=/{print $2; exit}' rayvn.pkg; }
-    [[ -n "${currentVersion}" ]] || fail "projectVersion not found in rayvn.pkg"
-    if [[ "${currentVersion}" != "${version}" ]]; then # the same version, without '+', is an interrupted release
-        currentVersion="${currentVersion%+}"
-        _versionGreater "${version}" "${currentVersion}" || \
-            fail "version ${version} must be greater than the current version ${currentVersion}"
-    fi
+    _checkNewVersion "${version}"
 
     if (( yes )); then
         show "Releasing ${ghRepo} v${version} (--yes)"
@@ -52,35 +47,31 @@ release() {
         confirm "Release ${ghRepo} v${version}?" yes no choiceIndex || bye
         (( choiceIndex == 0 )) || bye
     fi
-    declare -g _releaseYes=${yes}
+    declare -g _releaseYes=${yes} _releaseReplaces=0
 
     showHeader "RELEASING ${project^^} v${version}" primary "${ghRepo}"
 
-    _checkExistingRelease "${ghRepo}" "${version}" || fail
-    _ensureRepoIsReadyForRelease "${version}" || fail
+    _ensureRepoIsReadyForRelease "${project}" || fail
+    _checkNewVersion "${version}" # again, as that may have pulled a later one
+    local isPublished=0
+    _checkExistingRelease "${ghRepo}" "${version}" isPublished || fail
     _validatePkgFile || fail
-    _lockOwnInputsToReleases "${ghRepo}" || fail # first, so that the tests use the released dependencies
-    _runTests "${project}" || fail
-    _runLint "${project}" || fail
-    _checkNamespaces || fail
-    _auditDocs "${project}" || fail
-    _checkTestsWorkflow "${ghRepo}" || fail # after the local tests, as it runs meanwhile
-    _updateFlakeDeps "${project}" || fail
-    _updateExistingTagIfRequired "${ghRepo}" "${version}" || fail
-    _setReleaseVersion "${version}" || fail
-    _updateFlakeLock || fail
-    _doRelease "${ghRepo}" "${version}" || fail
-    _verifyNixBuild "${ghRepo}" "${version}" || fail
-    _updateBrewFormula "${ghRepo}" "${version}" || fail
+    (( isPublished )) || _checkAndPublish "${project}" "${ghRepo}" "${version}" || fail
     local brewRunId=''
-    _startBrewInstallTest "${ghRepo}" brewRunId
+    if [[ ${version} == *-* ]]; then
+        echo; echo "A pre-release, so the Homebrew formula is left as it is."
+    else
+        (( isPublished )) && { _prepareBrewFormula "${ghRepo}" "${version}" || fail; }
+        _updateBrewFormula "${ghRepo}" "${version}" || fail
+        _startBrewInstallTest "${ghRepo}" brewRunId
+    fi
     _markPostRelease "${version}" || fail
 
     echo
     show bold blue "${project} ${version} release completed"
     echo
     show bold "To use the new release via Nix:"
-    echo "nix run github:${ghRepo}"
+    [[ ${version} == *-* ]] && echo "nix run github:${ghRepo}/v${version}" || echo "nix run github:${ghRepo}"
     echo
 
     [[ -z ${brewRunId} ]] || _checkBrewInstallTest "${ghRepo}" "${version}" "${brewRunId}"
@@ -99,6 +90,55 @@ _init_rayvn_release() {
     require 'rayvn/config'
 }
 
+# Fails unless a version to release is greater than that in rayvn.pkg, or the same, without '+': an interrupted release.
+# Args: version
+
+_checkNewVersion() {
+    local version="$1" currentVersion
+    [[ -f rayvn.pkg ]] || fail "no rayvn.pkg in the current directory; run from the project root"
+    currentVersion=${ gawk -F"'" '/^projectVersion=/{print $2; exit}' rayvn.pkg; }
+    [[ -n "${currentVersion}" ]] || fail "projectVersion not found in rayvn.pkg"
+    [[ ${currentVersion} == "${version}" ]] && return 0
+    [[ ${currentVersion} == "${version}+" ]] &&
+        fail "version ${version} was already released. If rayvn.pkg has not been committed and pushed since, only that is left to do"
+    currentVersion="${currentVersion%+}"
+    _versionGreater "${version}" "${currentVersion}" ||
+        fail "version ${version} must be greater than the current version ${currentVersion}"
+}
+
+# Runs the checks, pushes the release commit and its tag, checks what a user of the tag would get, and only then
+# publishes the release. Args: project ghRepo version
+
+_checkAndPublish() {
+    local project="$1" ghRepo="$2" version="$3"
+    _lockOwnInputsToReleases "${ghRepo}" || fail # first, so that the tests use the released dependencies
+    local checkedCommit; checkedCommit="${ git rev-parse HEAD; }" || fail
+    _runTests "${project}" || fail
+    _runLint "${project}" || fail
+    _checkNamespaces || fail
+    _auditDocs "${project}" || fail
+    _checkTestsWorkflow "${ghRepo}" || fail # after the local tests, as it runs meanwhile
+    _updateFlakeDeps "${project}" || fail
+    _ensureUnchanged "${checkedCommit}"
+    _setReleaseVersion "${version}" || fail
+    _updateFlakeLock || fail
+    _pushReleaseTag "${ghRepo}" "${version}" || fail
+    _verifyNixBuild "${ghRepo}" "${version}" || fail
+    _prepareBrewFormula "${ghRepo}" "${version}" || fail
+    _doRelease "${ghRepo}" "${version}" || fail
+}
+
+# Fails unless the repo is still at the commit that was checked, with no changes to its files: the checks take a while,
+# and what is released must be what they checked. Args: commit
+
+_ensureUnchanged() {
+    [[ ${ git rev-parse HEAD; } == "$1" ]] ||
+        fail "the repo is no longer at ${1:0:7}, which was checked: run the release again"
+    local changed; changed="${ git status --porcelain --untracked-files=no; }" || fail
+    [[ -z ${changed} ]] || fail "files changed while they were checked: commit or restore them, and run the release again:" \
+                                nl literal "${changed}"
+}
+
 _checkNamespaces() {
     showHeader "Checking namespace collisions"
     # Ensure all known rayvn-family projects are registered for a comprehensive cross-project check
@@ -110,9 +150,11 @@ _checkNamespaces() {
     checkNamespaces || fail "Namespace collisions found — fix before releasing"
 }
 
+# Stops on any issue, without offering to fix it: a fix would be neither tested nor in the release.
+
 _runLint() {
     local project="$1"
-    runLint --ask "${project}" || fail "Lint violations found — fix before releasing"
+    runLint "${project}" || fail "Lint violations found — fix, test and commit before releasing"
 }
 
 _auditDocs() {
@@ -125,23 +167,59 @@ _auditDocs() {
     auditDocs --release "${project}"
 }
 
+# Sets isPublishedRef to 1 if the GitHub release of the version exists and was made from the current commit, i.e. a
+# release that was interrupted after that. One made from another commit stops the release, unless the user agrees to
+# delete it, which _pushReleaseTag then does: after the tests, but before the checks that need the new tag.
+# Args: ghRepo version isPublishedRef
+
 _checkExistingRelease() {
     local ghRepo="$1"
     local version="$2"
+    local -n _cerPublishedRef=$3
     local versionTag="v${version}"
+    _cerPublishedRef=0
     showHeader "Checking if release ${versionTag} already exists"
 
-    # Check if the release exists
-    if gh release view "${versionTag}" --repo "${ghRepo}" &> /dev/null; then
-        (( _releaseYes )) && fail "Release ${versionTag} already exists; delete it, or rerun without --yes to be asked"
-        local choiceIndex
-        confirm "Release ${versionTag} already exists. Delete it? " yes no choiceIndex || bye
-        if (( choiceIndex == 0 )); then
-            _deleteRelease ${version} || fail
-        fi
-    else
+    if ! _releaseExists "${ghRepo}" "${versionTag}"; then
         echo "Release ${versionTag} does not exist."
+        return 0
     fi
+
+    local tagCommit; _remoteTagCommit "${versionTag}" tagCommit
+    if [[ -n ${tagCommit} && ${tagCommit} == "${ git rev-parse HEAD; }" ]]; then
+        echo "Release ${versionTag} was already made from this commit, so continuing with what comes after it."
+        _cerPublishedRef=1
+        return 0
+    fi
+
+    (( _releaseYes )) && fail "Release ${versionTag} already exists; delete it, or rerun without --yes to be asked"
+    local choiceIndex
+    confirm "Release ${versionTag} already exists, from another commit. Delete it, once the tests pass?" no yes choiceIndex || bye
+    (( choiceIndex == 1 )) || fail "Release ${versionTag} already exists, so nothing was released"
+    declare -g _releaseReplaces=1
+}
+
+# Succeeds if a GitHub release exists. Fails the release if that is not known (e.g. GitHub could not be reached), rather
+# than taking it for no release. Without a tag, looks for the latest release. Args: ghRepo [versionTag]
+
+_releaseExists() {
+    local output
+    output="${ gh release view ${2:+"$2"} --repo "$1" --json tagName 2>&1; }" && return 0
+    [[ ${output,,} == *'release not found'* ]] || fail "could not find out if release ${2:-(latest)} of $1 exists:" literal "${output}"
+    return 1
+}
+
+# Sets the named var to the commit that a tag on the remote points to, or to nothing if there is no such tag.
+# Args: versionTag commitRef
+
+_remoteTagCommit() {
+    local -n _rtcCommitRef=$2
+    local _rtcTags _rtcCommit _rtcName
+    _rtcCommitRef=''
+    _rtcTags="${ git ls-remote origin "refs/tags/$1" "refs/tags/$1^{}"; }" || fail "could not read the tags of origin"
+    while read -r _rtcCommit _rtcName; do
+        [[ -n ${_rtcCommit} ]] && _rtcCommitRef="${_rtcCommit}" # an annotated tag's commit, NAME^{}, comes last
+    done <<< "${_rtcTags}"
 }
 
 _runTests() {
@@ -330,9 +408,15 @@ _doRelease() {
 
     showHeader "Creating release ${versionTag}"
 
-    gh --repo ${ghRepo} release create "${versionTag}" --title "Release ${versionTag}" \
+    # Without a tag, gh would make one from whatever GitHub's default branch then holds, so make sure of ours
+
+    local tagCommit; _remoteTagCommit "${versionTag}" tagCommit
+    [[ -n ${tagCommit} && ${tagCommit} == "${ git rev-parse HEAD; }" ]] ||
+        fail "tag ${versionTag} on GitHub is not at the commit being released"
+    local -a preRelease=()
+    [[ ${version} == *-* ]] && preRelease=(--prerelease)
+    gh --repo "${ghRepo}" release create "${versionTag}" --verify-tag "${preRelease[@]}" --title "Release ${versionTag}" \
         --notes "Improvements and bug fixes for ${versionTag}" || fail "release ${versionTag} failed!"
-    git fetch --tags origin || fail "failed to fetch tags"
 }
 
 _markPostRelease() {
@@ -347,8 +431,9 @@ _markPostRelease() {
             "${pkgFile}" || fail
 
     if [[ -n ${ git status --porcelain "${pkgFile}"; } ]]; then
-        git commit -m "Post-release v${version}+ rayvn.pkg update" "${pkgFile}" || fail
-        git push || fail
+        git commit -m "Post-release v${version}+ rayvn.pkg update" "${pkgFile}" ||
+            fail "v${version} is released, but rayvn.pkg could not be committed: only committing and pushing it is left to do"
+        git push || fail "v${version} is released, but the last commit could not be pushed: only" bold "git push" error "is left to do, and to see the result of any Homebrew install test started above"
         echo "rayvn.pkg updated to ${version}+"
     else
         echo "rayvn.pkg already at ${version}+, nothing to commit"
@@ -367,11 +452,12 @@ _lockOwnInputsToReleases() {
 
     local name repo tag output
     while read -r name repo; do
-        tag=${ gh release view --repo "${owner}/${repo}" --json tagName -q .tagName 2> /dev/null; }
-        if [[ -z ${tag} ]]; then
+        if ! _releaseExists "${owner}/${repo}"; then
             echo "${name}: no release, left as locked"
             continue
         fi
+        tag=${ gh release view --repo "${owner}/${repo}" --json tagName -q .tagName; }
+        [[ -n ${tag} ]] || fail "could not get the latest release of ${owner}/${repo}"
         output=${ nix flake lock --override-input "${name}" "github:${owner}/${repo}/${tag}" 2>&1; } ||
             fail "could not lock ${name} to ${tag}: ${output}"
         echo "${name}: ${tag}"
@@ -422,42 +508,72 @@ _verifyNixBuild() {
     local ghRepo="$1"
     local versionTag="v$2"
     showHeader "Verifying Nix build for ${versionTag}"
-    nix build "github:${ghRepo}/${versionTag}" --no-link || fail "Nix build failed for ${versionTag}"
+    # --refresh: a tag moved since an interrupted release may still be cached at its old commit
+    nix build "github:${ghRepo}/${versionTag}" --no-link --refresh || fail "Nix build failed for ${versionTag}"
     echo "Nix build succeeded."
 }
 
 _deleteRelease() {
-    local versionTag="v$1"
-    gh release delete ${versionTag} --cleanup-tag || fail "failed to delete release ${versionTag}"
+    local ghRepo="$1" versionTag="v$2"
+    gh release delete "${versionTag}" --repo "${ghRepo}" --cleanup-tag --yes ||
+        fail "failed to delete release ${versionTag}"
 }
 
-_updateExistingTagIfRequired() {
+# Tags the current commit, which has been pushed, and pushes the tag. One left by a release that was interrupted before
+# it was published is moved, but never one that has a release, unless the user agreed to delete that.
+# Args: ghRepo version
+
+_pushReleaseTag() {
     local ghRepo="$1"
     local versionTag="v$2"
-    showHeader "Updating version tag ${versionTag} if required"
+    showHeader "Pushing version tag ${versionTag}"
 
-    # Ensure the tag exists before trying to move it
-
-    if git rev-parse "${versionTag}" &> /dev/null; then
-        echo "Moving tag ${versionTag} to HEAD..."
-        git tag -f "${versionTag}" &> /dev/null  || fail "tagging failed"
-        git push origin "${versionTag}" --force &> /dev/null || fail "push tags failed"
-        echo "Tag ${versionTag} updated to HEAD."
-    else
-        echo "Tag ${versionTag} does not exist in ${ghRepo}."
+    local commit tagCommit; commit="${ git rev-parse HEAD; }" || fail
+    _remoteTagCommit "${versionTag}" tagCommit
+    if [[ ${tagCommit} != "${commit}" ]]; then
+        if _releaseExists "${ghRepo}" "${versionTag}"; then
+            (( _releaseReplaces )) || fail "release ${versionTag} exists, so its tag must not be moved"
+            _deleteRelease "${ghRepo}" "$2"
+        fi
+        git tag -f "${versionTag}" > /dev/null || fail "tagging failed"
+        git push --force origin "refs/tags/${versionTag}" || fail "failed to push tag ${versionTag}"
     fi
+    echo "Tag ${versionTag} is at ${commit:0:7}."
 }
 
-# Compare two semantic versions numerically by MAJOR.MINOR.PATCH (pre-release/build
-# suffixes are ignored). Returns 0 if the first is greater than the second.
+# Succeeds if a version is MAJOR.MINOR.PATCH, or that with a pre-release suffix, e.g. 1.2.3 or 1.2.3-rc.1.
+
+_isReleaseVersion() {
+    [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]
+}
+
+# Succeeds if the first version is greater than the second, comparing MAJOR.MINOR.PATCH, then any pre-release suffix as
+# semantic versioning does: a release is greater than its pre-releases, and their dot separated parts are compared in
+# turn, as numbers if both are, numbers coming before others.
+
 _versionGreater() {
     local -a a b
-    IFS='.-+' read -ra a <<< "$1"
-    IFS='.-+' read -ra b <<< "$2"
+    IFS='.' read -ra a <<< "${1%%-*}"
+    IFS='.' read -ra b <<< "${2%%-*}"
     local i
     for i in 0 1 2; do
-        (( ${a[i]:-0} > ${b[i]:-0} )) && return 0
-        (( ${a[i]:-0} < ${b[i]:-0} )) && return 1
+        (( 10#${a[i]:-0} == 10#${b[i]:-0} )) || { (( 10#${a[i]:-0} > 10#${b[i]:-0} )); return; } # 10#: 08 is not octal
+    done
+
+    [[ $2 == *-* ]] || return 1
+    [[ $1 == *-* ]] || return 0
+    IFS='.' read -ra a <<< "${1#*-}"
+    IFS='.' read -ra b <<< "${2#*-}"
+    for (( i=0; i < ${#a[@]}; i++ )); do
+        (( i < ${#b[@]} )) || return 0
+        [[ ${a[i]} == "${b[i]}" ]] && continue
+        if [[ ${a[i]} =~ ^[0-9]+$ && ${b[i]} =~ ^[0-9]+$ ]]; then
+            (( 10#${a[i]} == 10#${b[i]} )) && continue
+            (( 10#${a[i]} > 10#${b[i]} )); return
+        fi
+        [[ ${a[i]} =~ ^[0-9]+$ ]] && return 1
+        [[ ${b[i]} =~ ^[0-9]+$ ]] && return 0
+        [[ ${a[i]} > "${b[i]}" ]]; return
     done
     return 1
 }
@@ -478,81 +594,70 @@ _deriveGhRepo() {
     echo "${account}/${repo}"
 }
 
+# Fails unless the current directory is the root of the project that the checks will use, on the repo's default branch,
+# with no uncommitted changes, and the same as that branch on GitHub, pulling or pushing first if need be. Args: project
+
 _ensureRepoIsReadyForRelease() {
-    local versionTag="v$1"
-    showHeader "Ensuring local repo is ready for release ${versionTag}"
+    local project="$1"
+    showHeader "Ensuring local repo is ready for release"
 
-    # Check for uncommitted changes
+    # The tests, lint and docs audit use the registered project, which for rayvn is the one that is running, so that in
+    # another checkout of it they would check something else than is released
 
-    if [[ -n ${ git status --porcelain; } ]]; then
+    local projectRoot="${_rayvnProjects[${project}${_projectRootSuffix}]:-}"
+    [[ ${projectRoot} -ef ${PWD} ]] ||
+        fail "the ${project} that would be checked is" path "${projectRoot:-unknown}" error "but the current directory is" path "${PWD}"
+    [[ ${ git rev-parse --show-toplevel; } -ef ${PWD} ]] || fail "not the root of a git repo:" path "${PWD}"
+
+    # Releases are made from the default branch
+
+    local branch defaultBranch
+    branch="${ git rev-parse --abbrev-ref HEAD; }" || fail
+    defaultBranch="${ git ls-remote --symref origin HEAD; }" || fail "could not read the default branch of origin"
+    [[ ${defaultBranch} =~ ^ref:\ refs/heads/([^[:space:]]+) ]] || fail "origin did not say what its default branch is"
+    defaultBranch="${BASH_REMATCH[1]}"
+    [[ ${branch} == "${defaultBranch}" ]] ||
+        fail "releases are made from branch" bold literal "${defaultBranch}" glue error ", not" bold literal "${branch}"
+
+    [[ -z ${ git status --porcelain; } ]] ||
         fail "Uncommitted changes. Please commit or stash them before proceeding."
-    fi
 
-    # Check if the local branch is behind the remote (i.e., if a push is required)
-
-    localCommit=${ git rev-parse HEAD; }
-    remoteCommit=${ git rev-parse origin/"${ git rev-parse --abbrev-ref HEAD; }"; }
-
-    if [[ "${localCommit}" != "${remoteCommit}" ]]; then
-        echo "Your local branch is behind the remote. A push is required."
-        local choice=0
-        (( _releaseYes )) || confirm "Do you want to push the changes now?" yes no choice || bye
-        if (( choice == 0 )); then
-            git push origin "${ git rev-parse --abbrev-ref HEAD; }" &> /dev/null
-            echo "Changes pushed to remote."
-        else
-            fail "Exiting without pushing changes."
-        fi
-    fi
-
-    # Check if the version tag exists in the remote but not locally
-
-    remoteTag="${ git ls-remote --tags origin "${versionTag}"; }"
-    if [[ -n ${remoteTag} ]]  && ! git rev-parse --verify "${versionTag}" &> /dev/null; then
-        echo "Tag ${versionTag} exists in the remote but not locally. Pulling tag..."
-
-        # Fetch and checkout the tag from the remote
-        git fetch origin "${versionTag}" &> /dev/null
-        git checkout "${versionTag}" &> /dev/null
-
-        echo "Tag ${versionTag} pulled and checked out locally."
-    else
-        echo "Tag ${versionTag} either exists locally or does not exist in the remote."
-    fi
-
-    _ensureRepoIsUpToDate || fail
-
+    _syncWithRemote "${branch}"
     echo "Repo is clean and up to date"
 }
 
-_ensureRepoIsUpToDate() {
-    showHeader "Ensuring repo is up to date"
+# Makes a branch the same as on the remote: pulls if it is behind, asks to push if it is ahead, and fails if it is both,
+# or if either does not work. Args: branch
 
-    branch=${ git rev-parse --abbrev-ref HEAD; }
-    localCommit=${ git rev-parse HEAD; }
-    remoteCommit=${ git rev-parse "origin/${branch}"; }
-
-    # Make sure we have all remote tags
-
-    git fetch --tags
-
-    # Check if the local branch is behind the remote (i.e., if a pull is needed)
-
-    if [[ "${localCommit}" != "${remoteCommit}" ]]; then
-        echo "Your local branch '${branch}' is behind the remote. Pulling changes..."
-
-        # Perform the pull to update the local branch
-        git pull origin "${branch}" &> /dev/null  || fail
-
-        echo "Your local branch '${branch}' has been updated."
-    else
-        echo "Your local '${branch}' branch is up to date with the remote."
+_syncWithRemote() {
+    local branch="$1" ahead behind
+    _compareWithRemote "${branch}" ahead behind
+    (( ahead && behind )) && fail "your ${branch} and GitHub's have diverged: merge or rebase, then test again"
+    if (( behind )); then
+        echo "Your ${branch} is ${ plural ${behind} commit; } behind GitHub's. Pulling..."
+        git merge --ff-only "refs/remotes/origin/${branch}" > /dev/null || fail "could not update ${branch}"
+    elif (( ahead )); then
+        echo "Your ${branch} is ${ plural ${ahead} commit; } ahead of GitHub's. A push is required."
+        local choice=0
+        (( _releaseYes )) || confirm "Do you want to push the changes now?" yes no choice || bye
+        (( choice == 0 )) || fail "Exiting without pushing changes."
+        git push origin "${branch}" || fail "could not push ${branch}"
     fi
+    _compareWithRemote "${branch}" ahead behind
+    (( ahead == 0 && behind == 0 )) || fail "your ${branch} is still not the same as GitHub's"
 }
 
-# Update the Homebrew formula in the tap repo for the given project release.
-# Reads formula template from formula/${project}.rb, substitutes markers, and pushes to tap.
-# Args: ghRepo version
+# Sets the named vars to the number of commits that a branch has which the remote's does not, and the reverse, after
+# fetching it. Args: branch aheadRef behindRef
+
+_compareWithRemote() {
+    local branch="$1" counts
+    local -n _cwrAheadRef=$2 _cwrBehindRef=$3
+    git fetch --quiet origin "+refs/heads/${branch}:refs/remotes/origin/${branch}" || fail "could not fetch ${branch} from origin"
+    counts="${ git rev-list --left-right --count "HEAD...refs/remotes/origin/${branch}"; }" || fail
+    read -r _cwrAheadRef _cwrBehindRef <<< "${counts}"
+}
+
 _validatePkgFile() {
     local pkgFile='rayvn.pkg'
     showHeader "Validating rayvn.pkg"
@@ -631,13 +736,15 @@ _renderBrewFormula() {
     _rbfResultRef="${_rbfContent}"
 }
 
-_updateBrewFormula() {
+# Sets _brewFormula to the Homebrew formula for a release: the template formula/PROJECT.rb with its markers replaced,
+# among them the hash of the tag's tarball. The tag must have been pushed; the release need not exist yet.
+# Args: ghRepo version
+
+_prepareBrewFormula() {
     local ghRepo="$1"
     local version="$2"
     local project="${ghRepo#*/}"
-    local brewTapRepo="${rayvnBrewTap%%/*}/homebrew-${rayvnBrewTap#*/}" # the tap's GitHub repo
-
-    showHeader "Updating Homebrew formula for ${project} v${version}"
+    showHeader "Preparing Homebrew formula for ${project} v${version}"
 
     # Verify formula template exists
     local templateFile="formula/${project}.rb"
@@ -647,16 +754,13 @@ _updateBrewFormula() {
     local url="https://github.com/${ghRepo}/archive/refs/tags/v${version}.tar.gz"
 
     # Compute SHA256 of the release tarball
-    local sha256
-    sha256="${ curl -sL "${url}" | shasum -a 256 | gawk '{print $1}'; }" || fail "Failed to compute SHA256 for ${url}"
+    local commit sha256; commit="${ git rev-parse HEAD; }" || fail
+    _hashReleaseTarball "${url}" "${commit}" sha256
     echo "SHA256: ${sha256}"
 
     # Build the depends_on block from flake.nix + rayvn.pkg overrides
-    local depsBlock=''
-    while IFS= read -r depLine; do
-        depsBlock+="${depLine}"$'\n'
-    done < <( getBrewDependencies "${project}" "${PWD}" )
-    depsBlock="${depsBlock%$'\n'}"  # strip trailing newline
+    local depsBlock
+    depsBlock="${ getBrewDependencies "${project}" "${PWD}"; }" || fail "could not find the formula's dependencies"
 
     # Load project metadata from rayvn.pkg
     local pkgFile='rayvn.pkg'
@@ -664,19 +768,53 @@ _updateBrewFormula() {
     sourceConfigFile "${pkgFile}" project
 
     # Read formula template and substitute markers
-    local formulaContent
-    _renderBrewFormula "${templateFile}" "${project}" "${url}" "${sha256}" "${depsBlock}" formulaContent
+    declare -g _brewFormula=''
+    _renderBrewFormula "${templateFile}" "${project}" "${url}" "${sha256}" "${depsBlock}" _brewFormula
+}
+
+# Sets the named var to the SHA-256 hash of a tag's tarball on GitHub, once it is a tarball of the commit: GitHub can take
+# a moment to have that of a new tag, or answer with an error. Args: url commit sha256Ref
+
+_hashReleaseTarball() {
+    local url="$1" commit="$2"
+    local -n _hrtHashRef=$3
+    local _hrtFile _hrtTry _hrtCommit='' _hrtOutput
+    _hrtFile="${ makeTempFile; }" || fail
+    for (( _hrtTry=0; _hrtTry < 10; _hrtTry++ )); do
+        (( _hrtTry )) && sleep 3
+        curl --fail --silent --location --output "${_hrtFile}" "${url}" || continue
+        _hrtCommit="${ gzip -dc "${_hrtFile}" 2> /dev/null | git get-tar-commit-id 2> /dev/null; }" # git archive adds it
+        [[ ${_hrtCommit} == "${commit}" ]] && break
+    done
+    [[ ${_hrtCommit} == "${commit}" ]] || fail "could not download a tarball of ${commit:0:7} from" url "${url}"
+    _hrtOutput="${ shasum -a 256 "${_hrtFile}"; }" || fail "could not hash the tarball"
+    _hrtHashRef="${_hrtOutput%% *}"
+    [[ ${_hrtHashRef} =~ ^[0-9a-f]{64}$ ]] || fail "could not hash the tarball"
+}
+
+# Updates the formula in the Homebrew tap to the one that _prepareBrewFormula made. Args: ghRepo version
+
+_updateBrewFormula() {
+    local ghRepo="$1"
+    local version="$2"
+    local project="${ghRepo#*/}"
+    local brewTapRepo="${rayvnBrewTap%%/*}/homebrew-${rayvnBrewTap#*/}" # the tap's GitHub repo
+    showHeader "Updating Homebrew formula for ${project} v${version}"
+    [[ -n ${_brewFormula} ]] || fail "the formula was not prepared"
 
     # Push to tap via GitHub API
     local tapApiPath="repos/${brewTapRepo}/contents/Formula/${project}.rb"
 
     # Get current file SHA (needed for update; absent for initial creation)
-    local currentSha=''
-    currentSha="${ gh api "${tapApiPath}" --jq '.sha' 2>/dev/null || echo ''; }"
+    local currentSha errors; errors="${ makeTempFile; }" || fail
+    if ! currentSha="${ gh api "${tapApiPath}" --jq '.sha' 2> "${errors}"; }"; then
+        grep -q 'HTTP 404' "${errors}" || fail "could not read the formula in tap ${brewTapRepo}:" literal "${ cat "${errors}"; }"
+        currentSha=''
+    fi
 
     # Base64-encode the formula content (compatible with macOS and Linux)
     local encoded
-    encoded="${ printf '%s' "${formulaContent}" | base64 | tr -d '\n'; }"
+    encoded="${ printf '%s' "${_brewFormula}" | base64 | tr -d '\n'; }"
 
     local putArgs=(
         --method PUT

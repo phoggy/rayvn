@@ -199,10 +199,10 @@ declare -gA cliSpec=(
     #   --delay         Seconds to sleep between API calls to avoid rate limits.
     ['docs update']='docsUpdate(--dry-run --yes|-y --regen --missing-only --stale-only --since:str --delay:+int=5 --help|-h *)'
 
-    # Create a versioned GitHub release for the current directory's project. The GitHub repository is derived from
-    # the git 'origin' remote and confirmed before releasing.
-    #   VERSION  The version to release, e.g. '1.2.3'; must be greater than the current version.
-    #   --yes    Answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version is then not deleted, but stops the release.
+    # Create a versioned GitHub release for the current directory's project, from its default branch. The GitHub
+    # repository is derived from the git 'origin' remote and confirmed before releasing.
+    #   VERSION  The version to release, e.g. '1.2.3' or '2.0.0-rc.1'; must be greater than the current version. If a release of it was interrupted, this continues it. One with a suffix is a pre-release, which is not published to Homebrew.
+    #   --yes    Answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version from another commit is then not deleted, but stops the release.
     ['release']='release(version --yes|-y --help|-h)'
 
     # Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail (or exit)
@@ -1885,14 +1885,17 @@ parseReleaseArgs() {
 
 releaseCmdUsage() {
     echo
-    show bold "Create a versioned GitHub release for the current directory's project. The GitHub repository is"
-    show bold "derived from the git 'origin' remote and confirmed before releasing."
+    show bold "Create a versioned GitHub release for the current directory's project, from its default branch. The"
+    show bold "GitHub repository is derived from the git 'origin' remote and confirmed before releasing."
     echo
     show "Usage:" bold blue "rayvn release" "VERSION [-y]"
     echo
-    showOption "VERSION" "The version to release, e.g. '1.2.3'; must be greater than the current version." 16
+    showOption "VERSION" "The version to release, e.g. '1.2.3' or '2.0.0-rc.1'; must be greater than the" 16
+    showOption "" "current version. If a release of it was interrupted, this continues it. One with a" 16
+    showOption "" "suffix is a pre-release, which is not published to Homebrew." 16
     showOption "-y, --yes" "Answer yes to the questions (release, push), e.g. to run without a terminal. An" 16
-    showOption "" "existing GitHub release of the version is then not deleted, but stops the release." 16
+    showOption "" "existing GitHub release of the version from another commit is then not deleted, but" 16
+    showOption "" "stops the release." 16
     showOption "-h, --help" "Print this help message." 16
     declare -F releaseCmdUsageExtra > /dev/null && releaseCmdUsageExtra
     bye "$@"

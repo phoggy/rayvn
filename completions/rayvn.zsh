@@ -46,7 +46,7 @@ _rayvn() {
                 'pages:Generate and preview the project'\''s gh-pages site.'
                 'projects:List the rayvn projects found from the PATH, checked out or installed, with their versions and roots.'
                 'register:Stake a claim on a project name on rayvn central.'
-                'release:Create a versioned GitHub release for the current directory'\''s project. The GitHub repository is derived from'
+                'release:Create a versioned GitHub release for the current directory'\''s project, from its default branch. The GitHub'
                 'screenshots:Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands'\'' output, with the'
                 'shell:Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail (or exit)'
                 'test:Run tests for one or more projects.'
@@ -183,7 +183,7 @@ _rayvn() {
                 release)
                     _arguments \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
-                    '(--yes -y)'{--yes,-y}'[Answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version is then not deleted, but stops the release.]' \
+                    '(--yes -y)'{--yes,-y}'[Answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version from another commit is then not deleted, but stops the release.]' \
                     '1:VERSION:'
                     ;;
                 screenshots)

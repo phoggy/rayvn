@@ -220,10 +220,10 @@ _collectProjectTestTasks() {
         fi
     done
 
-    # Load persistent exclude patterns from test.excludes
+    # Load persistent exclude patterns from test.excludes, but not for a release, which must not pass untested
     local filterFile="${HOME}/.config/${project}/test.excludes"
     local fileExcludePatterns=()
-    if [[ -f "${filterFile}" ]]; then
+    if [[ -f "${filterFile}" ]] && (( ! rayvnTest_Release )); then
         local filterLine
         while IFS= read -r filterLine; do
             [[ -z "${filterLine}" || "${filterLine}" == '#'* ]] && continue
