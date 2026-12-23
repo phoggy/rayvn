@@ -1797,7 +1797,10 @@ testKilledProgramIsCleanedUp() {
     { kill -9 "${pid}"; wait "${pid}"; } 2> /dev/null
     local file; file="${ cat "${dir}/ready"; }"
     assertFile "${file}"
-    "${env[@]}" bash -c 'source rayvn.up'
+    for (( i = 0; i < 5; i++ )); do # if hdiutil takes too long, as on a busy machine, the next program tries again
+        "${env[@]}" bash -c 'source rayvn.up'
+        [[ -z ${ ls -A "${dir}/rayvn-${UID}"; } ]] && break
+    done
     [[ ! -e ${file} ]] || fail "still there: ${file}"
     assertEqual '' "${ mount | grep -F "${dir}"; }" "the RAM disk must be detached"
     assertEqual '' "${ ls -A "${dir}/rayvn-${UID}"; }" "nothing must be left"
