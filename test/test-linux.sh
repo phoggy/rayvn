@@ -30,6 +30,10 @@ if [[ -n ${IN_NIX_SHELL} ]]; then
     exit 0
 fi
 
+# Use the real Docker settings: rayvn test gives us an empty HOME, in which docker finds neither Docker Desktop's daemon
+# nor its compose plugin, so this test would always be skipped
+[[ -z ${DOCKER_CONFIG:-} && -d ${rayvnTest_RealHome:-}/.docker ]] && export DOCKER_CONFIG="${rayvnTest_RealHome}/.docker"
+
 # Skip if Docker is not installed (harness checks this before running, but guard for direct invocation)
 if ! command -v docker &> /dev/null; then
     skipLinuxTest "docker not installed"

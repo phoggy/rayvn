@@ -21,14 +21,19 @@ init() {
         shift
     done
 
+    # Use the real Nix settings: rayvn test gives us an empty HOME, and they may be what enables the nix commands
+
+    local realConfig="${rayvnTest_RealHome:-}/.config/nix/nix.conf"
+    [[ -z ${NIX_USER_CONF_FILES:-} && -f ${realConfig} ]] && export NIX_USER_CONF_FILES="${realConfig}"
+
     declare -grx testProfile="${ tempDirPath; }/nix-test-profile"
 }
 
 testNixBuild() {
     echo "nix build path:${rayvnHome}"
-    local storePath
-    storePath=${ nix build "path:${rayvnHome}" --no-link --print-out-paths 2> /dev/null; }
-    [[ -n "${storePath}" ]] || fail "nix build should produce a store path"
+    local storePath errors; errors="${ makeTempFile; }"
+    storePath=${ nix build "path:${rayvnHome}" --no-link --print-out-paths 2> "${errors}"; }
+    [[ -n "${storePath}" ]] || { tail -20 "${errors}"; fail "nix build should produce a store path"; }
     echo "store path: ${storePath}"
 
     # Assert expected layout
@@ -43,8 +48,9 @@ testNixBuild() {
 
 testNixProfileInstall() {
     echo "nix profile install path:${rayvnHome} --profile ${testProfile}"
-    nix profile install "path:${rayvnHome}" --profile "${testProfile}" 2> /dev/null \
-        || fail "nix profile install should succeed"
+    local errors; errors="${ makeTempFile; }"
+    nix profile install "path:${rayvnHome}" --profile "${testProfile}" 2> "${errors}" \
+        || { tail -20 "${errors}"; fail "nix profile install should succeed"; }
 
     assertFileExists "${testProfile}/bin/rayvn"
 
