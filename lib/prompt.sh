@@ -371,6 +371,10 @@ _init_rayvn_prompt() {
     declare -g _promptInput
     declare -g _promptRow
     declare -g _promptCol
+    declare -g _promptExtraRows
+    declare -g _promptEndRow
+    declare -g _promptEndCol
+    declare -g _promptColumns
     declare -g _promptTimeoutCheckCount
     declare -g _promptChoicesVarName
     declare -ga _promptDisplayChoices
@@ -425,6 +429,9 @@ _prompt() {
     _promptInput=
     _promptRow=
     _promptCol=
+    _promptExtraRows=0
+    _promptEndRow=
+    _promptEndCol=
     _promptTimeoutCheckCount=0
     _promptChoicesCursor=
     _promptDoNotColorChoices=0
@@ -503,15 +510,11 @@ _preparePrompt() {
     # Reserve rows below prompt and set prompt row/col
 
     reserveRows "${_promptReserveRows}"
-    _promptRow=${_cursorRow}
-    # Exclude hint, include prefix & trailing space. Count only what is visible: callers may style part of the
-    # prompt (e.g. a path in blue), and its escape sequences take no columns.
-    local visiblePrompt; visiblePrompt="${ stripAnsi "${_promptPlain}"; }"
-    _promptCol=$(( ${#visiblePrompt} + 4 ))
+    _setPromptPosition
 
     # Move the cursor before the hint if it is supposed to be overwritten
 
-    (( _promptClearHint )) && cursorToColumn "${_promptCol}"
+    (( _promptClearHint )) && cursorTo "${_promptRow}" "${_promptCol}"
 
     # Do we have choices?
 
@@ -521,7 +524,7 @@ _preparePrompt() {
 
         cursorHide
         _preparePromptChoices
-        _promptChoicesStartRow=$(( _promptRow + 2 )) # ignored in confirm()
+        _promptChoicesStartRow=$(( _cursorRow + 2 )) # ignored in confirm()
 
     elif (( _promptEcho == 0 )); then
 
@@ -537,6 +540,57 @@ _preparePrompt() {
     # Call paint if function is set
 
     [[ -n ${_promptPaintFunction} ]] && "${_promptPaintFunction}"
+}
+
+# Sets where the answer goes, after the prompt and its trailing space, and where the hint ends, from the cursor's row
+# after both were shown. In a narrow terminal they wrap, so the answer may be on an earlier row than the cursor.
+# Only what is visible counts: callers may style part of the prompt (e.g. a path in blue), and its escape sequences
+# take no columns.
+
+_setPromptPosition() {
+    local _ignoredRows promptWidth textWidth
+    terminalSize _ignoredRows _promptColumns
+    (( _promptColumns > 0 )) || _promptColumns=10000 # not known, so assume that nothing wraps
+    _setVisibleWidth promptWidth "${_promptPlain}"
+    _setVisibleWidth textWidth "${_promptText}"
+    local answerOffset=$(( promptWidth + 3 )) # after '? ' and the trailing space
+    local endOffset=$(( textWidth - 1 ))      # of the last character, the space after the hint
+    _promptCol=$(( answerOffset % _promptColumns + 1 ))
+    _promptEndCol=$(( endOffset % _promptColumns + 1 ))
+    _promptExtraRows=$(( endOffset / _promptColumns - answerOffset / _promptColumns ))
+    (( _promptExtraRows < 0 )) && _promptExtraRows=0 # no hint, and the answer starts the next row
+    if [[ -n ${RAYVN_CURSOR_ROW:-} ]]; then # a recording: this is the row where the prompt starts (see cursorPosition)
+        (( _cursorRow += endOffset / _promptColumns ))
+    fi
+    _promptEndRow=${_cursorRow}
+    _promptRow=$(( _cursorRow - _promptExtraRows ))
+}
+
+# Sets the named var to the number of columns that text takes, without its escape sequences. In a locale without
+# UTF-8 (e.g. a minimal container), bash counts bytes, so count only the first of each character.
+# Args: widthVar text
+
+_setVisibleWidth() {
+    local -n _svwWidthRef=$1
+    local visible arrow='↑'
+    visible="${ stripAnsi "$2"; }"
+    (( ${#arrow} > 1 )) && visible="${visible//[$'\x80'-$'\xBF']/}"
+    _svwWidthRef=${#visible}
+}
+
+# Shows text after the prompt, replacing what was there, including any rows it wrapped onto. Args: text
+
+_paintAfterPrompt() {
+    local text="$1" width row rows
+    _setVisibleWidth width "${text}"
+    rows=$(( (_promptCol + width - 2) / _promptColumns ))
+    cursorTo "${_promptRow}" "${_promptCol}"
+    builtin echo -n "${text}" >&${ttyFd}
+    eraseToEndOfLine
+    for (( row=${rows}; row < _promptExtraRows; row++ )); do
+        cursorDownOneAndEraseLine
+    done
+    _promptExtraRows=${rows}
 }
 
 _preparePromptChoices() {
@@ -715,7 +769,8 @@ _readPromptEscapeSequence() {
 
 _clearHint() {
     _promptClearHint=0
-    cursorToColumnAndEraseToEndOfLine ${_promptCol}
+    _paintAfterPrompt ''
+    cursorTo "${_promptRow}" "${_promptCol}"
 }
 
 _hasPromptTimerExpired() {
@@ -748,7 +803,7 @@ _finalizePrompt() {
     local formats=("${@:2}")
     local -n resultMessageRef="${messageVarName}"
     local isError isSecure
-    local column=${_promptCol}
+    local row=${_promptRow} column=${_promptCol} rowsBelow=${_promptExtraRows}
 
     if [[ ${messageVarName} =~ _promptCancel ]]; then
         isError=1
@@ -761,18 +816,17 @@ _finalizePrompt() {
     # If this was hidden input, we want to keep the hint.
     # Reposition cursor to after the prompt/hint and save it.
 
-    (( isSecure )) && (( column += ( ${#_promptPlainHint} + 2 ) ))
-    cursorTo ${_promptRow} ${column}
+    (( isSecure )) && { row=${_promptEndRow}; column=${_promptEndCol}; rowsBelow=0; }
+    cursorTo ${row} ${column}
     cursorSave
 
-    # Clear any text after the prompt
+    # Clear any text after the prompt, including any rows it wrapped onto
 
     eraseToEndOfLine
-    if (( _promptMaxChoicesIndex )); then
-        for (( promptIndex=0; promptIndex < _promptReserveRows - 1; promptIndex++ )); do
-            cursorDownOneAndEraseLine
-        done
-    fi
+    (( _promptMaxChoicesIndex )) && (( rowsBelow += _promptReserveRows - 1 ))
+    for (( promptIndex=0; promptIndex < rowsBelow; promptIndex++ )); do
+        cursorDownOneAndEraseLine
+    done
 
     # Restore cursor and update result message if we're supposed to and it is not hidden
 
@@ -814,8 +868,7 @@ _confirmInit() {
 }
 
 _confirmPaint() {
-    cursorTo "${_promptRow}" "${_promptCol}"
-    builtin echo -n "${display[${_promptChoiceIndex}]} " >&${ttyFd}
+    _paintAfterPrompt "${display[${_promptChoiceIndex}]} "
 }
 
 _confirmLeft() {
@@ -975,9 +1028,7 @@ _timedPromptPaint() {
     printf -v time "${_timedPromptFormat}" "${left}"
     [[ ${time} == "${_timedPromptShown}" ]] && return 0 # unchanged since the last paint
     _timedPromptShown="${time}"
-    cursorTo "${_promptRow}" "${_promptCol}"
-    builtin echo -n "${ show -n bold "${time}"; }${_promptHint} " >&${ttyFd}
-    eraseToEndOfLine
+    _paintAfterPrompt "${ show -n bold "${time}"; }${_promptHint} "
 }
 
 # Sets the named var to a time left in seconds, as the whole time calls for, so that its form does not change as it

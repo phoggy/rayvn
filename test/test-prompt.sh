@@ -11,6 +11,8 @@ main() {
     # request tests
     testRequestBasicInput
     testRequestStyledPromptColumn
+    testWrappedPrompts
+    testVisibleWidth
     testRequestKeepsCallerVariables
     testRequestEmptyInputCancelOnEmpty
     testRequestEmptyInputAllowed
@@ -115,6 +117,65 @@ _installMocks() {
     # Set variables that _init_rayvn_terminal skips when isInteractive=0
     declare -gi _cursorRow=10
     declare -gi _cursorCol=1
+}
+
+# --- wrapped prompt tests ---
+
+# When the prompt and its hint wrap, the answer must go right after the prompt, on the row where the prompt ends, and
+# the rows that the hint wrapped onto must be cleared. The mocks say that the cursor is on row 10 after both are shown.
+# The 28 character prompt puts the answer at column 32 if it does not wrap itself.
+
+testWrappedPrompts() {
+    local prompt='Have you backed up your key?'
+    _testWrappedPrompt 40 '9 32' 1 '' request "${prompt}" result
+    _testWrappedPrompt 38 '10 2' 0 '' secureRequest "${prompt}" result  # keeps its hint, so ends after it
+    _testWrappedPrompt 40 '9 32' 5 '' confirm "${prompt}" yes no result # 2, with the answers, and 3 below
+    _testWrappedPrompt 40 '9 32' 4 12 choose "${prompt}" items result   # 1, and 3 for its items
+    _testWrappedPrompt 40 '9 32' 1 '' countdown "${prompt}" 60
+
+    # The prompt itself wraps, then its hint does too, or not
+
+    _testWrappedPrompt 20 '9 12' 1 '' request "${prompt}" result
+    _testWrappedPrompt 30 '10 2' 0 '' request "${prompt}" result
+
+    # A recording says which row the prompt starts on, not where the cursor is
+
+    RAYVN_CURSOR_ROW=10 _testWrappedPrompt 40 '10 32' 4 13 choose "${prompt}" items result
+
+    # Nothing wraps
+
+    _testWrappedPrompt 100 '10 32' 0 '' request "${prompt}" result
+    _testWrappedPrompt 100 '10 32' 3 12 choose "${prompt}" items result
+}
+
+# Escape sequences take no columns, and a character takes one, even where bash counts bytes (a locale without UTF-8)
+
+testVisibleWidth() {
+    local locale width functions; functions="${ declare -f _setVisibleWidth stripAnsi; }"
+    for locale in C en_US.UTF-8; do
+        width="${ env LC_ALL=${locale} bash -c "${functions}"$'\n_setVisibleWidth w "$1"; echo "${w}"' _ $'\e[1m↑↓ é\e[0m x'; }"
+        assertEqual 6 "${width}" "visible width in the ${locale} locale"
+    done
+}
+
+# Args: columns answerPosition clearedRows firstItemRow command...
+
+_testWrappedPrompt() {
+    (
+        local columns=$1 expectedPosition="$2" expectedCleared=$3 expectedItemRow=$4 result='' # used by the prompt
+        local items=(yes later) position='' cleared=0
+        terminalSize() { local -n _tsRowsRef=$1 _tsColsRef=$2; _tsRowsRef=24; _tsColsRef=${columns}; }
+        cursorTo() { position="$1 $2"; }
+        cursorDownOneAndEraseLine() { (( cleared++ )); }
+
+        startInputSimulation $'a\n'
+        "${@:5}"
+        stopInputSimulation
+        assertEqual "${expectedPosition}" "${position}" "$5 at ${columns} columns: answer position"
+        assertEqual "${expectedCleared}" "${cleared}" "$5 at ${columns} columns: rows cleared"
+        [[ -z ${expectedItemRow} ]] ||
+            assertEqual "${expectedItemRow}" "${_promptChoicesStartRow}" "$5 at ${columns} columns: first item's row"
+    ) || exit 1
 }
 
 # --- request tests ---
