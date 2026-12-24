@@ -2655,6 +2655,8 @@ _findDepsExtractCommands() {
                     next
                 }
             }
+            # Drop escaped quotes (e.g. in a regex), which neither open nor close a string
+            gsub(/\\["\x27]/, "", line)
             # Strip complete double-quoted strings first so apostrophes inside them
             # (e.g. "it'"'"'s", "directory'"'"'s") don'"'"'t trigger false single-quote tracking
             dq = "\x22"

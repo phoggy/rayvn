@@ -17,6 +17,7 @@ main() {
     testFindDependenciesOptionalCommands
     testFindDependenciesFix
     testExtractCommandsSkipsCaseLabels
+    testExtractCommandsAfterEscapedQuotes
 }
 
 init() {
@@ -248,6 +249,17 @@ testExtractCommandsSkipsCaseLabels() {
     assertContains 'jq' "${words}" "the command after a case pattern must be found"
     [[ " ${words} " == *" idea "* || " ${words} " == *" pycharm "* ]] && fail "case labels must not be commands: ${words}"
     return 0
+}
+
+# Escaped quotes, as in a regex, must not make strings after them look like commands, nor hide the commands
+
+testExtractCommandsAfterEscapedQuotes() {
+    local file; file="${ makeTempFile 'quotes-XXXXXX.sh'; }"
+    printf '%s\n' "[[ \${line} =~ ^name=[\\'\\\"]?([a-z]+) ]] && jq ." "--check) _opts+=(['check']=1); shift ;;" 'curl x' > "${file}"
+    local words; words=" ${ _findDepsExtractCommands "${file}" | cut -f1 | sort -u | tr '\n' ' '; }"
+    assertContains ' jq ' "${words}"
+    assertContains ' curl ' "${words}"
+    [[ ${words} != *' check '* ]] || fail "part of a string must not be a command: ${words}"
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/dependencies' 'rayvn/index' 'rayvn/test'
