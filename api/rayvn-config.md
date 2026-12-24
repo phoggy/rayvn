@@ -30,6 +30,8 @@ Configuration file support.
 ### sourceConfigFile()
 
 Source only safe, static variable declarations from a config file or string into the current env.
+Nothing in it is run. What extractSafeStaticVars leaves out is reported on stderr and not set, and nor is a value that
+is not a number for a variable that is already an integer. Variables declared with declare are global.
 
 
 *args*
@@ -46,7 +48,9 @@ Parse a bash config file or string, extracting only safe static variable declara
 Outputs only statements that assign static values: NAME=WORD, NAME=(WORD...) or declare -FLAGS NAME[=...], whose
 values are quoted strings that expand nothing, or plain characters that are not special to bash. Every other
 statement (a function, a command, a value with $ or `, anything after a value but a comment, ...) is left out, and
-reported on stderr with its line number. Comments are left out too.
+reported on stderr with its line number. Comments are left out too. So are variables that can change what
+programs do: a name with only capitals, as those of the environment have, or that starts with _, GIT_, LD_, DYLD_
+or rayvnTest_, or ends with _ or _proxy; and, after declare, a value in parentheses that is not an array's.
 
 
 *args*

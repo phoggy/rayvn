@@ -17,6 +17,7 @@ Cursor control and terminal output.
 | [**cursorHide**](#cursorhide) | Hide the terminal cursor. |
 | [**cursorShow**](#cursorshow) | Show the terminal cursor. |
 | [**terminalSize**](#terminalsize) | Read the current terminal size. |
+| [**withTerminal**](#withterminal) | Run a command that asks for input at the terminal, or shows something there, so that it works even when the program's output is redirected (e.g. 'program > file'). |
 | [**cursorPosition**](#cursorposition) | Read the current cursor position. |
 | [**cursorSave**](#cursorsave) | Save the current cursor position. |
 | [**cursorRestore**](#cursorrestore) | Restore the cursor to the position saved by `cursorSave()`. |
@@ -68,9 +69,30 @@ terminalSize rows cols
 echo "Terminal is ${rows} rows by ${cols} columns"
 ```
 
+### withTerminal()
+
+Run a command that asks for input at the terminal, or shows something there, so that it works even when the program's
+output is redirected (e.g. 'program > file'). While it runs, this library's functions, and output sent to `${ttyFd}`,
+use the terminal rather than being discarded. If there is no terminal, only runs the command. The prompts in
+'rayvn/prompt' do this themselves.
+
+
+*args*
+
+| | |
+|---|---|
+| `command` *(string)* | The command, usually a function, to run in this shell. |
+| `[arg...]` | Its arguments. |
+{: .args-table}
+
+*notes*
+
+
+Returns the command's status.
+
 ### cursorPosition()
 
-Read the current cursor position.
+Read the current cursor position. Fails if the terminal does not reply within 5 seconds.
 
 
 *args*

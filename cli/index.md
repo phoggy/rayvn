@@ -119,7 +119,7 @@ rayvn new project|script|library|test|KIND NAME [--local]
 ```
 
 `project`
-: Creates a full project directory with `bin/`, `lib/`, `tests/`, a `rayvn.pkg`, `flake.nix`,
+: Creates a full project directory with `bin/`, `lib/`, `test/`, a `rayvn.pkg`, `flake.nix`,
   README, and Homebrew formula. Asks if you want to create a GitHub repo and clones it if so.
 
 `script`
@@ -129,7 +129,7 @@ rayvn new project|script|library|test|KIND NAME [--local]
 : Adds a new `.sh` file to the current project's `lib/` directory, pre-populated from the library template.
 
 `test`
-: Adds a new test file to the current project's `tests/` directory, pre-populated from the test template.
+: Adds a new test file to the current project's `test/` directory, pre-populated from the test template.
 
 `KIND`
 : Adds a kind of file that the current project offers itself, or that a rayvn project in its `flake.nix`
@@ -229,16 +229,16 @@ a single library. For full documentation including signatures and descriptions, 
 
 ### test
 
-Run tests for one or more projects. Test files live in each project's `tests/` directory and are
+Run tests for one or more projects. Test files live in each project's `test/` directory and are
 discovered automatically.
 
 ```
-rayvn test [PROJECT] [PROJECT...] [TEST-NAME] [TEST-NAME...] [--nix] [--all]
+rayvn test [PROJECT...] [TEST-NAME...] [-TEST-NAME...] [--nix | --all] [--timeout MINUTES]
 ```
 
 Without arguments, tests the current directory's project (or rayvn itself if not in a project).
-Pass one or more TEST-NAME values to run only matching test cases. Use `--nix` to run tests inside
-a nix develop shell. Use `--all` to run tests locally and then again inside nix.
+Pass one or more TEST-NAME values to run only matching test files, or put a `-` before one to exclude those that match. Use `--nix` to run tests inside
+a nix develop shell. Use `--all` to run tests locally and then again inside nix. A test file that runs longer than `--timeout` minutes (default: 25) is stopped, and fails as timed out.
 
 Tests run in parallel:
 
@@ -274,7 +274,7 @@ named for a setting overrides it.
 Usage: rayvn config [ARGS...] [--edit] [--path] [--unset]
 
     ARGS...     A setting's NAME, to output its value, or NAME VALUE... to save it (several, for a
-                list).
+                list). Put '--' first if a VALUE starts with '-'.
     --unset     Remove the value of the setting NAME, so that its default applies.
     --path      Output the config file's path.
     --edit      Open the config file in your editor ($VISUAL, else $EDITOR, else vi), adding a
@@ -333,7 +333,8 @@ declared in `flake.nix` runtimeDeps. Run this after adding new external tool usa
 build reproducible. Also updates npm dependencies if the project uses Node.
 
 `--fix`
-: Auto-replace `awk` with `gawk` and `sed` with `gsed` in source files for portability.
+: Add missing dependencies to `flake.nix`, and replace `awk` with `gawk` and `sed` with `gsed` in source files for
+  portability.
 
 <!-- record id="dependencies" pre="cd ~/dev/rayvn" cmd="rayvn dependencies" -->
 {% include asciinema.html id="dependencies" src="/assets/casts/dependencies.cast" autoplay=false %}
@@ -343,7 +344,7 @@ build reproducible. Also updates npm dependencies if the project uses Node.
 Generate verbose and compact function indexes used by AI agents (e.g. Claude Code).
 
 ```
-rayvn index [-o FILE] [-c FILE] [--no-compact] [--no-hash] [--hash-file FILE]
+rayvn index [PROJECT...] [--claude] [-o FILE] [-c FILE] [--no-compact] [--no-hash] [--hash-file FILE]
 ```
 
 Produces two outputs:
@@ -356,7 +357,8 @@ Produces two outputs:
 : one-liner per function, used as quick-reference context in AI sessions.
 
 Run after adding or modifying library functions to keep the indexes current. The `--no-hash` flag
-skips change tracking; `--hash-file` overrides the default hash storage path.
+skips change tracking; `--hash-file` overrides the default hash storage path. With `--claude`, it only
+updates the rayvn guide for Claude Code (`~/.config/rayvn/claude-rayvn.md`), which is fast.
 
 <!-- record id="index" pre="cd ~/dev/rayvn" cmd="rayvn index" -->
 {% include asciinema.html id="index" src="/assets/casts/index.cast" autoplay=false %}
@@ -488,31 +490,32 @@ Each project must have a `flake.nix`. Failure here typically means a missing dep
 
 ### release
 
-Create a versioned GitHub release for a project.
+Create a versioned GitHub release for the current directory's project, from its default branch.
 
 ```
-rayvn release [PROJECT | --repo 'my-account/my-repo'] VERSION
+rayvn release VERSION [--yes]
 ```
 
-VERSION should follow semver (e.g. `1.2.3`). For the core projects (rayvn, valt, wardn) the GitHub
-repo is inferred from the project name. Requires `gh` (GitHub CLI) to be authenticated.
+VERSION is e.g. `1.2.3`, or `2.0.0-rc.1` for a pre-release, which is not published to Homebrew. It must be greater than
+the current version. If a release of it was interrupted, running it again continues it.
 
-`--repo ACCOUNT/REPO`
-: specify the GitHub repository explicitly.
+The GitHub repository is derived from the git `origin` remote, and confirmed before releasing. Requires `gh` (GitHub
+CLI) to be authenticated.
+
+`--yes`
+: answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version
+  from another commit is then not deleted, but stops the release.
 
 ### register
 
 Stake a claim on a project name on rayvn central.
 
 ```
-rayvn register PROJECT [--remove]
+rayvn register NAME
 ```
 
 Must be run from within the project's git repo (the remote URL is read from `git remote`). The
 project name must match the GitHub repo name.
-
-`--remove`
-: release the registered name.
 ### args
 
 ```

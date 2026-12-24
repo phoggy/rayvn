@@ -21,14 +21,17 @@ GitHub release workflow.
 
 ### release()
 
-Perform a full release pipeline for a GitHub project: run tests, update flake.nix and flake.lock, verify the Nix build,
-create the GitHub release, and sets the post-release version. The GitHub 'account/repo' is derived from the
-current directory's git 'origin' remote, whose repo name must match the project. The release commit sets the
+Perform a full release pipeline for a GitHub project: run tests, update flake.nix and flake.lock, push the version tag,
+verify its Nix build and hash its tarball, create the GitHub release, update the Homebrew formula, and set the
+post-release version. Run it in the project's root directory, on the default branch. The GitHub 'account/repo' is
+derived from the git 'origin' remote, whose repo name must match the project. The release commit sets the
 version and release date in rayvn.pkg (and the version in flake.nix), so that the tagged release reports itself as
 that release; afterwards rayvn.pkg is marked as the post-release version (VERSION+, no date). Flake inputs that
 are the same owner's GitHub projects (e.g. rayvn, for valt) are locked to their latest releases first, before the
-tests. Rerunning the release of a version that rayvn.pkg already holds (an interrupted release) continues it. Last,
-it waits for a test install with Homebrew on GitHub, and fails if that fails, though the release is out by then.
+tests. Rerunning the release of a version that rayvn.pkg already holds (an interrupted release) continues it: if the
+GitHub release was already made from the current commit, only the steps after that are run. Last, it waits for a test
+install with Homebrew on GitHub, and fails if that fails, though the release is out by then. A pre-release is marked
+as one on GitHub, so is not its latest release, and is not published to Homebrew.
 
 
 *usage*
@@ -38,7 +41,7 @@ it waits for a test install with Homebrew on GitHub, and fails if that fails, th
 
 | | |
 |---|---|
-| `--yes` | Answer yes to the questions (release, push), e.g. to run without a terminal; an existing GitHub release of the version is then not deleted, but stops the release. |
+| `--yes` | Answer yes to the questions (release, push), e.g. to run without a terminal; an existing GitHub release of the version from another commit is then not deleted, but stops the release. |
 | `project` *(string)* | The project name; must match the current repo's name. |
-| `version` *(string)* | Version string to release (e.g. '1.2.3'). |
+| `version` *(string)* | Version to release: MAJOR.MINOR.PATCH, with `-SUFFIX` for a pre-release (e.g. '1.2.3', '2.0.0-rc.1'). |
 {: .usage-table}

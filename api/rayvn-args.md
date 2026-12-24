@@ -90,8 +90,8 @@ For example:
 
     local argSpec=( "--name|-n:str" "--force|-f"  "--count:+int"  "bool" '*' )
 
-The `*` wildcard positional argument allows any number of untyped values to follow. This is intended to support cases like
-that of `tar` args with `-C dir` interspersed and requires the caller to validate them.
+The `*` wildcard positional argument allows any number of untyped values to follow. Use `-*` instead to also let words
+that start with a single `-` through, e.g. for `tar` args with `-C dir` interspersed: the caller must then validate them.
 
 ```
      type: str | int | +int | bool | file | dir | exe | version | a|b|c (inline enum: value must be one of the alternatives)
@@ -99,14 +99,19 @@ that of `tar` args with `-C dir` interspersed and requires the caller to validat
    option: --name[|alias...]:type[=default]       e.g. --count|-c:+int=5
  variadic: --name[|alias...]:type*                e.g. --record:str* — see below
  repeated: --name[|alias...]:type+                e.g. --recipient|-r:str+ — see below
+    empty: --name[|alias...]:type?[=default]      e.g. --separator|-s:str? — the value may be empty; see below
      flag: --name[|alias...]
     group: [--a|--b|...]                          mutually exclusive: at most one may be supplied
  argument: type[?]                                positional; required unless the '?' suffix is present (e.g. str?)
-     spec: [option | flag | argument | group]... [*]
+     spec: [option | flag | argument | group]... [* | -*]
 ```
 
 Typed positional arguments are REQUIRED by default: the parser fails if fewer arguments are supplied than the
 number of positionals without a `?` suffix. The `*` wildcard is always optional.
+
+A word that starts with `-` and is not a declared option fails the parse as an unknown option, so that a mistyped one
+is never taken as a positional, except for `-` alone and a negative integer, e.g. `-5`. Use `--` before a positional
+that starts with `-`. A spec ending in `-*` lets words with a single `-` through, but still not those with `--`.
 
 Options and flags may declare any number of aliases; the FIRST name is canonical and provides the `_opts` key.
 An option with a `=default` pre-populates `_opts` with that value, so it is always set even when the option is
@@ -139,12 +144,14 @@ implicitly `bool`.
 
 Options and flags accept an optional name as alias and each must be prefixed with one or more `-`.
 
-An empty spec means no arguments are allowed. A `*` in a spec must be the last item and means that all remaining
-arguments are allowed and are untyped.
+An empty spec means no arguments are allowed. A `*` (or `-*`) in a spec must be the last item and means that all
+remaining arguments are allowed and are untyped.
 
 Parsers accept both `--opt value` and `--opt=value` forms for long options. In the space form, a value that names
 another option is rejected as a missing value; use the `=` form when a value could look like an option (e.g.
-`--name=--weird`). Flags reject an `=` value. A bare `--` ends option processing: everything after it is treated
+`--name=--weird`). An empty value (`--name ''` or `--name=`, e.g. from a variable that is not set) is rejected as a
+missing one too, unless the option's type has a `?` suffix. That is only for types that are not checked: `str`,
+suggested values, and custom types mapped to `*`. Flags reject an `=` value. A bare `--` ends option processing: everything after it is treated
 as positional (type and arity checks still apply).
 
 Specs are turned into parser code by `generateParser` (usually regenerated in-place via `rayvn args SCRIPT`

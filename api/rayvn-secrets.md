@@ -14,15 +14,17 @@ System keychain credential storage.
 
 | | |
 |---|---|
-| [**secretStore**](#secretstore) | Store a secret in the system keychain (macOS Keychain or Linux secret-tool). |
+| [**secretStore**](#secretstore) | Store a secret in the system keychain (macOS Keychain or Linux secret-tool), replacing any there. |
 | [**secretRetrieve**](#secretretrieve) | Retrieve a secret from the system keychain for the given service and account. |
 | [**secretDelete**](#secretdelete) | Delete a secret from the system keychain. |
-| [**secretExists**](#secretexists) | Return 0 if a secret exists in the system keychain for the given service and account. |
+| [**secretExists**](#secretexists) | Return 0 if a secret that is not empty exists in the system keychain for the given service and account. |
 {: .list-table}
 
 ### secretStore()
 
-Store a secret in the system keychain (macOS Keychain or Linux secret-tool).
+Store a secret in the system keychain (macOS Keychain or Linux secret-tool), replacing any there. It is never in the
+arguments of a process, which other users can see. Fails if it cannot be stored: on macOS, that includes a secret of
+more than about 4000 characters, or half that if it has any that are not printable ASCII.
 
 
 *args*
@@ -36,7 +38,8 @@ Store a secret in the system keychain (macOS Keychain or Linux secret-tool).
 
 ### secretRetrieve()
 
-Retrieve a secret from the system keychain for the given service and account.
+Retrieve a secret from the system keychain for the given service and account. Use captureSecret to
+get it in a variable.
 
 
 *args*
@@ -45,6 +48,15 @@ Retrieve a secret from the system keychain for the given service and account.
 |---|---|
 | `service` *(string)* | Service name identifying the credential group. |
 | `account` *(string)* | The account name (key) within the service. |
+{: .args-table}
+
+*returns*
+
+| | |
+|---|---|
+| `0` | the secret was output |
+| `1` | there is no such secret |
+| `2` | the keychain cannot be read, after a message that says why |
 {: .args-table}
 
 ### secretDelete()
@@ -62,7 +74,8 @@ Delete a secret from the system keychain.
 
 ### secretExists()
 
-Return 0 if a secret exists in the system keychain for the given service and account.
+Return 0 if a secret that is not empty exists in the system keychain for the given service and account. Fails if the
+keychain cannot be read.
 
 
 *args*

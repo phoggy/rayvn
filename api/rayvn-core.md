@@ -21,7 +21,7 @@ Core utilities, assertions and error handling.
 | [**Array Functions**](#array-functions) | 4 functions |
 | [**Number & Random Value Functions**](#number--random-value-functions) | 6 functions |
 | [**Time Functions**](#time-functions) | 3 functions |
-| [**File System Functions**](#file-system-functions) | 17 functions |
+| [**File System Functions**](#file-system-functions) | 18 functions |
 | [**Process Functions**](#process-functions) | 5 functions |
 | [**Environment Functions**](#environment-functions) | 5 functions |
 | [**Compatibility Functions**](#compatibility-functions) | 4 functions |
@@ -859,7 +859,7 @@ Set a random hex character (0–9, a–f) via nameref.
 
 | | |
 |---|---|
-| `_hexResultRef` *(stringRef)* | Name of the variable to receive the result. |
+| `resultRef` *(stringRef)* | Name of the variable to receive the result. |
 {: .args-table}
 
 ### randomHexString()
@@ -872,7 +872,7 @@ Generate a random hex string of count characters, stored via nameref.
 | | |
 |---|---|
 | `count` *(int)* | Number of hex characters to generate. |
-| `_resultRef` *(stringRef)* | Name of the variable to receive the result. |
+| `resultRef` *(stringRef)* | Name of the variable to receive the result. |
 {: .args-table}
 
 ### randomInteger()
@@ -951,6 +951,7 @@ Outputs the current timestamp as a sortable string: YYYY-MM-DD_HH.MM.SS_TZ
 |---|---|
 | [**baseName**](#basename) | Outputs the final component of a path, equivalent to basename. |
 | [**binaryPath**](#binarypath) | Outputs the path to a binary, or fails with an optional custom error message if not found. |
+| [**captureSecret**](#capturesecret) | Runs a command and stores its output, without trailing newlines, in a variable, like var="`${ command. |
 | [**configDirPath**](#configdirpath) | Outputs the config directory path for the current or specified project, creating it if needed, optionally joined with fileName. |
 | [**dirName**](#dirname) | Outputs the directory component of a path, equivalent to dirname. |
 | [**ensureDir**](#ensuredir) | Create directory if it does not already exist. |
@@ -984,6 +985,37 @@ Outputs the path to a binary, or fails with an optional custom error message if 
 | `name` *(string)* | Name of the binary to locate in PATH. |
 | `errMsg` *(string)* | Error message if not found; defaults to "'${name}' not found". |
 {: .args-table}
+
+### captureSecret()
+
+Runs a command and stores its output, without trailing newlines, in a variable, like var="`${ command; }`", but without
+writing it to a file. Use it when the output is or contains a secret: bash 5.3 keeps what `${ }` captures in an unnamed
+file in TMPDIR, which is on disk on macOS.
+
+
+*args*
+
+| | |
+|---|---|
+| `resultVar` *(stringRef)* | Name of the variable to receive the output. |
+| `command` *(string)* | The command or function to run. For a pipeline, write a function. |
+| `[arg...]` | Its arguments. |
+{: .args-table}
+
+*notes*
+
+
+Returns the command's status.
+
+The command runs in a subshell, so variables it sets are lost, and if it fails with fail(), the caller must check the
+status. Do not pass secrets to external commands as arguments, where other processes can see them.
+
+
+*example*
+
+```bash
+captureSecret passphrase phraze --words 5 || fail
+```
 
 ### configDirPath()
 
@@ -1031,18 +1063,19 @@ Create a unique temp directory backed by RAM when possible, storing the path in 
 |---|---|
 | `dirRef` *(stringRef)* | Variable to receive the directory path. |
 | `isRamBackedRef` *(stringRef)* | Optional variable name; receives 1 if RAM-backed, 0 if disk-backed (default temp). |
-| `sizeMb` *(int)* | Optional RAM disk size in MB for hdiutil fallback (default: 64). Ignored when an existing tmpfs/shm is used. |
+| `sizeMb` *(int)* | Optional space needed in MB (default: 64), which is also the size of an hdiutil RAM disk. |
 {: .args-table}
 
 *notes*
 
 
 Strategy, in order of preference:
-  1. Existing tmpfs/shm (set by rayvn-tmp or Linux /dev/shm): zero overhead.
-  2. hdiutil RAM disk (macOS only, no sudo required): ~1–2s overhead to format and mount. It is APFS, which keeps
-     file names as given, and at least 8 MB. It is detached automatically when the process (or subshell) that made
-     it exits. Making it is given 30 seconds a step; if a step takes longer, the disk is detached and 3. is used.
-  3. Regular mktemp: no overhead, but not RAM-backed; isRamBackedRef receives 0.
+  1. Existing tmpfs/shm (set by rayvn-tmp or Linux /dev/shm), if sizeMb is free there: zero overhead.
+  2. hdiutil RAM disk (macOS only, no sudo required): well under a second to format and mount. It is APFS, which
+     keeps file names as given, and at least 8 MB. It is mounted in the session temp directory, where no other user
+     can reach it, and detached when the process (or subshell) that made it exits, or, if that was killed, when the
+     next rayvn program starts. Making it is given 30 seconds a step; if a step takes longer, 3. is used.
+  3. A directory on disk: no overhead, but not RAM-backed; isRamBackedRef receives 0.
 
 Callers that require RAM-backing (e.g. to ensure sensitive data never touches disk) should
 check isRamBackedRef and warn or abort when it is 0. rayvnTest_NoRamTemp skips 1 and 2, so that
@@ -1186,14 +1219,24 @@ registration order among those), e.g. to close a log that the others may still w
 
 *usage*
 
-`addExitHandler [--last] command`
+`addExitHandler [--last] [--main] command`
 {: .usage-signature}
 
 | | |
 |---|---|
 | `--last` | Run it after the handlers registered without `--last`. |
+| `--main` | Run it in the main shell rather than in a subshell (see NOTES). It must not exit or fail. |
 | `command` *(string)* | The command to run. |
 {: .usage-table}
+
+*notes*
+
+
+Each command runs in a subshell, so that if it fails or exits, the handlers after it still run, the session's temp
+files are still removed, and the program's exit status is kept. It sees the program's variables, but cannot change
+them for a later handler, nor its file descriptors: one that must do so needs --main, as does one that compares
+BASHPID. Handlers cannot use spinners, which have already been stopped, and run with INT, TERM and HUP ignored, so
+that a second ctrl-c does not cut the cleanup short: they should not wait for long.
 
 ### executeClean()
 

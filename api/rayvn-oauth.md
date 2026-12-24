@@ -38,7 +38,8 @@ Credentials resolve in order: caller args → env vars → keychain → interact
 
 ### setupOAuthService()
 
-Run the full OAuth authorization code flow and store tokens in the keychain.
+Run the full OAuth authorization code flow and store tokens in the keychain. What was
+stored before is replaced only once authorization has succeeded.
 
 
 *args*
@@ -50,7 +51,8 @@ Run the full OAuth authorization code flow and store tokens in the keychain.
 
 ### getOAuthAccessToken()
 
-Outputs a valid access token for the service, refreshing it automatically if expired.
+Outputs a valid access token for the service, refreshing it automatically if expired. Fails if there is none, or if it
+cannot be refreshed. Use captureSecret to get it in a variable, and check its status.
 
 
 *args*
