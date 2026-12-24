@@ -113,6 +113,26 @@ $ my-rayvn-app --debug-tty .
     - Quote when a string arg may contain spaces: `local file="$1"`
     - No quotes needed for nameref targets, integers, or booleans: `local -n resultsRef=$1`, `local count=$2`, `local flag=$3`
     - Nameref variable names must end in `Ref`: `local -n findingsRef=$1`, `local -n totalRef=$2`
+  - Functions that take the name of a variable: a local of the same name hides the caller's variable, so its value is
+    neither read nor set, silently. In a public library function that takes one (`rayvn lint` checks this):
+    - For one result, split the function: the public one has only a nameref, named as the function with `Ref` after it,
+      and a private one does the work with ordinary names, returning its result in `REPLY`
+
+      ```bash
+      fileTitle() {
+          local -n fileTitleRef=$2
+          fileTitleRef="${| _fileTitle "$1"; }"
+      }
+
+      _fileTitle() {
+          local file="$1" line
+          IFS= read -r line < "${file}"
+          REPLY="${line#\# }"
+      }
+      ```
+    - Otherwise (e.g. several results, or an array changed in place), end each local's name with `_`, namerefs too:
+      `local -n namesRef_=$1`, `local count_=0`. Never pass one of those by name to a function that has a local of
+      that name
   - Special parameters (no braces): $#, $@, $?, $!, $$, $*, $-
     - Always quote $@ and $* to preserve arguments: `"$@"` and `"$*"`
     - Correct: `main "$@"`, `function "$@"`

@@ -204,31 +204,31 @@ showHeader() {
 #   showCommonOptions --header --column 25 --env-vars myEnvVars
 
 showCommonOptions() {
-    local column=21 includeDebug=true includeEnvVars=true envVarsMapName='' header=0
+    local column_=21 includeDebug_=true includeEnvVars_=true varsName_='' header_=0
     if [[ ${1:-} =~ ^[0-9]+$ ]]; then  # the older positional form
-        column=$1
-        includeDebug="${2:-true}"
-        includeEnvVars="${3:-true}"
-        envVarsMapName="${4:-}"
+        column_=$1
+        includeDebug_="${2:-true}"
+        includeEnvVars_="${3:-true}"
+        varsName_="${4:-}"
     else
         while (( $# )); do
             case "$1" in
-                --header) header=1 ;;
-                --column) shift; [[ ${1:-} =~ ^[0-9]+$ ]] || invalidArgs "--column requires a number"; column=$1 ;;
-                --no-debug) includeDebug=false ;;
-                --no-env) includeEnvVars=false ;;
-                --env-vars) shift; [[ -n ${1:-} ]] || invalidArgs "--env-vars requires an array name"; envVarsMapName=$1 ;;
+                --header) header_=1 ;;
+                --column) shift; [[ ${1:-} =~ ^[0-9]+$ ]] || invalidArgs "--column requires a number"; column_=$1 ;;
+                --no-debug) includeDebug_=false ;;
+                --no-env) includeEnvVars_=false ;;
+                --env-vars) shift; [[ -n ${1:-} ]] || invalidArgs "--env-vars requires an array name"; varsName_=$1 ;;
                 *) invalidArgs "unknown option: $1" ;;
             esac
             shift
         done
     fi
-    (( header )) && { echo; echo "Options"; echo; }
-    showOption "-v"               "Print the version." ${column}
-    showOption "--version"        "Print the version and release date." ${column}
-    showOption "-h, --help"       "Print this help message." ${column}
-    [[ ${includeDebug} == true ]] && showDebugOptions ${column}
-    [[ ${includeEnvVars} == true ]] && showEnvVarOptions ${column} "${envVarsMapName}"
+    (( header_ )) && { echo; echo "Options"; echo; }
+    showOption "-v"               "Print the version." ${column_}
+    showOption "--version"        "Print the version and release date." ${column_}
+    showOption "-h, --help"       "Print this help message." ${column_}
+    [[ ${includeDebug_} == true ]] && showDebugOptions ${column_}
+    [[ ${includeEnvVars_} == true ]] && showEnvVarOptions ${column_} "${varsName_}"
 }
 
 # ◇ Prints debug options section.
@@ -258,37 +258,37 @@ showDebugOptions() {
 #                        listed in that order, or an associative array (name → description), listed sorted by name.
 
 showEnvVarOptions() {
-    local column=${1:-21}
-    local _sevVarsName="${2:-}"
-    local -a names=() descriptions=()
-    local -A seen=()
-    local key i
-    if [[ -n ${_sevVarsName} ]]; then
-        local -n _sevVarsRef=${_sevVarsName}
-        if [[ ${_sevVarsRef@a} == *A* ]]; then
-            local -a sorted=()
-            mapfile -t sorted < <(printf '%s\n' "${!_sevVarsRef[@]}" | sort)
-            for key in "${sorted[@]}"; do
-                names+=("${key}"); descriptions+=("${_sevVarsRef[${key}]}"); seen[${key}]=1
+    local column_=${1:-21}
+    local varsName_="${2:-}"
+    local -a names_=() descriptions_=()
+    local -A seen_=()
+    local key_ i_
+    if [[ -n ${varsName_} ]]; then
+        local -n varsRef_=${varsName_}
+        if [[ ${varsRef_@a} == *A* ]]; then
+            local -a sorted_=()
+            mapfile -t sorted_ < <(printf '%s\n' "${!varsRef_[@]}" | sort)
+            for key_ in "${sorted_[@]}"; do
+                names_+=("${key_}"); descriptions_+=("${varsRef_[${key_}]}"); seen_[${key_}]=1
             done
         else
-            for (( i=0; i < ${#_sevVarsRef[@]}; i+=2 )); do
-                key="${_sevVarsRef[i]}"
-                [[ -v seen[${key}] ]] && continue
-                names+=("${key}"); descriptions+=("${_sevVarsRef[i+1]}"); seen[${key}]=1
+            for (( i_=0; i_ < ${#varsRef_[@]}; i_+=2 )); do
+                key_="${varsRef_[i_]}"
+                [[ -v seen_[${key_}] ]] && continue
+                names_+=("${key_}"); descriptions_+=("${varsRef_[i_+1]}"); seen_[${key_}]=1
             done
         fi
     fi
-    for key in "${!_rayvnEnvVars[@]}"; do
-        [[ -v seen[${key}] ]] || { names+=("${key}"); descriptions+=("${_rayvnEnvVars[${key}]}"); }
+    for key_ in "${!_rayvnEnvVars[@]}"; do
+        [[ -v seen_[${key_}] ]] || { names_+=("${key_}"); descriptions_+=("${_rayvnEnvVars[${key_}]}"); }
     done
     echo
     echo "Environment Variables"
     echo
-    local maxLen; maxLen=$(( ${ maxArrayElementLength names; } + 4 ))
-    (( maxLen >= column+1 )) && column="$(( maxLen + 2 ))"
-    for (( i=0; i < ${#names[@]}; i++ )); do
-        showOption "${names[i]}" "${descriptions[i]}" "${column}"
+    local maxLen_; maxLen_=$(( ${ maxArrayElementLength names_; } + 4 ))
+    (( maxLen_ >= column_+1 )) && column_="$(( maxLen_ + 2 ))"
+    for (( i_=0; i_ < ${#names_[@]}; i_++ )); do
+        showOption "${names_[i_]}" "${descriptions_[i_]}" "${column_}"
     done
 }
 
@@ -596,16 +596,12 @@ parseCommonOptions() {
 #   local bool; parseOptionalArg '-n' "$1" bool false true && shift   # sets bool to 'true' and shifts on match, else sets to 'false'
 
 parseOptionalArg() {
-    local _argMatch=$1
-    local _argValue=$2
-    local -n _argResultRef=$3
-    local _argNoMatchResultValue="$4"
-    local _argMatchResultValue="$5"
-    if [[ ${_argValue} == "${_argMatch}" ]]; then
-        _argResultRef="${_argMatchResultValue}"
+    local -n parseOptionalArgRef=$3
+    if [[ $2 == "$1" ]]; then
+        parseOptionalArgRef="${5:-}"
         return 0
     else
-        _argResultRef="${_argNoMatchResultValue}"
+        parseOptionalArgRef="${4:-}"
         return 1
     fi
 }
@@ -623,11 +619,11 @@ parseOptionalArg() {
 #   local doY; booleanAsInteger "${1:-true}" doY   # Set doY with default value.
 
 booleanAsInteger() {
-    local -n resultRef=$2
+    local -n booleanAsIntegerRef=$2
     if [[ $1 == 1 || ${1,,} == true ]]; then
-        resultRef=1
+        booleanAsIntegerRef=1
     elif [[ $1 == 0 || ${1,,} == false ]]; then
-        resultRef=0
+        booleanAsIntegerRef=0
     else
         fail "boolean argument required, got: $1"
     fi
@@ -651,32 +647,32 @@ varDefined() {
 #   varName (stringRef)  Name of a variable to erase; may be repeated, silently ignored if unset.
 
 eraseVars() {
-    local varName flags i k elemLen value
+    local varName_ flags_ i_ k_ elemLen_ value_
     while (( $# > 0 )); do
-        varName="$1"
-        if declare -p "${varName}" &> /dev/null; then
+        varName_="$1"
+        if declare -p "${varName_}" &> /dev/null; then
 
             # Only its flags, from a pipe: ${ declare -p ...; } would hold its value, and bash writes what ${ } captures
             # to a file in TMPDIR (on macOS, where that is on disk)
 
-            IFS=' ' read -r _ flags _ < <(declare -p "${varName}")
-            if [[ ${flags} == *a* ]]; then
-                local -n eraseVarRef="${varName}"
-                for i in "${!eraseVarRef[@]}"; do
-                    elemLen="${#eraseVarRef[$i]}"
-                    printf -v "${varName}[$i]" '%*s' "${elemLen}" ''
+            IFS=' ' read -r _ flags_ _ < <(declare -p "${varName_}")
+            if [[ ${flags_} == *a* ]]; then
+                local -n eraseVarsRef="${varName_}"
+                for i_ in "${!eraseVarsRef[@]}"; do
+                    elemLen_="${#eraseVarsRef[${i_}]}"
+                    printf -v "${varName_}[${i_}]" '%*s' "${elemLen_}" ''
                 done
-            elif [[ ${flags} == *A* ]]; then
-                local -n eraseVarRef="${varName}"
-                for k in "${!eraseVarRef[@]}"; do
-                    elemLen="${#eraseVarRef[$k]}"
-                    eraseVarRef["${k}"]=${ printf '%*s' "${elemLen}" ''; }
+            elif [[ ${flags_} == *A* ]]; then
+                local -n eraseVarsRef="${varName_}"
+                for k_ in "${!eraseVarsRef[@]}"; do
+                    elemLen_="${#eraseVarsRef[${k_}]}"
+                    eraseVarsRef["${k_}"]=${ printf '%*s' "${elemLen_}" ''; }
                 done
             else
-                value="${!varName}"
-                printf -v "${varName}" '%*s' "${#value}" ''
+                value_="${!varName_}"
+                printf -v "${varName_}" '%*s' "${#value_}" ''
             fi
-            unset "${varName}"
+            unset "${varName_}"
         fi
         shift
     done
@@ -704,10 +700,10 @@ exportGlobalMaps() {
     [[ -v _rayvnGlobalMaps ]] || declare -gx _rayvnGlobalMaps=''
 
     while (( $# )); do
-        local declaration; declaration=${ declare -p "$1"; }
+        local declaration_; declaration_=${ declare -p "$1"; }
         # Normalize to 'declare -gA varname=(...)' — strips extra flags (-r, -x, -i, etc.)
         # so that _restoreGlobalMaps can use a simple fixed-format regex and eval.
-        [[ "${declaration}" =~ ^declare[[:space:]]+-[a-zA-Z]*A[a-zA-Z]*([[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*)=(.*) ]] \
+        [[ "${declaration_}" =~ ^declare[[:space:]]+-[a-zA-Z]*A[a-zA-Z]*([[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*)=(.*) ]] \
             || fail "'$1' is not a map (associative array)"
         _rayvnGlobalMaps+="declare -gA${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"$'\n'
         shift
@@ -1047,28 +1043,28 @@ containsAnsi() {
 #   1  no match found
 
 indexOf() {
-    local regex=0 _p _s _i
+    local regex_=0 match_ prefix_='' suffix_='' i_
     case $1 in
-        -p) shift; match="$1"; _s='*' ;;
-        -s) shift; match="$1"; _p='*' ;;
-        -r) shift; match="$1"; regex=1 ;;
-        *) match="$1"
+        -p) shift; match_="$1"; suffix_='*' ;;
+        -s) shift; match_="$1"; prefix_='*' ;;
+        -r) shift; match_="$1"; regex_=1 ;;
+        *) match_="$1"
     esac
-    local -n arrayRef=$2
-    local -n resultRef=$3
-    local max="${#arrayRef[@]}"
-    for (( _i=0; _i < max; _i++ )); do
-        if (( regex )); then
-            if [[ ${arrayRef[_i]} =~ ${match} ]]; then
-                resultRef=${_i}; return 0
+    local -n arrayRef_=$2
+    local -n resultRef_=$3
+    local max_="${#arrayRef_[@]}"
+    for (( i_=0; i_ < max_; i_++ )); do
+        if (( regex_ )); then
+            if [[ ${arrayRef_[i_]} =~ ${match_} ]]; then
+                resultRef_=${i_}; return 0
             fi
         else
-            if [[ ${arrayRef[_i]} == ${_p}"${match}"${_s} ]]; then
-                resultRef=${_i}; return 0
+            if [[ ${arrayRef_[i_]} == ${prefix_}"${match_}"${suffix_} ]]; then
+                resultRef_=${i_}; return 0
             fi
         fi
     done
-    resultRef=-1; return 1
+    resultRef_=-1; return 1
 }
 
 # ◇ Return 0 if item is a member of an array, 1 otherwise.
@@ -1079,8 +1075,8 @@ indexOf() {
 #   arrayRef (arrayRef)  Name of the indexed array to search.
 
 memberOf() {
-    local index
-    indexOf "$1" "$2" index
+    local index_
+    indexOf "$1" "$2" index_
 }
 
 # ◇ Outputs the length of the longest element in an array.
@@ -1090,13 +1086,13 @@ memberOf() {
 #   arrayRef (arrayRef)  Name of the indexed array to measure.
 
 maxArrayElementLength() {
-    local -n arrayRef="$1"
-    local max=0 len element
-    for element in "${arrayRef[@]}"; do
-        len="${#element}"
-        (( len > max )) && max=${len}
+    local -n arrayRef_="$1"
+    local max_=0 len_ element_
+    for element_ in "${arrayRef_[@]}"; do
+        len_="${#element_}"
+        (( len_ > max_ )) && max_=${len_}
     done
-    echo -n "${max}"
+    echo -n "${max_}"
 }
 
 # ◇ Copy all key-value pairs from one associative array to another.
@@ -1107,11 +1103,11 @@ maxArrayElementLength() {
 #   dest (mapRef)  Name of the destination map (must already be declared with -A).
 
 copyMap() {
-    local -n srcRef="$1"
-    local -n destRef="$2"
-    local key
-    for key in "${!srcRef[@]}"; do
-        destRef[${key}]="${srcRef[${key}]}"
+    local -n srcRef_="$1"
+    local -n destRef_="$2"
+    local key_
+    for key_ in "${!srcRef_[@]}"; do
+        destRef_[${key_}]="${srcRef_[${key_}]}"
     done
 }
 
@@ -1159,13 +1155,11 @@ padNumber() {
 #   maxValue (int)         Optional inclusive upper bound; omits for full SRANDOM range.
 
 randomInteger() {
-    local -n _intResultRef="$1"
-    local maxValue="${2:-}"
-
-    if (( maxValue )); then
-        _intResultRef=$(( SRANDOM % (maxValue + 1) ))
+    local -n randomIntegerRef=$1
+    if (( ${2:-0} )); then
+        randomIntegerRef=$(( SRANDOM % ($2 + 1) ))
     else
-        _intResultRef="${SRANDOM}"
+        randomIntegerRef="${SRANDOM}"
     fi
 }
 
@@ -1176,10 +1170,8 @@ randomInteger() {
 #   _hexResultRef (stringRef)  Name of the variable to receive the result.
 
 randomHexChar() {
-    local -n _hexResultRef="$1"
-    local _hexIndex
-    randomInteger _hexIndex 15
-    _hexResultRef=${_hexChars[_hexIndex]}
+    local -n randomHexCharRef=$1
+    randomHexCharRef=${_hexChars[SRANDOM % 16]}
 }
 
 # ◇ Generate a random hex string of count characters, stored via nameref.
@@ -1190,14 +1182,8 @@ randomHexChar() {
 #   _resultRef (stringRef)  Name of the variable to receive the result.
 
 randomHexString() {
-    local count=$1
-    local -n _resultRef=$2
-    local _hexChar _hexString _i
-    for (( _i=0; _i < ${count}; _i++ )); do
-        randomHexChar _hexChar
-        _hexString+="${_hexChar}"
-    done
-    _resultRef=${_hexString}
+    local -n randomHexStringRef=$2
+    randomHexStringRef="${| _randomHexString "$1"; }"
 }
 
 # ◇ Replace every occurrence of a placeholder character in a string with random hex chars, in-place.
@@ -1213,13 +1199,9 @@ randomHexString() {
 #   replaceRandomHex "X" myStr  # myStr becomes e.g. "3a7f-c209"
 
 replaceRandomHex() {
-    local replaceChar="$1"
-    local -n replaceRef="$2"
-    local hex
-    while [[ ${replaceRef} == *${replaceChar}* ]]; do
-        randomHexChar hex
-        replaceRef="${replaceRef/${replaceChar}/"${hex}"}"
-    done
+    local -n replaceRandomHexRef=$2
+    local text_="${replaceRandomHexRef}" # read here, as within ${| } the caller's REPLY is hidden
+    replaceRandomHexRef="${| _replaceRandomHex "$1" "${text_}"; }"
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1377,8 +1359,8 @@ tempDirPath() {
 #   captureSecret passphrase phraze --words 5 || fail
 
 captureSecret() {
-    local -n _captureSecretRef=$1
-    _captureSecretRef="$("${@:2}")" # lint-ok ($( ) uses a pipe)
+    local -n captureSecretRef=$1
+    captureSecretRef="$("${@:2}")" # lint-ok ($( ) uses a pipe)
 }
 
 # ◇ Creates a unique temp file in the session temp dir, outputting its path.
@@ -1442,34 +1424,34 @@ makeTempDir() {
 #   callers' handling of disk-backed storage can be tried and tested.
 
 makeSecureTempDir() {
-    local -n _resultDirRef=$1
-    local _isRamBackedVar=${2:-}
-    local _dirSizeMb="${3:-64}"
-    local _resultDir='' _isRamBacked=0
+    local -n resultDirRef_=$1
+    local isRamBackedVar_=${2:-}
+    local dirSizeMb_="${3:-64}"
+    local resultDir_='' isRamBacked_=0
 
     if [[ -n ${rayvnTest_NoRamTemp:-} ]]; then
         : # to try or test what happens without RAM-backed storage
 
-    elif _sessionIsInRam && (( ${ _availableMb "${_secureTempBase}"; } >= _dirSizeMb )); then
-        _resultDir=${ makeTempDir; }
-        _isRamBacked=1
+    elif _sessionIsInRam && (( ${ _availableMb "${_secureTempBase}"; } >= dirSizeMb_ )); then
+        resultDir_=${ makeTempDir; }
+        isRamBacked_=1
 
-    elif (( onMacOS )) && _makeRamDisk ${_dirSizeMb} _resultDir; then
-        _isRamBacked=1
+    elif (( onMacOS )) && _makeRamDisk ${dirSizeMb_} resultDir_; then
+        isRamBacked_=1
 
     elif _sessionIsInRam; then
-        _resultDir=${ _makeDiskTempDir; } || fail # not in the session directory, which has too little space
+        resultDir_=${ _makeDiskTempDir; } || fail # not in the session directory, which has too little space
     fi
 
     # Fallback to regular temp directory
-    if [[ -z ${_resultDir} ]]; then
-        _resultDir=${ makeTempDir; }
+    if [[ -z ${resultDir_} ]]; then
+        resultDir_=${ makeTempDir; }
     fi
 
-    _resultDirRef="${_resultDir}"
-    if [[ -n ${_isRamBackedVar} ]]; then
-        local -n _isRamBackedRef=${_isRamBackedVar}
-        _isRamBackedRef=${_isRamBacked}
+    resultDirRef_="${resultDir_}"
+    if [[ -n ${isRamBackedVar_} ]]; then
+        local -n isRamBackedRef_=${isRamBackedVar_}
+        isRamBackedRef_=${isRamBacked_}
     fi
 }
 
@@ -1561,15 +1543,14 @@ tildePath() {
 #   resultVar (stringRef)  Name of variable to receive the file contents.
 
 readFile() {
-    local _readFilePreserve=0
-    [[ $1 == -p ]] && { _readFilePreserve=1; shift; }
-    local _readFilePath="$1"
-    local -n _readFileRef=$2
-    assertFile "${_readFilePath}"
-    IFS= read -r -d '' _readFileRef < "${_readFilePath}" || true
-    if (( ! _readFilePreserve )); then
-        while [[ "${_readFileRef}" == *$'\n' ]]; do
-            _readFileRef="${_readFileRef%$'\n'}"
+    local preserve_=0
+    [[ $1 == -p ]] && { preserve_=1; shift; }
+    assertFile "$1"
+    local -n readFileRef=$2
+    IFS= read -r -d '' readFileRef < "$1" || true
+    if (( ! preserve_ )); then
+        while [[ "${readFileRef}" == *$'\n' ]]; do
+            readFileRef="${readFileRef%$'\n'}"
         done
     fi
 }
@@ -1583,7 +1564,8 @@ readFile() {
 #   description (string)   Label used in error messages.
 
 setFileVar() {
-    _setFileSystemVar "$1" "$2" "$3" false
+    local -n setFileVarRef=$1
+    setFileVarRef="${| _existingPath "$2" "$3" false; }"
 }
 
 # ◇ Set a nameref variable to the realpath of a directory, failing if the path is not a directory.
@@ -1595,7 +1577,8 @@ setFileVar() {
 #   description (string)   Label used in error messages.
 
 setDirVar() {
-    _setFileSystemVar "$1" "$2" "$3" true
+    local -n setDirVarRef=$1
+    setDirVarRef="${| _existingPath "$2" "$3" true; }"
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1789,26 +1772,26 @@ projectVersion() {
 #   for name in "${!projects[@]}"; do echo "${name}: ${projects[${name}]}"; done
 
 listRayvnProjects() {
-    local _lrpCheckouts=0 # locals prefixed: plain names could shadow the caller's array
-    [[ $1 == -c ]] && { _lrpCheckouts=1; shift; }
-    local -n _lrpProjectsRef=$1
-    _lrpProjectsRef=()
-    local _lrpDir _lrpPkg _lrpRoot _lrpName _lrpLine
-    local -a _lrpDirs _lrpPkgs; IFS=':' read -ra _lrpDirs <<< "${PATH}"
-    for _lrpDir in "${_lrpDirs[@]}"; do # in bash alone, as PATH may be any directories
-        [[ -n ${_lrpDir} && -d ${_lrpDir} ]] || continue
-        _lrpPkgs=("${_lrpDir}/../rayvn.pkg")
-        (( _lrpCheckouts )) || _lrpPkgs+=("${_lrpDir}/../share/"*/rayvn.pkg)
-        for _lrpPkg in "${_lrpPkgs[@]}"; do
-            [[ -f ${_lrpPkg} ]] || continue
-            _lrpRoot="${ ( cd "${_lrpPkg%/*}" && pwd -P ); }" || continue # a subshell, so the cd stays there
-            _lrpName=''
-            while IFS= read -r _lrpLine; do
-                [[ ${_lrpLine} =~ ^projectName=[\'\"]?([^\'\"]*) ]] && { _lrpName="${BASH_REMATCH[1]}"; break; }
-            done < "${_lrpPkg}"
-            [[ -n ${_lrpName} ]] || _lrpName="${_lrpRoot##*/}"
-            [[ ${_lrpName} =~ ^[a-z][a-z0-9-]*$ ]] || continue
-            [[ -v _lrpProjectsRef[${_lrpName}] ]] || _lrpProjectsRef[${_lrpName}]="${_lrpRoot}"
+    local checkoutsOnly_=0
+    [[ $1 == -c ]] && { checkoutsOnly_=1; shift; }
+    local -n projectsRef_=$1
+    projectsRef_=()
+    local dir_ pkg_ root_ name_ line_
+    local -a dirs_ pkgs_; IFS=':' read -ra dirs_ <<< "${PATH}"
+    for dir_ in "${dirs_[@]}"; do # in bash alone, as PATH may be any directories
+        [[ -n ${dir_} && -d ${dir_} ]] || continue
+        pkgs_=("${dir_}/../rayvn.pkg")
+        (( checkoutsOnly_ )) || pkgs_+=("${dir_}/../share/"*/rayvn.pkg)
+        for pkg_ in "${pkgs_[@]}"; do
+            [[ -f ${pkg_} ]] || continue
+            root_="${ ( cd "${pkg_%/*}" && pwd -P ); }" || continue # a subshell, so the cd stays there
+            name_=''
+            while IFS= read -r line_; do
+                [[ ${line_} =~ ^projectName=[\'\"]?([^\'\"]*) ]] && { name_="${BASH_REMATCH[1]}"; break; }
+            done < "${pkg_}"
+            [[ -n ${name_} ]] || name_="${root_##*/}"
+            [[ ${name_} =~ ^[a-z][a-z0-9-]*$ ]] || continue
+            [[ -v projectsRef_[${name_}] ]] || projectsRef_[${name_}]="${root_}"
         done
     done
     return 0
@@ -2359,11 +2342,12 @@ _withTimeLimit() {
     return ${status}
 }
 
-_setFileSystemVar() {
-    local -n resultVarRef="$1"
-    local file="$2"
-    local description="$3"
-    local isDir="$4"
+# Sets REPLY to the real path of an existing file or directory; fails if there is none. Args: path description isDir
+
+_existingPath() {
+    local file="$1"
+    local description="$2"
+    local isDir="$3"
 
     [[ -n ${file} ]] || fail "${description} path is required"
     [[ -e ${file} ]] || fail "not found:" path "${file}"
@@ -2372,8 +2356,29 @@ _setFileSystemVar() {
     else
         [[ -f ${file} ]] || fail "not a file:" path "${file}"
     fi
-    local realFile; realFile="${ realpath "${file}" 2>/dev/null || fail; }"
-    resultVarRef="${realFile}"
+    REPLY="${ realpath "${file}" 2>/dev/null || fail; }"
+}
+
+# Sets REPLY to a number of random hex digits. Args: count
+
+_randomHexString() {
+    local digit i
+    REPLY=''
+    for (( i=0; i < $1; i++ )); do
+        randomHexChar digit
+        REPLY+="${digit}"
+    done
+}
+
+# Sets REPLY to text with each of a character replaced by a random hex digit. Args: replaceChar text
+
+_replaceRandomHex() {
+    local digit
+    REPLY="$2"
+    while [[ ${REPLY} == *$1* ]]; do
+        randomHexChar digit
+        REPLY="${REPLY/$1/"${digit}"}"
+    done
 }
 
 # Succeeds if the session temp directory is in RAM-backed storage.

@@ -497,10 +497,96 @@ _lintStructureCheck() {
 
     if [[ "${_lscRelPath}" == lib/* || "${_lscRelPath}" == plugins/* ]]; then
         _lintLibStructure "${_lscFile}" _lscFindingsRef
+        _lintNameClashes "${_lscFile}" _lscFindingsRef
     elif [[ "${_lscRelPath}" == bin/* || "${_lscRelPath}" == test/* || "${_lscRelPath}" == tests/* ]]; then
         _lintExecStructure "${_lscFile}" _lscFindingsRef
         _lintShadowedFunctions "${_lscOriginalFile}" "${_lscProjectRoot}" _lscFindingsRef
     fi
+}
+
+# Library check: a public function that is given the name of a variable cannot reach it if one of its own locals has that
+# name. So each local of such a function must be named so that no caller's is: with a trailing '_', or, for a nameref, as
+# the function with 'Ref' after it (e.g. indexOfRef). It is one if it uses a positional parameter, or a local set from
+# one, as a name: in a nameref, ${!name}, printf -v, read, mapfile, unset, declare -p or [[ -v ]]. One that only passes
+# the name on to another function is not found. Args: lintFile findingsRef
+
+_lintNameClashes() {
+    local _clashScript='
+        # Fills names with what the local (or declare) statements of a line declare, and values with what each is set to
+        function readLocals(line,    rest, c, i, n, depth, quote, name, value) {
+            delete names; delete values; count = 0
+            while (match(line, /(^|[;&|{(!]|[[:space:]](then|do|else))[[:space:]]*(local|declare)([[:space:]]+-[a-zA-Z]+)*[[:space:]]+/, m)) {
+                isRef = m[0] ~ /-[a-zA-Z]*n/
+                line = substr(line, RSTART + RLENGTH)
+                if (m[0] ~ /-[a-zA-Z]*g/) continue # not local
+                while (match(line, /^[a-zA-Z_][a-zA-Z0-9_]*/)) {
+                    name = substr(line, 1, RLENGTH); line = substr(line, RLENGTH + 1)
+                    value = ""; depth = 0; quote = 0
+                    if (substr(line, 1, 1) == "=") {
+                        n = length(line)
+                        for (i = 2; i <= n; i++) {
+                            c = substr(line, i, 1)
+                            if (c == "\\") { i++; continue }
+                            if (c == "\"") quote = !quote
+                            else if (c ~ /[{(]/) depth++
+                            else if (c ~ /[})]/) { if (depth == 0) break; depth-- }
+                            else if (c ~ /[[:space:];]/ && !quote && depth == 0) break
+                        }
+                        value = substr(line, 2, i - 2); line = substr(line, i)
+                    }
+                    count++; names[count] = name; values[count] = value; refs[count] = isRef
+                    if (!match(line, /^[[:space:]]+/)) break
+                    line = substr(line, RLENGTH + 1)
+                }
+            }
+        }
+        # Whether line uses a given name with a command that takes one
+        function usesName(line,    m) {
+            while (match(line, /(printf -v|(read|mapfile)( -[rast]+)*|declare -p|unset|\[\[( !)? -v|(&&|\|\|)( !)? -v) ("?\$(\{[^}]*\}|[0-9])"?)/, m)) {
+                if (isGiven(m[7])) return 1
+                line = substr(line, RSTART + RLENGTH)
+            }
+            return 0
+        }
+        # Whether text is a positional parameter, or a variable set from one, alone (not part of a longer name)
+        function isGiven(text) {
+            if (!match(text, /^"?\$(\{([a-zA-Z0-9_]+)(:?[-?][^}]*)?\}|([0-9]))"?$/, g)) return 0
+            return (g[2] g[4]) ~ /^[0-9]+$/ || ((fn, g[2]) in given)
+        }
+        FNR == 1 { fn = held = ""; oneLine = 0 }
+        /^[[:space:]]*#/ { next }
+        /\\$/ { if (held == "") first = FNR; held = held substr($0, 1, length($0) - 1) " "; next } # goes on
+        { if (held == "") first = FNR; $0 = held $0; held = "" }
+        oneLine || /^[})]/ { fn = ""; oneLine = 0 }
+        match($0, /^([a-zA-Z_][a-zA-Z0-9_]*)[[:space:]]*\(\)[[:space:]]*[{(]/, f) {
+            fn = f[1] ~ /^_/ ? "" : f[1]
+            oneLine = $0 ~ /[;)}][[:space:]]*[})][[:space:]]*(#.*)?$/
+        }
+        fn == "" { next }
+        { readLocals($0) }
+        FNR == NR {
+            if (match($0, /for ([a-zA-Z_][a-zA-Z0-9_]*) in "\$(@|\{@:[^}]*\})"/, a)) given[fn, a[1]] = 1
+            for (k = 1; k <= count; k++) {
+                if (refs[k]) { if (isGiven(values[k])) takesName[fn] = 1; else if (values[k] == "") emptyRef[fn, names[k]] = 1 }
+                else if (isGiven(values[k])) given[fn, names[k]] = 1
+            }
+            if (match($0, /([a-zA-Z_][a-zA-Z0-9_]*)=("?\$(\{[^}]*\}|[0-9])"?)/, a) && isGiven(a[2])) { # e.g. after a shift
+                if ((fn, a[1]) in emptyRef) takesName[fn] = 1
+                else given[fn, a[1]] = 1
+            }
+            if (usesName($0)) takesName[fn] = 1
+            if (match($0, /\$\{!([a-zA-Z_][a-zA-Z0-9_]*|[0-9])\}/, a) && (a[1] ~ /[0-9]/ || (fn, a[1]) in given)) takesName[fn] = 1
+            next
+        }
+        fn in takesName {
+            for (k = 1; k <= count; k++) {
+                if (names[k] ~ /_$|^[A-Z]+$/ || names[k] == fn "Ref" || (refs[k] && index(names[k], fn) == 1 && names[k] ~ /Ref$/)) continue
+                print first ":" $0
+                break
+            }
+        }
+    '
+    _lintGawkCheck "${_clashScript}" "$1" "a caller's variable could have this local's name — end it with '_' (or split the function)" "$2"
 }
 
 # Executable check: a function that a script defines before 'source rayvn.up' is replaced, silently, when rayvn.up loads
@@ -677,9 +763,9 @@ _lintRunChecks() {
     _lintCheck '^[ \t]*(?:local|declare)(?:[ \t]+-[a-zA-Z]+)*[ \t]+[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+' \
                                                     "${_lintRunChecksFile}" 'variable name not camelCase'                           NONE                  _lintRunChecksRef _lintRunChecksFixRef \
                                                     '(?:local|declare)(?:[ \t]+-[a-zA-Z]+)*[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+(?=[ \t=]|$)'
-    _lintCheck '^[ \t]*(?:local|declare)[ \t]+-n[ \t]+[a-zA-Z_][a-zA-Z0-9]*(?<!Ref)(?=[= \t]|$)' \
+    _lintCheck '^[ \t]*(?:local|declare)[ \t]+-n[ \t]+[a-zA-Z_][a-zA-Z0-9]*_?(?<!Ref)(?<!Ref_)(?=[= \t]|$)' \
                                                     "${_lintRunChecksFile}" 'nameref name should end in Ref'                        NONE                  _lintRunChecksRef _lintRunChecksFixRef \
-                                                    '(?:local|declare)[ \t]+-n[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*(?<!Ref)(?=[= \t]|$)'
+                                                    '(?:local|declare)[ \t]+-n[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*_?(?<!Ref)(?<!Ref_)(?=[= \t]|$)'
     _lintCheck --expands '(?<!\\)\$(?!\{)[a-zA-Z_][a-zA-Z0-9_]+' \
                                                     "${_lintRunChecksFile}" 'named var without ${} — use ${varName}'               BARE_NAMED_VAR        _lintRunChecksRef _lintRunChecksFixRef
     _lintCheck '\[\[\s+\$\{[^}]+\}\s+\]\]'         "${_lintRunChecksFile}" 'bare [[ ${var} ]] — use [[ -n ${var} ]]'             BRACKET_VAR_NONEMPTY  _lintRunChecksRef _lintRunChecksFixRef

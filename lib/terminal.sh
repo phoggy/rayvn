@@ -30,9 +30,9 @@ cursorShow() {
 #   echo "Terminal is ${rows} rows by ${cols} columns"
 
 terminalSize() {
-    local -n rowsVarRef="$1"
-    local -n colsVarRef="$2"
-    read -r rowsVarRef colsVarRef < <(stty size <&${ttyFd})
+    local -n rowsRef_="$1"
+    local -n colsRef_="$2"
+    read -r rowsRef_ colsRef_ < <(stty size <&${ttyFd})
 }
 
 # ◇ Run a command that asks for input at the terminal, or shows something there, so that it works even when the program's
@@ -71,38 +71,38 @@ withTerminal() {
 #   echo "Cursor is at row $row, col $col"
 
 cursorPosition() {
-    local -n rowVarRef="$1"
-    local -n colVarRef="$2"
+    local -n rowRef_="$1"
+    local -n colRef_="$2"
 
     # Allow asciinema recordings to pre-set the row so the CPR query/response
     # cycle can be skipped, avoiding a non-deterministic race between expect's
     # injected response and asciinema's own auto-response to \e[6n.
     if [[ -n ${RAYVN_CURSOR_ROW:-} ]]; then
-        rowVarRef=${RAYVN_CURSOR_ROW}
-        colVarRef=1
+        rowRef_=${RAYVN_CURSOR_ROW}
+        colRef_=1
         return 0
     fi
 
     # Read until the reply is complete: it may follow keys typed ahead. A terminal that cannot reply must not hang us.
 
-    local response='' c wasSaved=0 deadline=$(( EPOCHSECONDS + 5 ))
-    _terminalModesSaved && wasSaved=1
+    local response_='' char_ wasSaved_=0 deadline_=$(( EPOCHSECONDS + 5 ))
+    _terminalModesSaved && wasSaved_=1
     _setTerminalModes -icanon -echo min 1 time 0
     echo -n $'\e[6n' >&${ttyFd}
-    while (( EPOCHSECONDS < deadline )) && IFS= read -r -n1 -t $(( deadline - EPOCHSECONDS )) c <&${ttyFd}; do
-        response+="${c}"
-        [[ ${response} =~ ${_cursorParsePattern} ]] && break
+    while (( EPOCHSECONDS < deadline_ )) && IFS= read -r -n1 -t $(( deadline_ - EPOCHSECONDS )) char_ <&${ttyFd}; do
+        response_+="${char_}"
+        [[ ${response_} =~ ${_cursorParsePattern} ]] && break
     done
-    (( wasSaved )) || _restoreTerminalModes
+    (( wasSaved_ )) || _restoreTerminalModes
 
     # Parse ESC[row;colR
 
-    if ! [[ ${response} =~ ${_cursorParsePattern} ]]; then
+    if ! [[ ${response_} =~ ${_cursorParsePattern} ]]; then
         _restoreTerminalModes # a prompt's, since fail may end only a subshell
         fail "this terminal did not say where its cursor is, which is needed to ask for input"
     fi
-    rowVarRef=${BASH_REMATCH[1]}
-    colVarRef=${BASH_REMATCH[2]}
+    rowRef_=${BASH_REMATCH[1]}
+    colRef_=${BASH_REMATCH[2]}
 }
 
 # ◇ Save the current cursor position. Note: save/restore does not work correctly if scrolling

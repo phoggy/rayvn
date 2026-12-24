@@ -16,6 +16,7 @@ main() {
     testServiceMapStructure
     testGetOAuthServiceGoogle
     testGetOAuthServiceWithEnvCredentials
+    testGetOAuthServiceCallersVariableNames
     testFindFreePort
     testFindFreePortCustomRange
     testFindFreePortSkipsPortInUse
@@ -171,6 +172,20 @@ testGetOAuthServiceGoogle() {
 
     # Verify the resulting map passes validation
     _assertValidOAuthService myService
+}
+
+testGetOAuthServiceCallersVariableNames() {
+    local _name
+    for _name in service serviceRef clientId providerName scope key resultMapVarName; do
+        ( _testGetOAuthServiceVariableName ${_name} ) || exit 1
+    done
+}
+
+_testGetOAuthServiceVariableName() {
+    local -A $1; local -n _mapRef=$1
+    getOAuthService google $1 scope id secret
+    assertEqual 'id' "${_mapRef[clientId]}" "getOAuthService with a map named $1"
+    _assertValidOAuthService $1
 }
 
 testGetOAuthServiceWithEnvCredentials() {

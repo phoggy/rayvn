@@ -14,6 +14,8 @@ main() {
     testWrappedPrompts
     testVisibleWidth
     testRequestKeepsCallerVariables
+    testCallersVariableNames
+    testChooseHintsAtItemsNotVisible
     testRequestEmptyInputCancelOnEmpty
     testRequestEmptyInputAllowed
     testRequestEscapeCancel
@@ -24,6 +26,7 @@ main() {
     # secureRequest tests
     testSecureRequestBasicInput
     testSecureRequestEscapeCancel
+    testSecureRequestNoNewline
 
     # confirm tests
     testConfirmSelectFirstAnswer
@@ -223,6 +226,52 @@ testRequestKeepsCallerVariables() {
     ) || exit 1
 }
 
+# The variables a caller names can have any names, even ones that the prompts could well use themselves.
+
+testCallersVariableNames() {
+    local _name
+    for _name in key prompt value result resultVarName choices promptChoices args hint timeout startIndex show display i seconds; do
+        ( _testCallersVariableName ${_name} ) || exit 1
+    done
+}
+
+_testCallersVariableName() {
+    local _case="with a variable named $1" _items=(a b c) _checkCalls=0
+    local $1=''; local -n _varRef=$1
+
+    startInputSimulation $'hello\n'; request 'Name' $1; stopInputSimulation
+    assertEqual 'hello' "${_varRef}" "request ${_case}"
+    assertEqual '' "${_promptResult}" "the answer must not be kept"
+    startInputSimulation $'hidden\n'; secureRequest 'Name' $1; stopInputSimulation
+    assertEqual 'hidden' "${_varRef}" "secureRequest ${_case}"
+    assertEqual '' "${_promptResult}${_promptInput}" "a secret must not be kept"
+    startInputSimulation $'\e'; request 'Name' $1; stopInputSimulation
+    assertEqual 'hidden' "${_varRef}" "a cancelled request must not change it, ${_case}"
+    startInputSimulation $'\e[C\n'; confirm 'Sure?' yes no $1; stopInputSimulation
+    assertEqual 1 "${_varRef}" "confirm ${_case}"
+    startInputSimulation $'\e[B\e[B\n'; choose 'Pick' _items $1 false 0 0 3; stopInputSimulation
+    assertEqual 2 "${_varRef}" "choose ${_case}"
+    startInputSimulation ''; waitFor 'Waiting' 30 '✔' _secondCallSucceeds $1; stopInputSimulation
+    assertEqual 'found it' "${_varRef}" "waitFor's check ${_case}"
+
+    unset -n _varRef; unset $1
+    local -a $1; local -n _arrayRef=$1; _arrayRef=(a b c)
+    local _picked=''
+    startInputSimulation $'\e[B\n'; choose 'Pick' $1 _picked false 0 0 3; stopInputSimulation
+    assertEqual 1 "${_picked}" "choose ${_case}, the choices"
+}
+
+# Choose says how many items do not fit, and leaves a caller's hint alone.
+
+testChooseHintsAtItemsNotVisible() {
+    (
+        local hint='mine' items=(a b c d e) picked shown
+        shown="${ startInputSimulation $'\n'; choose 'Pick' items picked false 0 0 3 2>&1; stopInputSimulation; }"
+        assertEqual 'mine' "${hint}" "choose must not change the caller's hint"
+        assertContains '2 items not visible' "${_promptHint}${shown}" "choose must say how many items do not fit"
+    ) || exit 1
+}
+
 testRequestEmptyInputCancelOnEmpty() {
     (
         local exitCode
@@ -305,6 +354,17 @@ testSecureRequestBasicInput() {
         stopInputSimulation
         assertEqual "0" "${exitCode}" "secureRequest basic input: exit code"
         assertEqual "password" "${result}" "secureRequest basic input: result"
+    ) || exit 1
+}
+
+testSecureRequestNoNewline() {
+    (
+        local result
+        startInputSimulation $'typed\e'
+        secureRequest -n 'Name' result
+        stopInputSimulation
+        assertEqual '-n' "${_promptFinalizeArg}" "secureRequest must pass on -n"
+        assertEqual '' "${_promptInput}" "what was typed before a cancel must not be kept"
     ) || exit 1
 }
 

@@ -15,10 +15,10 @@
 #   timeout (int)            Minutes a test file may run before it is stopped and fails, as timed out (default: 25).
 
 executeTests() {
-    local -n _projectsRef=$1
-    local -n _matchArgsRef=$2
-    _testProjects=("${_projectsRef[@]}")
-    _testMatchArgs=("${_matchArgsRef[@]}")
+    local -n projectsRef_=$1
+    local -n matchArgsRef_=$2
+    _testProjects=("${projectsRef_[@]}")
+    _testMatchArgs=("${matchArgsRef_[@]}")
     _testNix=${3:-0}
     _testAll=${4:-0}
     declare -g _testTimeoutMinutes=${5:-25}
@@ -33,21 +33,21 @@ executeTests() {
 #   projectsRef (arrayRef)  Project names to build.
 
 executeNixBuild() {
-    local -n _projectsRef=$1
-    _testProjects=("${_projectsRef[@]}")
+    local -n projectsRef_=$1
+    _testProjects=("${projectsRef_[@]}")
     _maxProjectNameLength="${ maxArrayElementLength _testProjects; }"
     command -v nix > /dev/null 2>&1 || fail "'rayvn build' requires Nix. See https://github.com/phoggy/rayvn#installing-nix"
     require 'rayvn/spinner' 'rayvn/prompt'
     _taskTypes=() _taskNames=() _taskFiles=() _taskFileNames=()
     _taskLogFileNames=() _taskProjects=() _taskBlocker=()
     _taskSkip=() _taskSkipMsgs=() _taskMissingTool=() _taskMissingToolDesc=() _taskPids=()
-    local -A buildTaskIdx=()
-    _collectBuildTasks buildTaskIdx
+    local -A buildTaskIdx_=()
+    _collectBuildTasks buildTaskIdx_
     _computeResultColumn
-    local taskCount=${#_taskTypes[@]}
-    (( taskCount == 0 )) && return 0
+    local taskCount_=${#_taskTypes[@]}
+    (( taskCount_ == 0 )) && return 0
     _runAllTasksParallel
-    _promptFailedLogs "${taskCount}"
+    _promptFailedLogs "${taskCount_}"
 }
 
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/test-harness' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"

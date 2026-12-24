@@ -15,48 +15,48 @@
 #   clientSecret (string)  Optional client secret; if empty, resolved automatically.
 
 getOAuthService() {
-    local providerName="${1,,}" # e.g. 'google'
-    local resultMapVarName="$2"
-    local serviceScope="$3"
-    local clientId="${4:-}" # optional: client ID from caller
-    local clientSecret="${5:-}" # optional: client secret from caller
+    local providerName_="${1,,}" # e.g. 'google'
+    local resultVar_="$2"
+    local serviceScope_="$3"
+    local clientId_="${4:-}" # optional: client ID from caller
+    local clientSecret_="${5:-}" # optional: client secret from caller
 
     # First, make sure we know about this provider
 
-    local authUrlVarName="_${providerName}AuthUrl"
-    local tokenUrlVarName="_${providerName}TokenUrl"
-    if ! varDefined "${authUrlVarName}" || ! varDefined "${tokenUrlVarName}"; then
-        fail "OAuth service '${providerName}' not supported"
+    local authUrlVarName_="_${providerName_}AuthUrl"
+    local tokenUrlVarName_="_${providerName_}TokenUrl"
+    if ! varDefined "${authUrlVarName_}" || ! varDefined "${tokenUrlVarName_}"; then
+        fail "OAuth service '${providerName_}' not supported"
     fi
 
     # If not provided by caller, try environment variables
-    if [[ -z "${clientId}" ]]; then
-        local -n clientIdEnvVarRef="${providerName^^}_CLIENT_ID"
-        clientId="${clientIdEnvVarRef:-}"
+    if [[ -z "${clientId_}" ]]; then
+        local -n clientIdEnvVarRef_="${providerName_^^}_CLIENT_ID"
+        clientId_="${clientIdEnvVarRef_:-}"
     fi
-    if [[ -z "${clientSecret}" ]]; then
-        local -n clientSecretEnvVarRef="${providerName^^}_CLIENT_SECRET"
-        clientSecret="${clientSecretEnvVarRef:-}"
+    if [[ -z "${clientSecret_}" ]]; then
+        local -n clientSecretEnvVarRef_="${providerName_^^}_CLIENT_SECRET"
+        clientSecret_="${clientSecretEnvVarRef_:-}"
     fi
 
     # Ensure we have credentials (checks provided → env → keychain → prompt)
-    _ensureClientIdAndSecret "${providerName}" clientId clientSecret
-    local -n authUrlRef=${authUrlVarName}
-    local -n tokenUrlRef=${tokenUrlVarName}
+    _ensureClientIdAndSecret "${providerName_}" clientId_ clientSecret_
+    local -n authUrlRef_=${authUrlVarName_}
+    local -n tokenUrlRef_=${tokenUrlVarName_}
 
     # Build the service map
 
-    local -A _oAuthServiceMap=() # named to avoid collisions with caller vars
-    _oAuthServiceMap+=([${_oAuthProviderKey}]="${providerName}")
-    _oAuthServiceMap+=([${_oAuthScopeKey}]="${serviceScope}")
-    _oAuthServiceMap+=([${_oAuthIdKey}]="${clientId}")
-    _oAuthServiceMap+=([${_oAuthSecretKey}]="${clientSecret}")
-    _oAuthServiceMap+=([${_oAuthUrlKey}]="${authUrlRef}")
-    _oAuthServiceMap+=([${_oAuthTokenKey}]="${tokenUrlRef}")
+    local -A service_=()
+    service_+=([${_oAuthProviderKey}]="${providerName_}")
+    service_+=([${_oAuthScopeKey}]="${serviceScope_}")
+    service_+=([${_oAuthIdKey}]="${clientId_}")
+    service_+=([${_oAuthSecretKey}]="${clientSecret_}")
+    service_+=([${_oAuthUrlKey}]="${authUrlRef_}")
+    service_+=([${_oAuthTokenKey}]="${tokenUrlRef_}")
 
     # Copy to the callers map variable
 
-    copyMap _oAuthServiceMap "${resultMapVarName}"
+    copyMap service_ "${resultVar_}"
 }
 
 # ◇ Run the full OAuth authorization code flow and store tokens in the keychain. What was
@@ -67,9 +67,10 @@ getOAuthService() {
 #   serviceVarName (mapRef)  Name of an OAuth service map populated by getOAuthService.
 
 setupOAuthService() {
-    local serviceVarName="$1"
-    _assertValidOAuthService "${serviceVarName}"
-    _setupOAuthService "${serviceVarName}"
+    _assertValidOAuthService "$1"
+    local -A service_=()
+    copyMap "$1" service_
+    _setupOAuthService service_
 }
 
 # ◇ Outputs a valid access token for the service, refreshing it automatically if expired. Fails if there is none, or if it
@@ -80,9 +81,10 @@ setupOAuthService() {
 #   serviceVarName (mapRef)  Name of an OAuth service map populated by getOAuthService.
 
 getOAuthAccessToken() {
-    local serviceVarName="$1"
-    _assertValidOAuthService "${serviceVarName}"
-    _getOAuthAccessToken "${serviceVarName}"
+    _assertValidOAuthService "$1"
+    local -A service_=()
+    copyMap "$1" service_
+    _getOAuthAccessToken service_
 }
 
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/oauth' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
@@ -132,13 +134,10 @@ _ensureClientIdAndSecret() {
 }
 
 _assertValidOAuthService() {
-    local serviceVarName="$1"
-    local -n serviceRef="${serviceVarName}"
-    local key
-    for key in "${_oAuthServiceKeys[@]}"; do
-        if [[ ${serviceRef[${key}]} == null ]]; then
-            fail "service map ${serviceVarName} is not valid"
-        fi
+    local -n serviceRef_=$1
+    local key_
+    for key_ in "${_oAuthServiceKeys[@]}"; do
+        [[ ${serviceRef_[${key_}]} != null ]] || fail "service map $1 is not valid"
     done
 }
 
@@ -312,9 +311,7 @@ _jsonValue() {
 
 # Perform OAuth setup
 _setupOAuthService() {
-
-    local serviceVarName="$1"
-    local -n serviceRef="${serviceVarName}"
+    local -n serviceRef=$1
     local providerName="${serviceRef[${_oAuthProviderKey}]}" # Required for secrets
     local authUrl="${serviceRef[${_oAuthUrlKey}]}"
     local tokenUrl="${serviceRef[${_oAuthTokenKey}]}"
@@ -365,8 +362,7 @@ _setupOAuthService() {
 
 # Get valid access token (refresh if needed)
 _getOAuthAccessToken() {
-    local serviceVarName="$1"
-    local -n serviceRef="${serviceVarName}"
+    local -n serviceRef=$1
     local providerName="${serviceRef[${_oAuthProviderKey}]}"
     local clientId="${serviceRef[${_oAuthIdKey}]}"
     local clientSecret="${serviceRef[${_oAuthSecretKey}]}"

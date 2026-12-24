@@ -21,6 +21,7 @@ main() {
     testExitLeavesTerminalModesAlone
     testBackgroundExitIsNotStopped
     testCtrlCInRayvnShell
+    testSpinnerIds
 
     return 0
 }
@@ -475,6 +476,41 @@ main() {
 source rayvn.up 'rayvn/core' 'rayvn/prompt'
 main "$@"
 EOF
+}
+
+# A spinner's id must reach the caller's variable, and be read from it, whatever its name is. RAYVN_CURSOR_ROW is set as
+# nothing here answers when asked for the cursor's position.
+
+testSpinnerIds() {
+    local dir; dir="${ makeTempDir; }"
+    cat > "${dir}/spinner.sh" <<'EOF'
+#!/usr/bin/env bash
+main() {
+    local _name _ids=''
+    for _name in id idRef resultVarName response type row col label labelWidth plain newline replacement; do
+        spin ${_name}
+    done
+    echo "ids=${_ids}"
+}
+spin() {
+    local $1=''; local -n _idRef=$1
+    startSpinner $1 'Working' dots primary
+    [[ ${_idRef} =~ ^[0-9]+$ ]] || fail "startSpinner, id in $1: '${_idRef}'"
+    updateSpinner $1 'Still working'
+    stopSpinner $1 'done'
+    _idRef=''; addSpinner $1 star 5 1
+    [[ ${_idRef} =~ ^[0-9]+$ ]] || fail "addSpinner, id in $1: '${_idRef}'"
+    removeSpinner $1 'gone'
+    _ids+=x
+}
+source rayvn.up 'rayvn/core' 'rayvn/spinner'
+main "$@"
+EOF
+    local output
+    output="${ expect -c "set timeout 30; spawn env -u rayvnTest_NonInteractive RAYVN_CURSOR_ROW=5 bash ${dir}/spinner.sh; expect eof; catch wait result; puts \"exit=[lindex \$result 3]\"" 2>&1; }"
+    output="${ stripAnsi "${output}"; }"
+    assertContains 'ids=xxxxxxxxxxxx' "${output}" "every spinner must have an id"
+    assertContains 'exit=0' "${output}" "the script must succeed"
 }
 
 source rayvn.up 'rayvn/test'

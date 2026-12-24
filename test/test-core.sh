@@ -4,6 +4,7 @@ main() {
     init "$@"
 
     # Core utility tests
+    testCallersVariableNames
     testAssertCommandSuccess
     testAssertCommandFailure
     testAssertCommandStderr
@@ -2019,6 +2020,58 @@ testDownloadsDir() {
     assertFileDoesNotExist "${HOME}/ran"
     rm "${dirsFile}" || fail
     assertEqual "${HOME}/Downloads" "${ downloadsDir; }" "no user-dirs.dirs"
+}
+
+# Functions that take a variable's name must work whatever the name is, even one that they could well use themselves.
+
+testCallersVariableNames() {
+    local _name
+    for _name in value name result resultRef index i key match array arrayRef max file dir flags varName count var text \
+                 declaration path pathVariable paths newPath line prefix header column REPLY; do
+        _testCallersVariableName ${_name} || fail
+    done
+}
+
+_testCallersVariableName() {
+    local _case="with a variable named $1" _file _items=(a b c) _status
+    local -A _map=([x]=1)
+    _file="${ makeTempFile; }"; echo 'text' > "${_file}"
+    local $1=''; local -n _varRef=$1
+
+    indexOf b _items $1; assertEqual 1 "${_varRef}" "indexOf ${_case}"
+    readFile "${_file}" $1; assertEqual 'text' "${_varRef}" "readFile ${_case}"
+    setFileVar $1 "${_file}" 'a file'; assertEqual "${ realpath "${_file}"; }" "${_varRef}" "setFileVar ${_case}"
+    setDirVar $1 "${_file%/*}" 'a dir'; assertEqual "${ realpath "${_file%/*}"; }" "${_varRef}" "setDirVar ${_case}"
+    booleanAsInteger true $1; assertEqual 1 "${_varRef}" "booleanAsInteger ${_case}"
+    parseOptionalArg -x -x $1 no yes; assertEqual yes "${_varRef}" "parseOptionalArg ${_case}"
+    captureSecret $1 echo 'text'; assertEqual 'text' "${_varRef}" "captureSecret ${_case}"
+    randomInteger $1 0; [[ ${_varRef} =~ ^[0-9]+$ ]] || fail "randomInteger ${_case}: '${_varRef}'"
+    randomHexString 8 $1; [[ ${_varRef} =~ ^[0-9a-f]{8}$ ]] || fail "randomHexString ${_case}: '${_varRef}'"
+    _varRef='X-X'; replaceRandomHex X $1; [[ ${_varRef} =~ ^[0-9a-f]-[0-9a-f]$ ]] || fail "replaceRandomHex ${_case}: '${_varRef}'"
+    makeSecureTempDir $1; assertDirectory "${_varRef}"
+    eraseVars $1; [[ -z ${!1:-} ]] || fail "eraseVars ${_case}: still set"
+
+    unset -n _varRef; unset $1
+    ( assertVarIsNotDefined $1 ) || fail "assertVarIsNotDefined ${_case}"
+    ( assertHashTableIsNotDefined $1 ) || fail "assertHashTableIsNotDefined ${_case}"
+    ( assertVarIsDefined $1 ) 2> /dev/null && fail "assertVarIsDefined ${_case}, not set"
+    ( unset -v $1; declare -g $1='/a:/b'; prependPath /z $1; assertEqual '/z:/a:/b' "${!1}" "prependPath ${_case}"
+      appendPath /a $1; assertEqual '/z:/b:/a' "${!1}" "appendPath ${_case}"
+      removePath /b $1; assertEqual '/z:/a' "${!1}" "removePath ${_case}"
+      assertContains '/z' "${ printPath $1; }" "printPath ${_case}"
+      assertVarEquals $1 '/z:/a'; assertVarContains $1 '/z' ) || fail
+    local -a $1; local -n _arrayRef=$1; _arrayRef=(a b long)
+    indexOf b $1 _status; assertEqual 1 ${_status} "indexOf ${_case}, the array"
+    memberOf b $1 || fail "memberOf ${_case}"
+    assertEqual 4 "${ maxArrayElementLength $1; }" "maxArrayElementLength ${_case}"
+
+    unset -n _arrayRef; unset $1
+    local -A $1
+    copyMap _map $1
+    local -n _copyRef=$1; assertEqual 1 "${_copyRef[x]:-}" "copyMap ${_case}"
+    assertHashValue $1 x 1
+    ( exportGlobalMaps $1 ) || fail "exportGlobalMaps ${_case}"
+    _copyRef=([MY_VAR]='mine'); assertContains 'MY_VAR' "${ showCommonOptions --env-vars $1; }" "showCommonOptions ${_case}"
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/test'

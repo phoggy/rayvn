@@ -112,36 +112,36 @@ defineSetting() {
 #   resultVar (stringRef)   The variable to set (an array, for a list); if not given, the value is output.
 
 configValue() {
-    local project="${currentProjectName}"
-    [[ $1 == -p ]] && { project="$2"; shift 2; }
-    local _cvName="$1" _cvResultVar="${2:-}" _cvKey _cvType _cvValue _cvFrom
-    _cfgFullName "${project}" _cvName
-    _cfgSettingKey "${project}" "${_cvName}" _cvKey
-    _cvType="${_settingType[${_cvKey}]}"
-    _cfgResolveSetting "${project}" "${_cvName}" "${_cvKey}" _cvValue _cvFrom
-    if [[ ${_cvType} == list ]]; then
-        local -a _cvWords=()
-        [[ -n ${_cvValue} ]] && read -r -d '' -a _cvWords <<< "${_cvValue//$'\x1f'/ }"
-        if [[ ${_cvFrom} == file ]]; then # the words are kept apart, and may have spaces
-            _cvWords=()
+    local project_="${currentProjectName}"
+    [[ $1 == -p ]] && { project_="$2"; shift 2; }
+    local name_="$1" resultVar_="${2:-}" key_ type_ value_ from_
+    _cfgFullName "${project_}" name_
+    _cfgSettingKey "${project_}" "${name_}" key_
+    type_="${_settingType[${key_}]}"
+    _cfgResolveSetting "${project_}" "${name_}" "${key_}" value_ from_
+    if [[ ${type_} == list ]]; then
+        local -a words_=()
+        [[ -n ${value_} ]] && read -r -d '' -a words_ <<< "${value_//$'\x1f'/ }"
+        if [[ ${from_} == file ]]; then # the words are kept apart, and may have spaces
+            words_=()
             local IFS=$'\x1f'
-            read -r -d '' -a _cvWords < <(printf '%s' "${_cvValue}")
+            read -r -d '' -a words_ < <(printf '%s' "${value_}")
             unset IFS
         fi
-        if [[ -n ${_cvResultVar} ]]; then
-            local -n _cvResultRef="${_cvResultVar}"
-            _cvResultRef=("${_cvWords[@]}")
-        elif (( ${#_cvWords[@]} )); then
-            printf '%s\n' "${_cvWords[@]}"
+        if [[ -n ${resultVar_} ]]; then
+            local -n resultRef_="${resultVar_}"
+            resultRef_=("${words_[@]}")
+        elif (( ${#words_[@]} )); then
+            printf '%s\n' "${words_[@]}"
         fi
         return 0
     fi
-    [[ ${_cvType} == path && ( ${_cvValue} == '~' || ${_cvValue} == '~/'* ) ]] && _cvValue="${HOME}${_cvValue:1}"
-    if [[ -n ${_cvResultVar} ]]; then
-        local -n _cvResultRef="${_cvResultVar}"
-        _cvResultRef="${_cvValue}"
+    [[ ${type_} == path && ( ${value_} == '~' || ${value_} == '~/'* ) ]] && value_="${HOME}${value_:1}"
+    if [[ -n ${resultVar_} ]]; then
+        local -n resultRef_="${resultVar_}"
+        resultRef_="${value_}"
     else
-        echo "${_cvValue}"
+        echo "${value_}"
     fi
 }
 
@@ -176,16 +176,16 @@ configValueSource() {
 #   arrayVar (arrayRef)  The array to set, e.g. to bitwarden.server for sources.bitwarden.server.
 
 configGroupKeys() {
-    local project="${currentProjectName}"
-    [[ $1 == -p ]] && { project="$2"; shift 2; }
-    local _cgkPrefix="${project}/$1." _cgkKey
-    local -n _cgkKeysRef=$2
-    _cfgLoadConfig "${project}"
-    _cgkKeysRef=()
-    for _cgkKey in "${!_configValues[@]}"; do
-        [[ ${_cgkKey} == "${_cgkPrefix}"* ]] && _cgkKeysRef+=("${_cgkKey#"${_cgkPrefix}"}")
+    local project_="${currentProjectName}"
+    [[ $1 == -p ]] && { project_="$2"; shift 2; }
+    local prefix_="${project_}/$1." key_
+    local -n keysRef_=$2
+    _cfgLoadConfig "${project_}"
+    keysRef_=()
+    for key_ in "${!_configValues[@]}"; do
+        [[ ${key_} == "${prefix_}"* ]] && keysRef_+=("${key_#"${prefix_}"}")
     done
-    (( ${#_cgkKeysRef[@]} )) && mapfile -t _cgkKeysRef < <(printf '%s\n' "${_cgkKeysRef[@]}" | sort)
+    (( ${#keysRef_[@]} )) && mapfile -t keysRef_ < <(printf '%s\n' "${keysRef_[@]}" | sort)
     return 0
 }
 
@@ -261,36 +261,8 @@ unsetConfigValue() {
 #   resultVar (stringRef)   The variable to set (an array, for a list); if not given, the value is output.
 
 askSetting() {
-    local project="${currentProjectName}"
-    [[ $1 == -p ]] && { project="$2"; shift 2; }
-    local _asName="$1" _asResultVar="${2:-}" _asKey _asValue _asFrom
-    _cfgFullName "${project}" _asName
-    _cfgSettingKey "${project}" "${_asName}" _asKey
-    _cfgResolveSetting "${project}" "${_asName}" "${_asKey}" _asValue _asFrom
-    if [[ -z ${_asValue} && ${_asFrom} != env ]]; then
-        local question="${_settingAsk[${_asKey}]:-}" type="${_settingType[${_asKey}]}" answer tries=0
-        [[ -n ${question} ]] || fail "setting ${_asName} has no value"
-        require 'rayvn/prompt'
-        while true; do
-            request "${question}" answer false 300 || fail "cancelled"
-            [[ -n ${answer} ]] || fail "${_asName}: an answer is needed"
-            [[ ${type} == bool ]] && _cfgBool "${answer}" answer
-            [[ ${type} == list ]] && break
-            _cfgValidSettingValue "${type}" "${answer}" && break
-            (( ++tries < 3 )) || fail "${_asName}: not a valid ${type}: '${answer}'"
-            warn "Not a valid ${type}: '${answer}'"
-        done
-        if [[ ${type} == list ]]; then
-            local -a words=()
-            read -r -a words <<< "${answer}"
-            setConfigValue -p "${project}" "${_asName}" "${words[@]}"
-        else
-            setConfigValue -p "${project}" "${_asName}" "${answer}"
-        fi
-        show "Saved in" path "${ _cfgConfigFile "${project}"; }" glue "; change it with" bold "${project} config ${ _cfgShortName "${project}" "${_asName}"; }" \
-            glue ", or edit the file."
-    fi
-    configValue -p "${project}" "${_asName}" ${_asResultVar:+"${_asResultVar}"}
+    _askSetting "$@"
+    configValue "$@"
 }
 
 # ◇ Adds the environment variables of a project's settings (see defineSetting --env), each with its setting's
@@ -306,24 +278,24 @@ askSetting() {
 #   NAME (string)         Only these settings' variables, in this order (default: every setting's).
 
 configEnvVars() {
-    local project="${currentProjectName}"
-    [[ $1 == -p ]] && { project="$2"; shift 2; }
-    local -n _cevVarsRef=$1
+    local project_="${currentProjectName}"
+    [[ $1 == -p ]] && { project_="$2"; shift 2; }
+    local -n varsRef_=$1
     shift
-    local -a keys=()
-    local key description
+    local -a keys_=()
+    local key_ description_
     if (( $# )); then
-        for key in "$@"; do _cfgFullName "${project}" key; keys+=("${project}/${key}"); done
+        for key_ in "$@"; do _cfgFullName "${project_}" key_; keys_+=("${project_}/${key_}"); done
     else
-        keys=("${_settingOrder[@]}")
+        keys_=("${_settingOrder[@]}")
     fi
-    for key in "${keys[@]}"; do
-        [[ ${key} == "${project}/"* && -v _settingEnv[${key}] ]] || continue
-        description="${_settingDescription[${key}]} Overrides '${project} config ${ _cfgShortName "${project}" "${key#*/}"; }'."
-        if [[ ${_cevVarsRef@a} == *A* ]]; then
-            _cevVarsRef[${_settingEnv[${key}]}]="${description}"
+    for key_ in "${keys_[@]}"; do
+        [[ ${key_} == "${project_}/"* && -v _settingEnv[${key_}] ]] || continue
+        description_="${_settingDescription[${key_}]} Overrides '${project_} config ${ _cfgShortName "${project_}" "${key_#*/}"; }'."
+        if [[ ${varsRef_@a} == *A* ]]; then
+            varsRef_[${_settingEnv[${key_}]}]="${description_}"
         else
-            _cevVarsRef+=("${_settingEnv[${key}]}" "${description}")
+            varsRef_+=("${_settingEnv[${key_}]}" "${description_}")
         fi
     done
 }
@@ -720,6 +692,40 @@ _cfgSkipStatement() {
 
 _cfgConfigFile() {
     configDirPath -p "$1" "$1.conf"
+}
+
+# Asks for a setting's value and saves it, if it has none. Args: as askSetting; the resultVar is ignored
+
+_askSetting() {
+    local project="${currentProjectName}"
+    [[ $1 == -p ]] && { project="$2"; shift 2; }
+    local name="$1" key value from
+    _cfgFullName "${project}" name
+    _cfgSettingKey "${project}" "${name}" key
+    _cfgResolveSetting "${project}" "${name}" "${key}" value from
+    [[ -z ${value} && ${from} != env ]] || return 0
+
+    local question="${_settingAsk[${key}]:-}" type="${_settingType[${key}]}" answer tries=0
+    [[ -n ${question} ]] || fail "setting ${name} has no value"
+    require 'rayvn/prompt'
+    while true; do
+        request "${question}" answer false 300 || fail "cancelled"
+        [[ -n ${answer} ]] || fail "${name}: an answer is needed"
+        [[ ${type} == bool ]] && _cfgBool "${answer}" answer
+        [[ ${type} == list ]] && break
+        _cfgValidSettingValue "${type}" "${answer}" && break
+        (( ++tries < 3 )) || fail "${name}: not a valid ${type}: '${answer}'"
+        warn "Not a valid ${type}: '${answer}'"
+    done
+    if [[ ${type} == list ]]; then
+        local -a words=()
+        read -r -a words <<< "${answer}"
+        setConfigValue -p "${project}" "${name}" "${words[@]}"
+    else
+        setConfigValue -p "${project}" "${name}" "${answer}"
+    fi
+    show "Saved in" path "${ _cfgConfigFile "${project}"; }" glue "; change it with" bold "${project} config ${ _cfgShortName "${project}" "${name}"; }" \
+        glue ", or edit the file."
 }
 
 # Sets keyRef to the key of the definition of a setting: PROJECT/NAME, or PROJECT/GROUP.* for a key of a group

@@ -26,27 +26,10 @@
 
 request() {
     parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
-    local prompt="$1"
-    local resultVarName="$2"
-    local cancelOnEmpty="${3:-true}"
-    local timeout="${4:-${_defaultPromptTimeout}}"
-    local hide=${5:-false}
-    local args=()
-    local hint
-    [[ ${cancelOnEmpty} == true ]] && args+=('--cancelOnEmpty')
-    if [[ ${hide} == true ]]; then
-        hint='hidden'
-        args+=('--hide')
-    else
-        hint='type your answer here'
-        args+=('--clearHint')
-    fi
-
-    # Configure and run
-
-    _prompt --prompt "${prompt}" --hint "${hint}" --result "${resultVarName}" --timeout "${timeout}" \
-            --reserveRows 4 --collect "${args[@]}" \
-            --success '_textPromptSuccess'
+    _request "$1" "${@:3}" || return
+    local -n requestRef=$2
+    requestRef="${_promptResult}"
+    _promptResult='' # it may be a secret
 }
 
 # ◇ Read user input without echoing it to the terminal.
@@ -70,7 +53,10 @@ request() {
 
 secureRequest() {
     parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
-    request "$1" "$2" "${3:-true}" "${4:-${_defaultPromptTimeout}}" true
+    _request "$1" "${3:-true}" "${4:-${_defaultPromptTimeout}}" true || return
+    local -n secureRequestRef=$2
+    secureRequestRef="${_promptResult}"
+    _promptResult='' # it is a secret
 }
 
 # ◇ Ask the user to confirm a side-by-side choice, e.g. 'yes' or 'no'.
@@ -100,19 +86,9 @@ secureRequest() {
 
 confirm() {
     parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
-    local prompt="$1"
-    local promptChoices=("$2" "$3")
-    local resultVarName="$4"
-    local defaultAnswerTwo="${5:-false}"
-    local timeout="${6:-${_defaultPromptTimeout}}"
-    local startIndex=0
-    local display=()
-    [[ ${defaultAnswerTwo} == true ]] && startIndex=1
-
-    _prompt --prompt "${prompt}" --hint 'left/right arrows to switch, ESC to cancel'  --result "${resultVarName}" \
-            --choices promptChoices --startIndex "${startIndex}" --doNotColorChoices --clearHint \
-            --reserveRows 4 --timeout "${timeout}"  \
-            --init _confirmInit --paint _confirmPaint --left _confirmLeft --right _confirmRight --success _arrowPromptSuccess
+    _confirm "$1" "$2" "$3" "${@:5}" || return
+    local -n confirmRef=$4
+    confirmRef="${_promptResult}"
 }
 
 # ◇ Choose from a list of options using the arrow keys.
@@ -147,15 +123,224 @@ confirm() {
 
 choose() {
     parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
+    local -n chooseChoicesRef=$2
+    _promptChoices=("${chooseChoicesRef[@]}")
+    _choose "$1" "${@:4}" || return
+    local -n chooseRef=$3
+    chooseRef="${_promptResult}"
+}
+
+# ◇ Count down before doing something, so that the user can read what is about to happen and stop it: Enter goes ahead
+#   at once, ESC cancels, and when the count reaches zero it goes ahead. Use it rather than asking, when running the
+#   command was itself the request (e.g. a page about to open in a browser), but the user should see what was shown
+#   first.
+#
+# · USAGE
+#
+#   countdown [-n] prompt [seconds] [doneLabel]
+#
+#   -n                  Suppress trailing newline on completion.
+#   prompt (string)     Displayed prompt text: what is about to happen, e.g. 'Opening the page in your browser'.
+#   seconds (int)       Seconds to count down from (default: 10); shown in days, hours or minutes when large enough
+#                       (see waitFor).
+#   doneLabel (string)  Shown after the prompt in place of the count when it goes ahead (default: 'now').
+#
+# · RETURNS
+#
+#   0    go ahead (Enter, or the count reached zero)
+#   130  user canceled (ESC pressed)
+#
+# · EXAMPLE
+#
+#   countdown "Opening the page in your browser" || return 0
+#   openUrl "${url}"
+
+countdown() {
+    parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
+    _timedPromptDoneLabel="${3:-now}"
+    _timedPromptFormat='in %s'
+    _timedPromptMinimum=1 # it goes ahead as the count reaches zero, so 0 is never seen
+    _prompt --prompt "$1" --hint 'Enter to go ahead now, ESC to cancel' \
+            --reserveRows 2 --timeout "${2:-10}" --timeoutSucceeds \
+            --init _timedPromptInit --paint _timedPromptPaint --tick _timedPromptPaint --success _timedPromptSuccess
+}
+
+# ◇ Wait for something to happen, e.g. a file to appear, showing the time left (minutes and seconds) until it gives up,
+#   and letting the user stop waiting with ESC. Like countdown, but it ends when a check succeeds, and running out of
+#   time is a timeout. Enter does nothing.
+#
+# · USAGE
+#
+#   waitFor [-n] prompt seconds doneLabel checkFunction [...]
+#
+#   -n                      Suppress trailing newline on completion.
+#   prompt (string)         Displayed prompt text: what is awaited, e.g. 'Waiting for your key info'.
+#   seconds (int)           Seconds to wait before giving up. The time left is shown as seconds (45s), or minutes,
+#                           hours and days when the wait is long enough for them (1:30, 2:00:00, 3d 04:00:00), in
+#                           the same form throughout.
+#   doneLabel (string)      Shown after the prompt in place of the time left when the check succeeds, e.g. '✔'.
+#   checkFunction (fnRef)   Function called about twice a second, with the remaining args, until it succeeds. It must
+#                           return at once, and runs in the caller's shell, so it can set the caller's variables (e.g.
+#                           through a nameref arg).
+#   [...] (string)          Arguments for checkFunction.
+#
+# · RETURNS
+#
+#   0    the check succeeded
+#   124  timeout: the time ran out first
+#   130  user canceled (ESC pressed)
+#
+# · EXAMPLE
+#
+#   local file=''
+#   waitFor "Waiting for the download" 600 '✔' findDownload "${dir}" file || return 1
+#   echo "Downloaded ${file}"
+
+waitFor() {
+    parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
+    _timedPromptDoneLabel="$3"
+    _timedPromptFormat='%s left'
+    _timedPromptMinimum=0
+    _waitForCheck=("${@:4}")
+    _prompt --prompt "$1" --hint 'ESC to stop waiting' \
+            --reserveRows 2 --timeout "$2" --ignoreEnter \
+            --init _timedPromptInit --paint _timedPromptPaint --tick _waitForTick --success _timedPromptSuccess
+}
+
+PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/prompt' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
+
+_init_rayvn_prompt() {
+    require 'rayvn/terminal' 'rayvn/config'
+
+    declare -gr _promptCanceledMsgINT='canceled (ctrl-c)'
+    declare -gr _promptCanceledMsgEmpty='canceled (no input)'
+    declare -gr _promptCanceledMsgEsc='canceled (escape)'
+    declare -gr _promptCanceledMsgTimeout='canceled (timeout)'
+    declare -gr _promptCanceledOnEmptyError=1
+    declare -gr _promptCanceledOnTimeoutError=124
+    declare -gr _promptCanceledOnEscError=130
+    defineSetting -p rayvn promptTimeout number "Seconds a prompt waits for a key press before it gives up." \
+        --default 30 --env RAYVN_PROMPT_TIMEOUT
+    local timeout; configValue -p rayvn promptTimeout timeout
+    [[ ${timeout} =~ ^[0-9]+$ ]] || timeout=30
+    declare -gr _defaultPromptTimeout=${timeout}
+
+    # Shared global state (safe since bash is single threaded!).
+    # Only valid during execution of a public function.
+
+    # API inputs
+
+    declare -g _promptPlain
+    declare -g _promptPlainHint
+    declare -g _promptHintSpace
+    declare -g _promptResult
+    declare -g _promptEcho
+    declare -g _promptCancelOnEmpty
+    declare -g _promptTimeoutSeconds
+    declare -g _promptClearHint
+    declare -g _promptReserveRows
+    declare -g _promptCollectInput
+    declare -ga _promptChoices
+    declare -g _promptNumberChoices
+    declare -g _promptChoiceIndex
+    declare -g _promptFinalizeArg
+    declare -g _promptShowResult
+    declare -g _promptTimeoutSucceeds
+    declare -g _timedPromptDoneLabel
+    declare -g _timedPromptFormat
+    declare -g _timedPromptMinimum
+    declare -g _timedPromptShown
+    declare -g _promptIgnoreEnter
+    declare -g _promptDone
+    declare -ga _waitForCheck
+
+    # Callback functions
+
+    declare -g _promptInitFunction
+    declare -g _promptPaintFunction
+    declare -g _promptUpKeyFunction
+    declare -g _promptDownKeyFunction
+    declare -g _promptLeftKeyFunction
+    declare -g _promptRightKeyFunction
+    declare -g _promptSuccessFunction
+    declare -g _promptTickFunction
+
+    # Internal state
+
+    declare -g _promptText
+    declare -g _promptHint
+    declare -g _promptInput
+    declare -g _promptRow
+    declare -g _promptCol
+    declare -g _promptExtraRows
+    declare -g _promptEndRow
+    declare -g _promptSignals
+    declare -g _promptStopped
+    declare -g _promptEndCol
+    declare -g _promptColumns
+    declare -g _promptTimeoutCheckCount
+    declare -g _promptHasChoices
+    declare -ga _promptDisplayChoices
+    declare -g _promptChoicesStartRow
+    declare -g _promptChoicesCursor
+    declare -g _promptDoNotColorChoices
+    declare -g _promptMaxChoicesIndex
+    declare -g _promptSuccessColor
+}
+
+# Asks for a line of text, for request. Args: prompt [cancelOnEmpty] [timeout] [hide]
+
+_request() {
     local prompt="$1"
-    local choicesVarName="$2"
-    local resultVarName="$3"
-    local addSeparator="${4:-false}"
-    local startIndex="${5:-0}"
-    local numberChoices="${6:-0}"
-    local maxVisibleItems="${7:-0}"
-    local timeout="${8:-${_defaultPromptTimeout}}"
-    local show; booleanAsInteger ${9:-'true'} show
+    local cancelOnEmpty="${2:-true}"
+    local timeout="${3:-${_defaultPromptTimeout}}"
+    local hide=${4:-false}
+    local args=()
+    local hint
+    [[ ${cancelOnEmpty} == true ]] && args+=('--cancelOnEmpty')
+    if [[ ${hide} == true ]]; then
+        hint='hidden'
+        args+=('--hide')
+    else
+        hint='type your answer here'
+        args+=('--clearHint')
+    fi
+
+    # Configure and run
+
+    _prompt --prompt "${prompt}" --hint "${hint}" --timeout "${timeout}" \
+            --reserveRows 4 --collect "${args[@]}" \
+            --success '_textPromptSuccess'
+}
+
+# Asks which of two answers, for confirm. Args: prompt answer1 answer2 [defaultAnswerTwo] [timeout]
+
+_confirm() {
+    local prompt="$1"
+    local defaultAnswerTwo="${4:-false}"
+    local timeout="${5:-${_defaultPromptTimeout}}"
+    local startIndex=0
+    local display=() # what _confirmPaint shows
+    _promptChoices=("$2" "$3")
+    [[ ${defaultAnswerTwo} == true ]] && startIndex=1
+
+    _prompt --prompt "${prompt}" --hint 'left/right arrows to switch, ESC to cancel' \
+            --choices --startIndex "${startIndex}" --doNotColorChoices --clearHint \
+            --reserveRows 4 --timeout "${timeout}"  \
+            --init _confirmInit --paint _confirmPaint --left _confirmLeft --right _confirmRight --success _arrowPromptSuccess
+}
+
+# Asks which of _promptChoices, for choose. Args: prompt [addSeparator] [startIndex] [numberChoices] [maxVisible]
+# [timeout] [showResult]
+
+_choose() {
+    local prompt="$1"
+    local addSeparator="${2:-false}"
+    local startIndex="${3:-0}"
+    local numberChoices="${4:-0}"
+    local maxVisibleItems="${5:-0}"
+    local timeout="${6:-${_defaultPromptTimeout}}"
+    local show; booleanAsInteger ${7:-'true'} show
     local totalVisibleItems
     local rowsPerItem
     local cursorRow
@@ -164,13 +349,13 @@ choose() {
     local previousWindowStart
     local reserveRows
     local args=()
+    local hint='↑↓ arrows to move, ESC to cancel'
     local nonVisibleItems=0
 
     # Before calling _prompt, we need to know the correct # of rows to
     # reserve. First, get the itemCount, rowsPerItem and extraLines
 
-    local -n choicesArrayRef="${choicesVarName}"
-    local itemCount="${#choicesArrayRef[@]}"
+    local itemCount="${#_promptChoices[@]}"
     [[ ${addSeparator} == true ]] && rowsPerItem=2 || rowsPerItem=1
     local extraLines; extraLines=${ (( rowsPerItem == 1 )) && echo 2 || echo 1; }
 
@@ -218,173 +403,10 @@ choose() {
 
     # Configure and run
 
-    _prompt --prompt "${prompt}" --hint '↑↓ arrows to move, ESC to cancel' --result "${resultVarName}" \
-            --choices "${choicesVarName}" --startIndex "${startIndex}" \
+    _prompt --prompt "${prompt}" --hint "${hint}" \
+            --choices --startIndex "${startIndex}" \
             --reserveRows "${reserveRows}" --timeout "${timeout}" "${args[@]}" --showResult "${show}" \
             --init _chooseInit --paint _choosePaint --up _chooseUp --down _chooseDown --success _arrowPromptSuccess
-}
-
-# ◇ Count down before doing something, so that the user can read what is about to happen and stop it: Enter goes ahead
-#   at once, ESC cancels, and when the count reaches zero it goes ahead. Use it rather than asking, when running the
-#   command was itself the request (e.g. a page about to open in a browser), but the user should see what was shown
-#   first.
-#
-# · USAGE
-#
-#   countdown [-n] prompt [seconds] [doneLabel]
-#
-#   -n                  Suppress trailing newline on completion.
-#   prompt (string)     Displayed prompt text: what is about to happen, e.g. 'Opening the page in your browser'.
-#   seconds (int)       Seconds to count down from (default: 10); shown in days, hours or minutes when large enough
-#                       (see waitFor).
-#   doneLabel (string)  Shown after the prompt in place of the count when it goes ahead (default: 'now').
-#
-# · RETURNS
-#
-#   0    go ahead (Enter, or the count reached zero)
-#   130  user canceled (ESC pressed)
-#
-# · EXAMPLE
-#
-#   countdown "Opening the page in your browser" || return 0
-#   openUrl "${url}"
-
-countdown() {
-    parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
-    local prompt="$1"
-    local seconds="${2:-10}"
-    _timedPromptDoneLabel="${3:-now}"
-    _timedPromptFormat='in %s'
-    _timedPromptMinimum=1 # it goes ahead as the count reaches zero, so 0 is never seen
-    _prompt --prompt "${prompt}" --hint 'Enter to go ahead now, ESC to cancel' --result _timedPromptResult \
-            --reserveRows 2 --timeout "${seconds}" --timeoutSucceeds \
-            --init _timedPromptInit --paint _timedPromptPaint --tick _timedPromptPaint --success _timedPromptSuccess
-}
-
-# ◇ Wait for something to happen, e.g. a file to appear, showing the time left (minutes and seconds) until it gives up,
-#   and letting the user stop waiting with ESC. Like countdown, but it ends when a check succeeds, and running out of
-#   time is a timeout. Enter does nothing.
-#
-# · USAGE
-#
-#   waitFor [-n] prompt seconds doneLabel checkFunction [...]
-#
-#   -n                      Suppress trailing newline on completion.
-#   prompt (string)         Displayed prompt text: what is awaited, e.g. 'Waiting for your key info'.
-#   seconds (int)           Seconds to wait before giving up. The time left is shown as seconds (45s), or minutes,
-#                           hours and days when the wait is long enough for them (1:30, 2:00:00, 3d 04:00:00), in
-#                           the same form throughout.
-#   doneLabel (string)      Shown after the prompt in place of the time left when the check succeeds, e.g. '✔'.
-#   checkFunction (fnRef)   Function called about twice a second, with the remaining args, until it succeeds. It must
-#                           return at once, and runs in the caller's shell, so it can set the caller's variables (e.g.
-#                           through a nameref arg: one not named prompt, seconds or key, which waitFor uses).
-#   [...] (string)          Arguments for checkFunction.
-#
-# · RETURNS
-#
-#   0    the check succeeded
-#   124  timeout: the time ran out first
-#   130  user canceled (ESC pressed)
-#
-# · EXAMPLE
-#
-#   local file=''
-#   waitFor "Waiting for the download" 600 '✔' findDownload "${dir}" file || return 1
-#   echo "Downloaded ${file}"
-
-waitFor() {
-    parseOptionalArg '-n' "$1" _promptFinalizeArg '' '-n' && shift
-    local prompt="$1"
-    local seconds="$2"
-    _timedPromptDoneLabel="$3"
-    _timedPromptFormat='%s left'
-    _timedPromptMinimum=0
-    _waitForCheck=("${@:4}")
-    _prompt --prompt "${prompt}" --hint 'ESC to stop waiting' --result _timedPromptResult \
-            --reserveRows 2 --timeout "${seconds}" --ignoreEnter \
-            --init _timedPromptInit --paint _timedPromptPaint --tick _waitForTick --success _timedPromptSuccess
-}
-
-PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/prompt' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
-
-_init_rayvn_prompt() {
-    require 'rayvn/terminal' 'rayvn/config'
-
-    declare -gr _promptCanceledMsgINT='canceled (ctrl-c)'
-    declare -gr _promptCanceledMsgEmpty='canceled (no input)'
-    declare -gr _promptCanceledMsgEsc='canceled (escape)'
-    declare -gr _promptCanceledMsgTimeout='canceled (timeout)'
-    declare -gr _promptCanceledOnEmptyError=1
-    declare -gr _promptCanceledOnTimeoutError=124
-    declare -gr _promptCanceledOnEscError=130
-    defineSetting -p rayvn promptTimeout number "Seconds a prompt waits for a key press before it gives up." \
-        --default 30 --env RAYVN_PROMPT_TIMEOUT
-    local timeout; configValue -p rayvn promptTimeout timeout
-    [[ ${timeout} =~ ^[0-9]+$ ]] || timeout=30
-    declare -gr _defaultPromptTimeout=${timeout}
-
-    # Shared global state (safe since bash is single threaded!).
-    # Only valid during execution of a public function.
-
-    # API inputs
-
-    declare -g _promptPlain
-    declare -g _promptPlainHint
-    declare -g _promptHintSpace
-    declare -g _promptResultVarName
-    declare -g _promptEcho
-    declare -g _promptCancelOnEmpty
-    declare -g _promptTimeoutSeconds
-    declare -g _promptClearHint
-    declare -g _promptReserveRows
-    declare -g _promptCollectInput
-    declare -ga _promptChoices
-    declare -g _promptNumberChoices
-    declare -g _promptChoiceIndex
-    declare -g _promptFinalizeArg
-    declare -g _promptShowResult
-    declare -g _promptTimeoutSucceeds
-    declare -g _timedPromptResult
-    declare -g _timedPromptDoneLabel
-    declare -g _timedPromptFormat
-    declare -g _timedPromptMinimum
-    declare -g _timedPromptShown
-    declare -g _promptIgnoreEnter
-    declare -g _promptDone
-    declare -ga _waitForCheck
-
-    # Callback functions
-
-    declare -g _promptInitFunction
-    declare -g _promptPaintFunction
-    declare -g _promptUpKeyFunction
-    declare -g _promptDownKeyFunction
-    declare -g _promptLeftKeyFunction
-    declare -g _promptRightKeyFunction
-    declare -g _promptSuccessFunction
-    declare -g _promptTickFunction
-
-    # Internal state
-
-    declare -g _promptText
-    declare -g _promptHint
-    declare -g _promptInput
-    declare -g _promptRow
-    declare -g _promptCol
-    declare -g _promptExtraRows
-    declare -g _promptEndRow
-    declare -g _promptSignals
-    declare -g _promptStopped
-    declare -g _promptEndCol
-    declare -g _promptColumns
-    declare -g _promptTimeoutCheckCount
-    declare -g _promptChoicesVarName
-    declare -ga _promptDisplayChoices
-    declare -g _promptChoicesStartRow
-    declare -g _promptChoicesCursor
-    declare -g _promptDoNotColorChoices
-    declare -g _promptMaxChoicesIndex
-    declare -g _promptSuccessColor
 }
 
 SECTION="--+-+-----+-++(-++(---++++(---+( generic support functions )+---)++++---)++-)++-+------+-+--"
@@ -397,15 +419,14 @@ _prompt() {
     _promptPlain=
     _promptPlainHint=
     _promptHintSpace=' '
-    _promptResultVarName=
+    _promptResult=
     _promptEcho=1
     _promptCancelOnEmpty=0
     _promptTimeoutSeconds="${_defaultPromptTimeout}"
     _promptClearHint=
     _promptReserveRows=0
     _promptCollectInput=0
-    _promptChoicesVarName=
-    _promptChoices=()
+    _promptHasChoices=0
     _promptNumberChoices=0
     _promptChoiceIndex=0
     _promptShowResult=1
@@ -455,7 +476,6 @@ _prompt() {
             --tick) shift; _promptTickFunction="$1" ;; # called about twice a second while waiting
             --timeoutSucceeds) _promptTimeoutSucceeds=1 ;; # the timeout is success, not a cancel
             --ignoreEnter) _promptIgnoreEnter=1 ;; # only the tick function (setting _promptDone) succeeds
-            --result) shift; _promptResultVarName="$1" ;;
             --reserveRows) shift; _promptReserveRows="$1" ;;
             --up) shift; _promptUpKeyFunction="$1" ;;
             --down) shift; _promptDownKeyFunction="$1" ;;
@@ -463,7 +483,7 @@ _prompt() {
             --right) shift; _promptRightKeyFunction="$1" ;;
             --timeout) shift; _promptTimeoutSeconds="$1" ;;
             --startIndex) shift; _promptChoiceIndex="$1" ;;
-            --choices) shift; _promptChoicesVarName="$1" ;;
+            --choices) _promptHasChoices=1 ;; # already in _promptChoices
             --numberChoices) _promptNumberChoices=1  ;;
             --doNotColorChoices) _promptDoNotColorChoices=1 ;;
             --hide) _promptEcho=0 ;;
@@ -477,7 +497,7 @@ _prompt() {
     done
 
     [[ -n ${_promptSuccessFunction} ]] || fail "success function is required"
-    [[ -n ${_promptResultVarName} ]] || fail "result var name is required"
+    (( _promptHasChoices )) || _promptChoices=()
 
     # Prepare and execute. The timer starts before the first paint, for a prompt that shows the time left.
 
@@ -524,7 +544,7 @@ _preparePrompt() {
 
     # Do we have choices?
 
-    if [[ -n ${_promptChoicesVarName} ]]; then
+    if (( _promptHasChoices )); then
 
         # Yes, hide the cursor, prepare choices and set start row
 
@@ -600,8 +620,6 @@ _paintAfterPrompt() {
 }
 
 _preparePromptChoices() {
-    local -n choicesRef="${_promptChoicesVarName}"
-    _promptChoices=("${choicesRef[@]}")
     _promptMaxChoicesIndex=$(( ${#_promptChoices[@]} - 1 ))
     _promptChoicesCursor="${ show bold '>'; }"
 
@@ -646,17 +664,17 @@ _preparePromptChoices() {
 }
 
 _executePrompt() {
-    local key gotKey # local, or a caller's own key would be overwritten
+    local key_ gotKey_ # a function given to waitFor sees these, so not plain names
     _promptStopped= # see _readPromptKey
     SECONDS=0 # Reset seconds counter
 
     while true; do
-        _readPromptKey key 0.1 && gotKey=1 || gotKey=0
+        _readPromptKey key_ 0.1 && gotKey_=1 || gotKey_=0
         [[ -n ${_promptStopped} ]] && return ${_promptStopped}
-        if (( gotKey )); then
+        if (( gotKey_ )); then
             (( _promptClearHint )) && _clearHint
 
-            case "${key}" in
+            case "${key_}" in
                 '' | $'\n' | $'\r') # Enter
                     if (( _promptIgnoreEnter )); then
                         :
@@ -671,8 +689,8 @@ _executePrompt() {
 
             $'\e') # Escape, maybe a sequence
 
-                if _readPromptEscapeSequence key; then
-                    case "${key}" in
+                if _readPromptEscapeSequence key_; then
+                    case "${key_}" in
                         'u') [[ -v _promptUpKeyFunction ]] && ${_promptUpKeyFunction} ;;       # up arrow
                         'd') [[ -v _promptDownKeyFunction ]] && ${_promptDownKeyFunction} ;;   # down arrow
                         'l') [[ -v _promptLeftKeyFunction ]] && ${_promptLeftKeyFunction} ;;   # left arrow
@@ -697,9 +715,9 @@ _executePrompt() {
                 ;;
 
             *)
-                if (( _promptCollectInput )) && [[ "${key}" =~ [[:print:]] ]]; then
-                    _promptInput+="${key}"
-                    (( _promptEcho )) && echo -n "${key}" >&${ttyFd}
+                if (( _promptCollectInput )) && [[ "${key_}" =~ [[:print:]] ]]; then
+                    _promptInput+="${key_}"
+                    (( _promptEcho )) && echo -n "${key_}" >&${ttyFd}
                     SECONDS=0 # Reset timer
                 fi
                 ;;
@@ -869,9 +887,7 @@ _hasPromptTimerExpired() {
 }
 
 _promptSuccess() {
-    local _promptSuccessValue="$1"
-    local -n resultVarRef="${_promptResultVarName}"
-    resultVarRef="${_promptSuccessValue}"
+    _promptResult="$1" # for the public function, which sets the caller's variable
     _finalizePrompt _promptInput "${_promptSuccessColor}"
     return 0
 }
@@ -880,7 +896,7 @@ _finalizePrompt() {
     local messageVarName="$1"
     local formats=("${@:2}")
     local -n resultMessageRef="${messageVarName}"
-    local isError isSecure
+    local isError isSecure promptIndex
     local row=${_promptRow} column=${_promptCol} rowsBelow=${_promptExtraRows}
 
     if [[ ${messageVarName} =~ _promptCancel ]]; then
@@ -921,6 +937,8 @@ _finalizePrompt() {
 
     cursorShow
     _restoreTerminalModes
+
+    _promptInput='' # it may be a secret
 }
 
 

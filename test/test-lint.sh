@@ -39,6 +39,8 @@ main() {
     testLintDetectsExpansionsInDoubleQuotes
     testLintAllowsLiteralExpansions
     testLintDetectsUnquotedReplacement
+    testLintDetectsNameClashes
+    testLintAllowsClashFreeNames
 }
 
 init() {
@@ -399,6 +401,71 @@ testLintDetectsUnquotedReplacement() {
         _writeLintFixture "replacement.sh" "myFunc() { ${line}; }" > /dev/null
         [[ ${ runLint "${lintTestProject}" 2>&1; } != *"unquoted expansion in a replacement"* ]] || fail "must be allowed: ${line}"
     done
+}
+
+# A public library function that takes a variable's name must not have a local that a caller's could be named as.
+
+testLintDetectsNameClashes() {
+    local body bodies=() output i
+    for body in 'local value="$1"; local -n myFuncRef=$2; myFuncRef="${value}"' 'local -n resultRef=$1; resultRef=1' \
+                'local value_="$1"; local -n valueRef_="$2"; local i; for i in 1 2; do valueRef_+=$i; done' \
+                'local name_="$1" count; local -n myFuncRef="${name_}"; myFuncRef=${count}' \
+                'local name="$1"; echo "${!name}"' 'local -n myFuncRef=${1:-foo}; local -a words=(a b)' \
+                'local a_="${ echo "x y"; }" b; local -n myFuncRef=$1; myFuncRef="${a_}${b}"' \
+                'local name line; for name in "$@"; do local -n itemRef_=${name}; line=1; done' \
+                'local value=1; local -n myFuncRef; myFuncRef=$1' 'local value=1; local -n myFuncRef="${1:?a name}"' \
+                'local value=1; printf -v "$1" %s "${value}"' 'local name="$1"; IFS= read -r "${name}"' \
+                'local name="$1"; [[ -v ${name} ]]' 'local name="$1"; echo "${ declare -p "${name}"; }"'; do
+        bodies+=("${body}")
+    done
+    output="${ _lintBodies "${bodies[@]}"; }"
+    for (( i = 0; i < ${#bodies[@]}; i++ )); do
+        assertContains "line $(( i * 3 + 3 ))  a caller's variable could have" "${output}" "must be found: ${bodies[${i}]}"
+    done
+}
+
+# Lints a library with a function for each body, on the third line and every third one after it. In a body, myFunc stands
+# for the function's name. Args: body...
+
+_lintBodies() {
+    local body name text='' i=0
+    for body in "$@"; do
+        name="myFunc$(( i++ ))x"
+        text+="${name}() {"$'\n'"    ${body//myFunc/"${name}"}"$'\n'"}"$'\n'
+    done
+    rm -f "${lintTestRoot}"/lib/*.sh
+    _writeLintFixture "clash.sh" "${text}" > /dev/null
+    runLint "${lintTestProject}" 2>&1
+}
+
+testLintAllowsClashFreeNames() {
+    local body bodies=() output
+    for body in 'local -n myFuncRef=$2; myFuncRef="${| _myFunc "$1"; }"' 'local value="$1"; echo "${value}"' \
+                'local value_="$1" i_ words_=(a b); local -n itemsRef_=$2; itemsRef_=("${value_}")' \
+                'local value="$1"; local -n globalRef="_${value}Count"; echo "${globalRef}"' \
+                'local -n myFuncRef=$1; local IFS=:; myFuncRef="$*"' 'local -n myFuncRef=$1; declare -g myGlobal=1' \
+                'local -n myFuncRef=$1; local seen=1 # lint-ok' \
+                'local -n myFuncRef=$1; fail "no local copy of it"' 'local dir="$1"; printf -v dir %s "${dir}"' \
+                'local text="$1"; [[ -n ${text} ]] && grep -v "${text}" /dev/null' 'local fd="$1" line; read -r -u "${fd}" line'; do
+        bodies+=("${body}")
+    done
+    output="${ _lintBodies "${bodies[@]}"; }"
+    [[ ${output} != *"caller's variable could have"* ]] || fail "must be allowed: ${output}"
+
+    # Private functions, and scripts, are not checked
+
+    rm -f "${lintTestRoot}"/lib/*.sh
+    _writeLintFixture "clash.sh" $'_myFunc() {\n    local value=$1; local -n resultRef=$2; resultRef="${value}"\n}' > /dev/null
+    [[ ${ runLint "${lintTestProject}" 2>&1; } != *"caller's variable could have"* ]] || fail "a private function must be allowed"
+
+    # Nor one that follows a function on one line, but a function with a space after its name is, and a continued line
+
+    _writeLintFixture "clash.sh" $'foo() { local -n fooRef=$1; fooRef=1; }\n_bar() {\n    local value="$1"\n}\nbar() {\n    local value="$1"\n}' > /dev/null
+    [[ ${ runLint "${lintTestProject}" 2>&1; } != *"caller's variable could have"* ]] || fail "a function after one on one line must be allowed"
+    _writeLintFixture "clash.sh" $'foo () {\n    local -n fooRef=$1; local value=1\n}\nbar() {\n    local a_ \\\n        value\n    local -n barRef=$1\n}' > /dev/null
+    local output; output="${ runLint "${lintTestProject}" 2>&1; }"
+    assertContains "line 3  a caller's variable" "${output}" "a space before () must not matter"
+    assertContains "line 6  a caller's variable" "${output}" "a continued line must be read"
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/lint' 'rayvn/test'

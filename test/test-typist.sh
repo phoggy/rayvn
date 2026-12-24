@@ -7,6 +7,7 @@ main() {
     testTypistDelaysFormat
     testTypistDelaysPositive
     testTypistDelaysWpmScaling
+    testTypistDelaysCallersVariableNames
 
     return 0
 }
@@ -60,6 +61,16 @@ testTypistDelaysWpmScaling() {
         (( slowSum += ${ printf '%s' "${slowDelays[$i]}" | gawk '{printf "%d", $1 * 1000}'; } ))
     done
     assertTrue "300 wpm total delay < 30 wpm total delay" eval "(( ${fastSum} < ${slowSum} ))"
+}
+
+testTypistDelaysCallersVariableNames() {
+    local wpm=() text=() i=() delayMs=() _name
+    for _name in wpm text i delayMs; do
+        typistDelays 120 'ab' ${_name}
+        local -n _delaysRef=${_name}
+        (( ${#_delaysRef[@]} >= 2 )) || fail "no delays in a variable named ${_name}"
+        unset -n _delaysRef
+    done
 }
 
 source rayvn.up 'rayvn/typist' 'rayvn/test'

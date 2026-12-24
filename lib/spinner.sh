@@ -23,8 +23,8 @@
 spinnerTypes() {
     (( isInteractive )) || return 0  # No-op when not interactive
 
-    local -n resultArrayRef=$1
-    resultArrayRef=("${_spinnerTypesList[@]}")
+    local -n spinnerTypesRef=$1
+    spinnerTypesRef=("${_spinnerTypesList[@]}")
 }
 
 # ◇ Start a spinner at the current cursor position, storing its assigned ID via nameref.
@@ -46,19 +46,8 @@ spinnerTypes() {
 startSpinner() {
     (( isInteractive )) || return 0  # No-op when not interactive
 
-    local resultVarName=$1; shift
-    local labelWidth=0
-    if (( $# )); then
-        echo -n "$1 " # Add space, will remove in stopSpinner
-        local plain; plain="${ stripAnsi "$1"; }"
-        labelWidth=$(( ${#plain} + 1 ))
-        shift
-    fi
-    local type=${1:-'star'} color=${2:-'secondary'} row col
-    cursorPosition row col
-    local labelCol=0
-    (( labelWidth )) && labelCol=$(( col > labelWidth ? col - labelWidth : 1 )) # 1 if it wrapped
-    addSpinner ${resultVarName} ${type} ${row} ${col} ${color} ${labelCol}
+    local -n startSpinnerRef=$1
+    startSpinnerRef="${| _startSpinner "${@:2}"; }"
 }
 
 # ◇ Replace the label of a spinner started with one (see startSpinner), in place: the new label is drawn where the old
@@ -83,11 +72,8 @@ updateSpinner() {
     (( isInteractive )) || return 0  # No-op when not interactive
 
     (( $# == 2 )) || invalidArgs "id varName and label required"
-    local -n _usIdRef=$1
-    local label="$2" response=()
-    [[ ${_usIdRef} =~ ^[0-9]+$ ]] || invalidArgs "invalid id: must be a positive integer"
-    _assertSpinnerServer
-    _spinnerRequest update "${_usIdRef}" "${label}" > /dev/null
+    local -n updateSpinnerRef=$1
+    _requestSpinnerUpdate "${updateSpinnerRef}" "$2"
 }
 
 # ◇ Stop a spinner, optionally replacing it with the given text.
@@ -109,15 +95,13 @@ updateSpinner() {
 stopSpinner() {
     (( isInteractive )) || return 0  # No-op when not interactive
 
-    local newline=true
+    local newline_=true
     if [[ $1 == -n ]]; then
-        newline=false; shift
+        newline_=false; shift
     fi
     (( $# )) || invalidArgs "id varName required"
-    local idVarName=$1; shift
-    local replacement=' '
-    (( $# )) && replacement="$*"
-    removeSpinner ${idVarName} "${replacement}" ${newline} 1 # backup one char for space added in start
+    local -n stopSpinnerRef=$1; shift
+    _requestSpinnerRemoval "${stopSpinnerRef}" "${*:- }" ${newline_} 1 # backup one char for space added in start
 }
 
 # ◇ Add a spinner at a specific terminal position, storing its assigned id via nameref.
@@ -135,18 +119,8 @@ addSpinner() {
     (( isInteractive )) || return 0  # No-op when not interactive
 
     (( $# )) || invalidArgs "result id varName required"
-
-    local -n idRef=$1
-    local type=$2 row=$3 col=$4 color=${5:-'secondary'} labelCol=${6:-0} response=()
-    [[ -n ${type} ]] || invalidArgs "type required"
-    [[ -n ${row} ]] || invalidArgs "row required"
-    [[ -n ${col} ]] || invalidArgs "col required"
-    [[ -v _spinnerTypesMap[${type}] ]] || invalidArgs "unknown type: ${type}"
-    [[ -v _textFormats[${color}] ]] || invalidArgs "unknown color: ${color}"
-
-    if _spinnerRequest add "${type}" "${color}" "${row}" "${col}" "${labelCol}"; then
-        idRef=${response[1]}
-    fi
+    local -n addSpinnerRef=$1
+    addSpinnerRef="${| _requestSpinner "${@:2}"; }"
 }
 
 # ◇ Remove a spinner by id; prefer stopSpinner for typical use.
@@ -161,14 +135,9 @@ addSpinner() {
 removeSpinner() {
     (( isInteractive )) || return 0  # No-op when not interactive
 
-    local idVarName=$1 replacement=${2:-' '} newline=${3:-true} backup=${4:-0} response=()
-
-    [[ -n ${idVarName} ]] || invalidArgs "id varName required"
-    local -n idRef=${idVarName}
-    [[ ! "${idRef}" =~ ^[0-9]+$ ]] && invalidArgs "invalid id: must be a positive integer"
-
-    _assertSpinnerServer # In case no other request has occurred
-    _spinnerRequest remove "${idRef}" "${replacement}" ${newline} ${backup} > /dev/null
+    [[ -n $1 ]] || invalidArgs "id varName required"
+    local -n removeSpinnerRef=$1
+    _requestSpinnerRemoval "${removeSpinnerRef}" "${@:2}"
 }
 
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/spinner' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
@@ -306,8 +275,60 @@ _spinnerCloseInheritedFds() {
     exec {_spinnerClientResponseFd}<&- 2> /dev/null
 }
 
+# Shows a spinner after a label, if given, and sets REPLY to its id. Args: [label [type [color]]]
+
+_startSpinner() {
+    local labelWidth=0
+    if (( $# )); then
+        echo -n "$1 " # Add space, will remove in stopSpinner
+        local plain; plain="${ stripAnsi "$1"; }"
+        labelWidth=$(( ${#plain} + 1 ))
+        shift
+    fi
+    local type=${1:-'star'} color=${2:-'secondary'} row col
+    cursorPosition row col
+    local labelCol=0
+    (( labelWidth )) && labelCol=$(( col > labelWidth ? col - labelWidth : 1 )) # 1 if it wrapped
+    _requestSpinner ${type} ${row} ${col} ${color} ${labelCol}
+}
+
+# Adds a spinner and sets REPLY to its id. Args: type row col [color] [labelCol]
+
+_requestSpinner() {
+    local type=$1 row=$2 col=$3 color=${4:-'secondary'} labelCol=${5:-0} response=()
+    [[ -n ${type} ]] || invalidArgs "type required"
+    [[ -n ${row} ]] || invalidArgs "row required"
+    [[ -n ${col} ]] || invalidArgs "col required"
+    [[ -v _spinnerTypesMap[${type}] ]] || invalidArgs "unknown type: ${type}"
+    [[ -v _textFormats[${color}] ]] || invalidArgs "unknown color: ${color}"
+
+    if _spinnerRequest add "${type}" "${color}" "${row}" "${col}" "${labelCol}"; then
+        REPLY=${response[1]}
+    fi
+}
+
+# Args: id label
+
+_requestSpinnerUpdate() {
+    local id="$1" label="$2" response=()
+    [[ ${id} =~ ^[0-9]+$ ]] || invalidArgs "invalid id: must be a positive integer"
+    _assertSpinnerServer
+    _spinnerRequest update "${id}" "${label}" > /dev/null
+}
+
+# Args: id [replacement] [newline] [backup]
+
+_requestSpinnerRemoval() {
+    local id="$1" replacement=${2:-' '} newline=${3:-true} backup=${4:-0} response=()
+    [[ ${id} =~ ^[0-9]+$ ]] || invalidArgs "invalid id: must be a positive integer"
+
+    _assertSpinnerServer # In case no other request has occurred
+    _spinnerRequest remove "${id}" "${replacement}" ${newline} ${backup} > /dev/null
+}
+
+# Sends a request to the server, and sets the caller's response array to its reply. Args: request [arg...]
+
 _spinnerRequest() {
-    local -n responseArrayRef=$1
     local delay=${_spinnerMaxResponseWait}
     local count readResult mapfileResult=1
 
@@ -342,7 +363,6 @@ _spinnerRequest() {
 
     if (( readResult == 0 && mapfileResult == 0 )); then
         if [[ ${response[0]} == "ok" ]]; then
-            responseArrayRef=${response[1]}
             return 0
         else
             fail "${response[0]}"

@@ -64,10 +64,10 @@ debugVar() {
 
 debugVars() {
     if (( _debug )); then
-        local line
+        local line_
         while (( $# )); do
-            line="${ declare -p "$1" 2> /dev/null; }"
-            [[ -n "${line}" ]] && _debugEcho "${line}" || _debugEcho "$1 not defined"
+            line_="${ declare -p "$1" 2> /dev/null; }"
+            [[ -n "${line_}" ]] && _debugEcho "${line_}" || _debugEcho "$1 not defined"
             shift
         done
     fi
@@ -83,13 +83,13 @@ debugVars() {
 
 debugVarIsSet() {
     if (( _debug )); then
-        local var="$1"
-        local prefix="$2"
-        [[ -n ${prefix} ]] && prefix="${ show accent "${prefix} and" ;} "
+        local var_="$1"
+        local prefix_="$2"
+        [[ -n ${prefix_} ]] && prefix_="${ show accent "${prefix_} and" ;} "
         (
-            _debugEchoNoNewline "${prefix}${ show primary "expect '${var}' is set ->" ;} "
-            if varDefined ${var}; then
-                declare -p ${var}
+            _debugEchoNoNewline "${prefix_}${ show primary "expect '${var_}' is set ->" ;} "
+            if varDefined ${var_}; then
+                declare -p ${var_}
             else
                 show - red "NOT SET!"
                 stackTrace
@@ -108,14 +108,12 @@ debugVarIsSet() {
 
 debugVarIsNotSet() {
     if (( _debug )); then
-        local var="$1"
-        local prefix="$2"
-        [[ -n ${prefix} ]] && prefix="${ show accent "${prefix} and" ;} "
+        local prefix_="$2"
+        [[ -n ${prefix_} ]] && prefix_="${ show accent "${prefix_} and" ;} "
         (
-            local var="$1"
-            _debugEchoNoNewline "${prefix}${ show primary "expect '${var}' is not set ->" ;} "
-            if varDefined ${var}; then
-                show - red "=${!var}"
+            _debugEchoNoNewline "${prefix_}${ show primary "expect '$1' is not set ->" ;} "
+            if varDefined $1; then
+                show - red "=${!1}"
                 stackTrace
                 echo -
             else
@@ -160,11 +158,9 @@ debugFile() {
 
 debugJson() {
     if (( _debug )); then
-        local -n jsonRef="$1"
-        local fileName="$2"
-        local destFile="${_debugDir}/${fileName}.json"
-        debug "created ${destFile}"
-        echo "${jsonRef}" | jq > "${destFile}"
+        local -n debugJsonRef=$1
+        debug "created ${_debugDir}/$2.json"
+        echo "${debugJsonRef}" | jq > "${_debugDir}/$2.json"
     fi
 }
 
@@ -235,31 +231,31 @@ debugEnvironment() {  # TODO: replace with full snapshot
 debugFileDescriptors() {
     (( _debug )) || return 0
     while (( $# )); do
-        local fd description status mode
+        local fd_ description_ status_ mode_
         if [[ $1 =~ ^[0-9]+$ ]]; then
-            fd=$1
-            description="fd ${fd} (pid ${BASHPID})"
+            fd_=$1
+            description_="fd ${fd_} (pid ${BASHPID})"
         else
-            local -n fileDescriptorRef="$1"
-            fd=${fileDescriptorRef}
-            description="fd ${fd} in $1 (pid ${BASHPID})"
+            local -n debugFileDescriptorsRef="$1"
+            fd_=${debugFileDescriptorsRef}
+            description_="fd ${fd_} in $1 (pid ${BASHPID})"
         fi
 
-        mode=${ lsof -a -p ${BASHPID} -d ${fd} -F a 2> /dev/null; }
-        mode=${ echo ${mode} | cut -d' ' -f3; }
+        mode_=${ lsof -a -p ${BASHPID} -d ${fd_} -F a 2> /dev/null; }
+        mode_=${ echo ${mode_} | cut -d' ' -f3; }
 
-        if [[ -z "${mode}" ]]; then
-            status="not open"
-        elif [[ "${mode}" =~ u ]]; then
-            status="open read-write"
-        elif [[ "${mode}" =~ r ]]; then
-            status="open read-only"
-        elif [[ "${mode}" =~ w ]]; then
-            status="open write-only"
+        if [[ -z "${mode_}" ]]; then
+            status_="not open"
+        elif [[ "${mode_}" =~ u ]]; then
+            status_="open read-write"
+        elif [[ "${mode_}" =~ r ]]; then
+            status_="open read-only"
+        elif [[ "${mode_}" =~ w ]]; then
+            status_="open write-only"
         else
-            status="open but not readable or writable"
+            status_="open but not readable or writable"
         fi
-        debug "${description} is ${status}"
+        debug "${description_} is ${status_}"
         shift
     done
 }

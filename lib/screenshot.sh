@@ -50,32 +50,32 @@ ansiToSvg() {
 #   [ARG] (string)                   Its arguments.
 
 terminalScreenshot() {
-    local label='' changedVar=''
+    local label_='' changedVar_=''
     while (( $# )); do
         case "$1" in
-            -l | --label) shift; label="$1" ;;
-            -c | --changed) shift; changedVar="$1" ;;
+            -l | --label) shift; label_="$1" ;;
+            -c | --changed) shift; changedVar_="$1" ;;
             *) break ;;
         esac
         shift
     done
     (( $# >= 2 )) || invalidArgs "an SVG file and a command are required"
-    local svgFile="$1"; shift
-    [[ -n ${label} ]] || label="Output of: $*"
+    local svgFile_="$1"; shift
+    [[ -n ${label_} ]] || label_="Output of: $*"
 
-    local ansiFile; ansiFile="${ makeTempFile 'screenshot-XXXXXX'; }"
-    env rayvnTest_Force24BitColor=1 "$@" < /dev/null > "${ansiFile}" 2>&1 || fail "screenshot command failed: $*"
-    local newFile="${ansiFile}.svg"
-    ansiToSvg "${ansiFile}" "${newFile}" "${label}"
+    local ansiFile_; ansiFile_="${ makeTempFile 'screenshot-XXXXXX'; }"
+    env rayvnTest_Force24BitColor=1 "$@" < /dev/null > "${ansiFile_}" 2>&1 || fail "screenshot command failed: $*"
+    local newFile_="${ansiFile_}.svg"
+    ansiToSvg "${ansiFile_}" "${newFile_}" "${label_}"
 
-    local wrote=0
-    if ! cmp -s "${newFile}" "${svgFile}"; then
-        ensureDir "${ dirName "${svgFile}"; }"
-        cat "${newFile}" > "${svgFile}" || fail "could not write" path "${svgFile}"
-        wrote=1
+    local wrote_=0
+    if ! cmp -s "${newFile_}" "${svgFile_}"; then
+        ensureDir "${ dirName "${svgFile_}"; }"
+        cat "${newFile_}" > "${svgFile_}" || fail "could not write" path "${svgFile_}"
+        wrote_=1
     fi
-    rm -f "${ansiFile}" "${newFile}"
-    [[ -n ${changedVar} ]] && { local -n _tsChangedRef=${changedVar}; _tsChangedRef=${wrote}; }
+    rm -f "${ansiFile_}" "${newFile_}"
+    [[ -n ${changedVar_} ]] && { local -n changedRef_=${changedVar_}; changedRef_=${wrote_}; }
     return 0
 }
 

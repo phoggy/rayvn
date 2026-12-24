@@ -42,19 +42,19 @@ typist() {
 #   resultArrayVar (arrayRef) The result array var name.
 
 typistDelays() {
-    local wpm=$1 text="$2"
-    local -n resultArrayRef="$3"
-    local baseMs=$(( 60000 / (wpm * 5) ))
-    local i char delayMs delaySec
+    local wpm_=$1 text_="$2"
+    local -n resultRef_="$3"
+    local baseMs_=$(( 60000 / (wpm_ * 5) ))
+    local i_ char_ delayMs_ delaySec_
 
-    for (( i = 0; i < ${#text}; i++ )); do
-        char="${text:${i}:1}"
-        _typistDelayMs ${baseMs} delayMs
-        [[ "${char}" =~ [[:space:][:punct:]] ]] && (( delayMs += 20 + RANDOM % 40 ))
-        delaySec=${ printf '%d.%03d' $(( delayMs / 1000 )) $(( delayMs % 1000 )); }
-        resultArrayRef+=("${delaySec}")
+    for (( i_ = 0; i_ < ${#text_}; i_++ )); do
+        char_="${text_:${i_}:1}"
+        _typistDelayMs ${baseMs_} delayMs_
+        [[ "${char_}" =~ [[:space:][:punct:]] ]] && (( delayMs_ += 20 + RANDOM % 40 ))
+        delaySec_=${ printf '%d.%03d' $(( delayMs_ / 1000 )) $(( delayMs_ % 1000 )); }
+        resultRef_+=("${delaySec_}")
     done
-    resultArrayRef+=("${delaySec}")
+    resultRef_+=("${delaySec_}")
 }
 
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/typist' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"

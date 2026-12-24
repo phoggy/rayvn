@@ -19,6 +19,7 @@ main() {
     testUnsetRemovesValueAndDescription
     testPathExpandsTilde
     testAskSavesAnswerOnce
+    testCallersVariableNames
     testBadLinesAreReported
     testReadonlyNameIsIgnored
     testConfigCommandShowsSettings
@@ -82,6 +83,28 @@ _reload() {
     _configLoaded=()
     [[ ${1:-} == new ]] && rm -f "${configFile:?}"
     return 0
+}
+
+# A setting must reach the caller's variable whatever its name is, even one that the functions could well use themselves.
+
+testCallersVariableNames() {
+    local _name
+    for _name in name key type value from project resultVar answer question tries words prefix keys; do
+        _reload new
+        _testCallersVariableName ${_name}
+    done
+    _reload new
+}
+
+_testCallersVariableName() {
+    local _case="with a variable named $1"
+    local $1=''; local -n _varRef=$1
+    configValue -p tproj retries $1; assertEqual 3 "${_varRef}" "configValue ${_case}"
+    askAnswer='example.com'
+    askSetting -p tproj server $1; assertEqual 'example.com' "${_varRef}" "askSetting ${_case}"
+    unset -n _varRef; unset $1
+    local -a $1; local -n _arrayRef=$1
+    configValue -p tproj sources $1; assertEqual 'alpha beta' "${_arrayRef[*]}" "configValue ${_case}, a list"
 }
 
 testDefaultApplies() {

@@ -213,8 +213,7 @@ assertFunctionIsNotDefined() {
 #   name (string)  Variable name that must not be defined.
 
 assertVarIsNotDefined() {
-    local name="$1"
-    [[ ${ declare -p "${name}" 2> /dev/null; } ]] && fail "${name} is defined: ${ declare -f ${name}; }" || true
+    [[ -z ${ declare -p "$1" 2> /dev/null; } ]] || fail "$1 is defined: ${ declare -p "$1"; }"
 }
 
 # ◇ Fail if a function with the given name is not currently defined.
@@ -235,8 +234,7 @@ assertFunctionIsDefined() {
 #   name (string)  Name of the variable to check.
 
 assertVarIsDefined() {
-    local name="$1"
-    [[ ${ declare -p "${name}" 2> /dev/null; } ]] || fail "${name} is not defined"
+    [[ -n ${ declare -p "$1" 2> /dev/null; } ]] || fail "$1 is not defined"
 }
 
 
@@ -248,24 +246,24 @@ assertVarIsDefined() {
 #   expectedFlags (string)  Expected declare flags as a string (e.g. "ir", "r", "arx", "A").
 
 assertVarType() {
-    local varName="$1"
-    local expectedFlags="$2"  # e.g. "ir", "r", "arx", "A"
+    local varName_="$1"
+    local expectedFlags_="$2"  # e.g. "ir", "r", "arx", "A"
 
-    local declaration
-    if ! declaration="${ declare -p "${varName}" 2> /dev/null; }"; then
-        fail "${varName} is not defined"
+    local declaration_
+    if ! declaration_="${ declare -p "${varName_}" 2> /dev/null; }"; then
+        fail "${varName_} is not defined"
     fi
 
-    local actualFlags
-    [[ "${declaration}" =~ ^declare[[:space:]]+-([a-zA-Z]+)[[:space:]] ]] || fail "${varName} has unexpected declaration format"
-    actualFlags="${BASH_REMATCH[1]}"
+    local actualFlags_
+    [[ "${declaration_}" =~ ^declare[[:space:]]+-([a-zA-Z]+)[[:space:]] ]] || fail "${varName_} has unexpected declaration format"
+    actualFlags_="${BASH_REMATCH[1]}"
 
-    local sortedExpected sortedActual
-    sortedExpected="${ echo "${expectedFlags}" | grep -o . | sort | tr -d '\n'; }"
-    sortedActual="${ echo "${actualFlags}" | grep -o . | sort | tr -d '\n'; }"
+    local sortedExpected_ sortedActual_
+    sortedExpected_="${ echo "${expectedFlags_}" | grep -o . | sort | tr -d '\n'; }"
+    sortedActual_="${ echo "${actualFlags_}" | grep -o . | sort | tr -d '\n'; }"
 
-    if [[ "${sortedExpected}" != "${sortedActual}" ]]; then
-        fail "${varName} has -${sortedActual}, expected -${sortedExpected}"
+    if [[ "${sortedExpected_}" != "${sortedActual_}" ]]; then
+        fail "${varName_} has -${sortedActual_}, expected -${sortedExpected_}"
     fi
 }
 
@@ -277,12 +275,12 @@ assertVarType() {
 #   expected (string)    The expected string value.
 
 assertVarEquals() {
-    local varName="$1"
-    local expected="$2"
-    local -n varRef="${varName}"
-    assertVarIsDefined "${varName}"
-    if [[ ${varRef} != "${expected}" ]]; then
-        fail "${varName}=${varRef}, expected ${expected}"
+    local varName_="$1"
+    local expected_="$2"
+    local -n assertVarEqualsRef="${varName_}"
+    assertVarIsDefined "${varName_}"
+    if [[ ${assertVarEqualsRef} != "${expected_}" ]]; then
+        fail "${varName_}=${assertVarEqualsRef}, expected ${expected_}"
     fi
 }
 
@@ -294,12 +292,12 @@ assertVarEquals() {
 #   expected (string)    Substring that must be present in the variable's value.
 
 assertVarContains() {
-    local varName="$1"
-    local expected="$2"
-    local -n varRef="${varName}"
-    assertVarIsDefined "${varName}"
-    if [[ ${varRef} != *"${expected}"* ]]; then
-        fail "${varName}=${varRef}, expected ${expected}"
+    local varName_="$1"
+    local expected_="$2"
+    local -n assertVarContainsRef="${varName_}"
+    assertVarIsDefined "${varName_}"
+    if [[ ${assertVarContainsRef} != *"${expected_}"* ]]; then
+        fail "${varName_}=${assertVarContainsRef}, expected ${expected_}"
     fi
 }
 
@@ -311,21 +309,21 @@ assertVarContains() {
 #   expected (string)   Remaining args are the expected element values in order.
 
 assertArrayEquals() {
-    local varName="$1"
-    local expected=("${@:2}")
-    local -n arrayRef="${varName}"
-    assertVarIsDefined "${varName}"
-    local arrayLen=${#arrayRef[@]}
-    local expectedLen=${#expected[@]}
-    if (( arrayLen == expectedLen )); then
-        local i
-        for (( i=0; i < arrayLen; i++ )); do
-            if [[ ${arrayRef[${i}]} != "${expected[${i}]}" ]]; then
-                fail "${varName}[${i}]=${arrayRef[${i}]}, expected ${expected[${i}]}"
+    local varName_="$1"
+    local expected_=("${@:2}")
+    local -n arrayRef_="${varName_}"
+    assertVarIsDefined "${varName_}"
+    local arrayLen_=${#arrayRef_[@]}
+    local expectedLen_=${#expected_[@]}
+    if (( arrayLen_ == expectedLen_ )); then
+        local i_
+        for (( i_=0; i_ < arrayLen_; i_++ )); do
+            if [[ ${arrayRef_[${i_}]} != "${expected_[${i_}]}" ]]; then
+                fail "${varName_}[${i_}]=${arrayRef_[${i_}]}, expected ${expected_[${i_}]}"
             fi
         done
     else
-        fail "${varName} length=${arrayLen}, expected ${expectedLen}"
+        fail "${varName_} length=${arrayLen_}, expected ${expectedLen_}"
     fi
 }
 
@@ -336,9 +334,8 @@ assertArrayEquals() {
 #   varName (mapRef)  Name of the variable that must be a defined associative array.
 
 assertHashTableIsDefined() {
-    local varName=$1
-    assertVarIsDefined ${varName}
-    [[ "${ declare -p ${varName} 2> /dev/null; }" =~ "declare -A" ]] || fail "${varName} is not a hash table"
+    assertVarIsDefined $1
+    [[ "${ declare -p $1 2> /dev/null; }" =~ "declare -A" ]] || fail "$1 is not a hash table"
 }
 
 # ◇ Fail if an associative array variable is currently defined.
@@ -348,8 +345,7 @@ assertHashTableIsDefined() {
 #   varName (mapRef)  Name of the variable that must not be defined.
 
 assertHashTableIsNotDefined() {
-    local varName=$1
-    assertVarIsNotDefined ${varName}
+    assertVarIsNotDefined $1
 }
 
 # ◇ Fail if a key is not present in an associative array.
@@ -360,11 +356,8 @@ assertHashTableIsNotDefined() {
 #   keyName (string)  Key that must be defined in the array.
 
 assertHashKeyIsDefined() {
-    local varName="$1"
-    local keyName="$2"
-
-    assertHashTableIsDefined "${varName}"
-    [[ -v ${varName}[${keyName}] ]] || fail "${varName}[${keyName}] is NOT defined"
+    assertHashTableIsDefined "$1"
+    [[ -v $1[$2] ]] || fail "$1[$2] is NOT defined"
 }
 
 # ◇ Fail if a key is present in an associative array.
@@ -375,9 +368,7 @@ assertHashKeyIsDefined() {
 #   keyName (string)  Key that must NOT be defined in the array.
 
 assertHashKeyIsNotDefined() {
-    local varName="$1"
-    local keyName="$2"
-    [[ -v ${varName}[${keyName}] ]] && fail "${varName}[${keyName}] is defined" || true
+    [[ -v $1[$2] ]] && fail "$1[$2] is defined" || true
 }
 
 # ◇ Fail if the value at a key in an associative array does not equal the expected value.
@@ -389,13 +380,13 @@ assertHashKeyIsNotDefined() {
 #   expectedValue (string)  Expected value at that key.
 
 assertHashValue() {
-    local varName="$1"
-    local keyName="$2"
-    local expectedValue="$3"
-    assertHashKeyIsDefined "${varName}" "${keyName}"
+    local varName_="$1"
+    local keyName_="$2"
+    local expectedValue_="$3"
+    assertHashKeyIsDefined "${varName_}" "${keyName_}"
 
-    local actualValue; actualValue=${ eval echo \$"{${varName}[${keyName}]}"; } # complexity required to use variables for var and key
-    [[ ${actualValue} == "${expectedValue}" ]] || fail "${varName}[${keyName}]=${actualValue}, expected '${expectedValue}"
+    local actualValue_; actualValue_=${ eval echo \$"{${varName_}[${keyName_}]}"; } # complexity required to use variables for var and key
+    [[ ${actualValue_} == "${expectedValue_}" ]] || fail "${varName_}[${keyName_}]=${actualValue_}, expected '${expectedValue_}"
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -409,11 +400,11 @@ assertHashValue() {
 #   path (string)          Name of the directory to prepend.
 #   pathVariable (string)  Name of the colon-separated path variable (default: PATH).
 
-prependPath () {
-    local path="$1"
-    local pathVariable=${2:-PATH}
-    removePath "${path}" ${pathVariable}
-    declare -gx ${pathVariable}="${path}${!pathVariable:+:${!pathVariable}}"
+prependPath() {
+    local path_="$1"
+    local pathVariable_=${2:-PATH}
+    removePath "${path_}" ${pathVariable_}
+    declare -gx ${pathVariable_}="${path_}${!pathVariable_:+:${!pathVariable_}}"
 }
 
 # ◇ Append a directory to a PATH-style variable, removing any existing occurrence first.
@@ -423,11 +414,11 @@ prependPath () {
 #   path (string)          Name of directory to append.
 #   pathVariable (string)  Name of the colon-separated path variable (default: PATH).
 
-appendPath () {
-    local path="$1"
-    local pathVariable=${2:-PATH}
-    removePath "${path}" ${pathVariable}
-    declare -gx  ${pathVariable}="${!pathVariable:+${!pathVariable}:}${path}"
+appendPath() {
+    local path_="$1"
+    local pathVariable_=${2:-PATH}
+    removePath "${path_}" ${pathVariable_}
+    declare -gx  ${pathVariable_}="${!pathVariable_:+${!pathVariable_}:}${path_}"
 }
 
 # ◇ Remove all occurrences of a directory from a colon-separated path variable.
@@ -437,21 +428,20 @@ appendPath () {
 #   removePath (string)    Directory path to remove.
 #   pathVariable (string)  Name of the path variable to modify (default: PATH). [R/W]
 
-removePath () {
-    local removePath="$1"
-    local pathVariable=${2:-PATH}
-    local dir newPath paths
-    IFS=':' read -ra paths <<< "${!pathVariable}"
+removePath() {
+    local pathVariable_=${2:-PATH}
+    local dir_ newPath_ paths_
+    IFS=':' read -ra paths_ <<< "${!pathVariable_}"
 
     shopt -s nocasematch
-    for dir in "${paths[@]}" ; do
-        if [[ "${dir}" != "${removePath}" ]] ; then
-            newPath="${newPath:+${newPath}:}${dir}"
+    for dir_ in "${paths_[@]}" ; do
+        if [[ "${dir_}" != "$1" ]] ; then
+            newPath_="${newPath_:+${newPath_}:}${dir_}"
         fi
     done
     shopt -u nocasematch
 
-    declare -gx  ${pathVariable}="${newPath}"
+    declare -gx  ${pathVariable_}="${newPath_}"
 }
 
 # ◇ Print a PATH-style variable with each directory on its own numbered line.
@@ -461,14 +451,14 @@ removePath () {
 #   pathVariable (string)  Name of the colon-separated path variable to display (default: PATH).
 
 printPath() {
-    local pathVariable=${1:-PATH}
-    if [[ -n ${!pathVariable} ]]; then
+    local pathVariable_=${1:-PATH}
+    if [[ -n ${!pathVariable_} ]]; then
         echo
-        echo "${pathVariable} search order:"
-        echo ${PATH} | tr ':' '\n' | nl
+        echo "${pathVariable_} search order:"
+        echo "${!pathVariable_}" | tr ':' '\n' | nl
         echo
     else
-        echo "'${pathVariable}' is not defined"
+        echo "'${pathVariable_}' is not defined"
     fi
 }
 
