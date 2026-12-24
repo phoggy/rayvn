@@ -58,26 +58,26 @@ _init_rayvn_namespace() {
 }
 
 _collectNamespaceProjects() {
-    local -n _nsProjectsRef="$1"
+    local -n projectsRef_="$1"
     local key
     for key in "${!_rayvnProjects[@]}"; do
         [[ "${key}" == *"${_projectRootSuffix}" ]] || continue
-        _nsProjectsRef+=("${key%${_projectRootSuffix}}")
+        projectsRef_+=("${key%${_projectRootSuffix}}")
     done
 }
 
 _collectNamespaceFunctions() {
     local file="$1" qualifiedName="$2"
-    local -n _nsFuncMapRef="$3"
+    local -n funcMapRef_="$3"
     local name
 
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
-        if [[ -v _nsFuncMapRef["${name}"] ]]; then
-            [[ " ${_nsFuncMapRef["${name}"]} " == *" ${qualifiedName} "* ]] || \
-                _nsFuncMapRef["${name}"]+=" ${qualifiedName}"
+        if [[ -v funcMapRef_["${name}"] ]]; then
+            [[ " ${funcMapRef_["${name}"]} " == *" ${qualifiedName} "* ]] || \
+                funcMapRef_["${name}"]+=" ${qualifiedName}"
         else
-            _nsFuncMapRef["${name}"]="${qualifiedName}"
+            funcMapRef_["${name}"]="${qualifiedName}"
         fi
     done < <(gawk '
         /namespace-skip-start/ { skip=1; next }
@@ -98,16 +98,16 @@ _collectNamespaceFunctions() {
 
 _collectNamespaceGlobals() {
     local file="$1" qualifiedName="$2"
-    local -n _nsVarMapRef="$3"
+    local -n varMapRef_="$3"
     local name
 
     while IFS= read -r name; do
         [[ -n "${name}" ]] || continue
-        if [[ -v _nsVarMapRef["${name}"] ]]; then
-            [[ " ${_nsVarMapRef["${name}"]} " == *" ${qualifiedName} "* ]] || \
-                _nsVarMapRef["${name}"]+=" ${qualifiedName}"
+        if [[ -v varMapRef_["${name}"] ]]; then
+            [[ " ${varMapRef_["${name}"]} " == *" ${qualifiedName} "* ]] || \
+                varMapRef_["${name}"]+=" ${qualifiedName}"
         else
-            _nsVarMapRef["${name}"]="${qualifiedName}"
+            varMapRef_["${name}"]="${qualifiedName}"
         fi
     done < <(gawk '
         /namespace-skip-start/ { skip=1; next }
@@ -125,15 +125,15 @@ _collectNamespaceGlobals() {
 }
 
 _reportNamespaceCollisions() {
-    local -n _nsColMapRef="$1"
+    local -n colMapRef_="$1"
     local type="$2"
-    local -n _nsCountRef="$3"
+    local -n countRef_="$3"
     local name sources
     local -a srcArray=()
     local -i headerPrinted=0
 
-    for name in "${!_nsColMapRef[@]}"; do
-        sources="${_nsColMapRef[${name}]}"
+    for name in "${!colMapRef_[@]}"; do
+        sources="${colMapRef_[${name}]}"
         read -ra srcArray <<< "${sources}"
         (( ${#srcArray[@]} > 1 )) || continue
         if (( !headerPrinted )); then
@@ -141,6 +141,6 @@ _reportNamespaceCollisions() {
             headerPrinted=1
         fi
         show bold "  ${name}" glue ':' dim " ${sources}"
-        (( _nsCountRef++ ))
+        (( countRef_++ ))
     done
 }

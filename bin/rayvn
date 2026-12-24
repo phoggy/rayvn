@@ -240,12 +240,12 @@ resolveProjects() {
 
 addIfRayvnProject() {
     local name="$1"
-    local -n _airpProjectsRef=$2
-    addIfRayvnExecutable "${name}" _airpProjectsRef && return 0
+    local -n projectsRef_=$2
+    addIfRayvnExecutable "${name}" projectsRef_ && return 0
     loadListedProjects
     [[ -v _listedProjects[${name}] ]] || return 1
     _addRayvnProject "${name}" "${_listedProjects[${name}]}"
-    _airpProjectsRef+=("${name}")
+    projectsRef_+=("${name}")
 }
 
 # Resolves _args to targets: a project name; PROJECT/NAME, registering the project; or a bare NAME, which is not a
@@ -254,8 +254,8 @@ addIfRayvnProject() {
 # Args: targetsRef projectsRef
 
 resolveTargets() {
-    local -n _rtTargetsRef=$1
-    local -n _rtProjectsRef=$2
+    local -n targetsRef_=$1
+    local -n projectsRef_=$2
     local arg project current=''
     local -a found=()
     for arg in "${_args[@]}"; do
@@ -276,12 +276,12 @@ resolveTargets() {
             project="${current}"
             arg="${current}/${arg}"
         fi
-        memberOf "${project}" _rtProjectsRef || _rtProjectsRef+=("${project}")
-        _rtTargetsRef+=("${arg}")
+        memberOf "${project}" projectsRef_ || projectsRef_+=("${project}")
+        targetsRef_+=("${arg}")
     done
-    if (( ! ${#_rtTargetsRef[@]} )); then
-        detectCurrentProject _rtProjectsRef
-        _rtTargetsRef=("${_rtProjectsRef[@]}")
+    if (( ! ${#targetsRef_[@]} )); then
+        detectCurrentProject projectsRef_
+        targetsRef_=("${projectsRef_[@]}")
     fi
 }
 
@@ -478,7 +478,7 @@ functionsCmd() {
 
 findLibraries() {
     local library="$1"
-    local -n _flQualifiedRef=$2
+    local -n qualifiedRef_=$2
     local -a libraries=() found=() projects=()
     local project
     loadListedProjects
@@ -490,7 +490,7 @@ findLibraries() {
     done
     (( ${#found[@]} )) || fail "No library named" bold literal "${library}" error "in any rayvn project."
     mapfile -t found < <(printf '%s\n' "${found[@]}" | sort)
-    _flQualifiedRef+=("${found[@]}")
+    qualifiedRef_+=("${found[@]}")
 }
 
 testCmd() {
@@ -1153,13 +1153,13 @@ templatePath() {
     local -n _pathRef=$2
     local directive; directive="${ grep -m1 '^# rayvn:new ' "${templateFile}"; }" ||
         fail "no '# rayvn:new PATH' line, saying where to create the file, in" path "${templateFile}"
-    local _tpPath="${directive#\# rayvn:new }" # not path, which a caller may name as pathRef
-    _tpPath="${_tpPath//\$\{newName\}/"${name}"}"
-    [[ -n ${_tpPath} && ${_tpPath} != /* && ${_tpPath} != *..* ]] ||
-        fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "must be within the project:" path "${_tpPath}"
-    [[ ${_tpPath} != *'${'* ]] ||
-        fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "can only use \${newName}:" path "${_tpPath}"
-    _pathRef="${_tpPath}"
+    local path_="${directive#\# rayvn:new }" # not path, which a caller may name as pathRef
+    path_="${path_//\$\{newName\}/"${name}"}"
+    [[ -n ${path_} && ${path_} != /* && ${path_} != *..* ]] ||
+        fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "must be within the project:" path "${path_}"
+    [[ ${path_} != *'${'* ]] ||
+        fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "can only use \${newName}:" path "${path_}"
+    _pathRef="${path_}"
 }
 
 # Creates PATH in the project from a template from another project, leaving out its '# rayvn:new' line. The

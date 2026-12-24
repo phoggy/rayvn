@@ -950,14 +950,14 @@ _collectLibFiles() {
 # Args: projectName projectRoot pagesDir libFilesRef
 _excludePagesLibraries() {
     local projectName="$1" projectRoot="$2" pagesDir="$3"
-    local -n _eplFilesRef=$4
+    local -n filesRef_=$4
     local pkgFile="${projectRoot}/rayvn.pkg"
     [[ -f ${pkgFile} ]] || return 0
     local -a excluded=()
     mapfile -t excluded < <( ( unset pagesExclude; sourceConfigFile "${pkgFile}"; printf '%s\n' "${pagesExclude[@]}" ) )
     local library file name page
     local -a kept=()
-    for file in "${_eplFilesRef[@]}"; do
+    for file in "${filesRef_[@]}"; do
         _libFileNames "${file}" name library
         if [[ ${name} == "${projectName}" ]] && memberOf "${library}" excluded; then
             page="${pagesDir}/api/${projectName}-${library}.md"
@@ -969,7 +969,7 @@ _excludePagesLibraries() {
         fi
         kept+=("${file}")
     done
-    _eplFilesRef=("${kept[@]}")
+    filesRef_=("${kept[@]}")
 }
 
 # Runs the project's pagesHook, if its rayvn.pkg sets one: an executable, relative to the project root, that generates
@@ -1015,12 +1015,12 @@ _getDocsWorktree() {
 
 _libFileNames() {
     local libFile="$1"
-    local -n _lfnProjectRef=$2
-    local -n _lfnLibraryRef=$3
+    local -n projectRef_=$2
+    local -n libraryRef_=$3
     local projectDir="${libFile%/*/*}"
-    _lfnProjectRef="${projectDir##*/}"
-    _lfnLibraryRef="${libFile##*/}"
-    _lfnLibraryRef="${_lfnLibraryRef%.sh}"
+    projectRef_="${projectDir##*/}"
+    libraryRef_="${libFile##*/}"
+    libraryRef_="${libraryRef_%.sh}"
 }
 
 _generateIndex() {
@@ -1249,8 +1249,8 @@ _renderDocMarkdown() {
 # rendered as code.
 # Args: linesRef outputRef signatureName
 _appendDocTableRows() {
-    local -n _dtrLinesRef="$1"
-    local -n _dtrOutRef="$2"
+    local -n rowLinesRef_="$1"
+    local -n tableRef_="$2"
     local signatureName="$3"
     local parenTypePattern='^([^(]*)\(([^)]+)\)[[:space:]]+(.*)'
     local optionPattern='^(-[^ ]*( [^ ]+)*)[[:space:]]{2,}(.*)$'
@@ -1258,7 +1258,7 @@ _appendDocTableRows() {
     local -a names=() descs=() isCode=()
     local l argName rest metavar typeWord remaining last i
 
-    for l in "${_dtrLinesRef[@]}"; do
+    for l in "${rowLinesRef_[@]}"; do
         l="${l#  }"
         [[ -z "${l// }" ]] && continue
         if [[ "${l}" == [[:space:]]* ]]; then
@@ -1296,12 +1296,12 @@ _appendDocTableRows() {
         fi
     done
 
-    _dtrOutRef+=('| | |' '|---|---|')
+    tableRef_+=('| | |' '|---|---|')
     for (( i = 0; i < ${#names[@]}; i++ )); do
         if (( isCode[i] )); then
-            _dtrOutRef+=("| ${names[i]} | \`${descs[i]}\` |")
+            tableRef_+=("| ${names[i]} | \`${descs[i]}\` |")
         else
-            _dtrOutRef+=("| ${names[i]} | ${ _tableCellText "${descs[i]}"; } |")
+            tableRef_+=("| ${names[i]} | ${ _tableCellText "${descs[i]}"; } |")
         fi
     done
 }
@@ -1311,18 +1311,18 @@ _appendDocTableRows() {
 
 _flushDocSection() {
     local section="$1"
-    local -n _fdsLinesRef="$2"
-    local -n _fdsOutRef="$3"
+    local -n linesRef_="$2"
+    local -n outRef_="$3"
     local sectionTitle="${section,,}"
 
-    _fdsOutRef+=("" "*${sectionTitle}*" "")
+    outRef_+=("" "*${sectionTitle}*" "")
 
     case "${section}" in
         USAGE)
             # First non-blank line is the call signature; remaining non-blank lines are options/params
             local signature='' l
             local -a optionLines=()
-            for l in "${_fdsLinesRef[@]}"; do
+            for l in "${linesRef_[@]}"; do
                 l="${l#  }"
                 [[ -z "${l}" ]] && continue
                 if [[ -z "${signature}" ]]; then
@@ -1331,44 +1331,44 @@ _flushDocSection() {
                     optionLines+=("${l}")
                 fi
             done
-            [[ -n "${signature}" ]] && _fdsOutRef+=("\`${signature}\`" '{: .usage-signature}' "")
-            _appendDocTableRows optionLines _fdsOutRef "${signature%% *}"
-            _fdsOutRef+=('{: .usage-table}')
+            [[ -n "${signature}" ]] && outRef_+=("\`${signature}\`" '{: .usage-signature}' "")
+            _appendDocTableRows optionLines outRef_ "${signature%% *}"
+            outRef_+=('{: .usage-table}')
             ;;
         EXAMPLE)
-            _fdsOutRef+=('```bash')
+            outRef_+=('```bash')
             local l hasContent=0
             local -a pendingBlanks=()
-            for l in "${_fdsLinesRef[@]}"; do
+            for l in "${linesRef_[@]}"; do
                 l="${l#  }"
                 if [[ -z "${l}" ]]; then
                     (( hasContent )) && pendingBlanks+=("")
                 else
                     if (( ${#pendingBlanks[@]} )); then
-                        _fdsOutRef+=("${pendingBlanks[@]}")
+                        outRef_+=("${pendingBlanks[@]}")
                         pendingBlanks=()
                     fi
                     hasContent=1
-                    _fdsOutRef+=("${l}")
+                    outRef_+=("${l}")
                 fi
             done
-            _fdsOutRef+=('```')
+            outRef_+=('```')
             ;;
         NOTES)
             local l
-            for l in "${_fdsLinesRef[@]}"; do
-                _fdsOutRef+=("${l#  }")
+            for l in "${linesRef_[@]}"; do
+                outRef_+=("${l#  }")
             done
             ;;
         ARGS|RETURNS|"ENV VARS"*)
-            _appendDocTableRows _fdsLinesRef _fdsOutRef ''
-            _fdsOutRef+=('{: .args-table}')
+            _appendDocTableRows linesRef_ outRef_ ''
+            outRef_+=('{: .args-table}')
             ;;
         *)
             local l
-            for l in "${_fdsLinesRef[@]}"; do
+            for l in "${linesRef_[@]}"; do
                 [[ -z "${l}" ]] && continue
-                _fdsOutRef+=("${ _wrapCodeInBackticks "${l#  }"; }")
+                outRef_+=("${ _wrapCodeInBackticks "${l#  }"; }")
             done
             ;;
     esac
@@ -1457,9 +1457,9 @@ _tableCellText() {
 # the given boundary character for one at the start, is whitespace, '(' or '['. Avoids a process per table cell.
 
 _wrapOptionNames() {
-    local -n _wonTextRef=$1
+    local -n textRef_=$1
     local boundary="$2"
-    local rest="${_wonTextRef}" result='' match before
+    local rest="${textRef_}" result='' match before
     local optionPattern='--?[a-zA-Z][a-zA-Z0-9-]*' boundaryPattern='^[[:space:](\[]$'
     while [[ ${rest} =~ ${optionPattern} ]]; do
         match="${BASH_REMATCH[0]}"
@@ -1473,7 +1473,7 @@ _wrapOptionNames() {
         boundary="${match: -1}"
         rest="${rest#*"${match}"}"
     done
-    _wonTextRef="${result}${rest}"
+    textRef_="${result}${rest}"
 }
 
 # Wrap bash code patterns in backticks to avoid markdown rendering issues
@@ -1491,15 +1491,15 @@ _wrapCodeInBackticks() {
 # without starting a process. The first occurrence of the matched text is where the leftmost match starts.
 
 _wrapMatchesInBackticks() {
-    local -n _wmbTextRef=$1
+    local -n textRef_=$1
     local regex="$2"
-    local rest="${_wmbTextRef}" result='' match
+    local rest="${textRef_}" result='' match
     while [[ ${rest} =~ ${regex} ]]; do
         match="${BASH_REMATCH[0]}"
         result+="${rest%%"${match}"*}\`${match}\`"
         rest="${rest#*"${match}"}"
     done
-    _wmbTextRef="${result}${rest}"
+    textRef_="${result}${rest}"
 }
 
 # Parse library descriptions, ordering, and categories from the home page's library table.
@@ -1796,7 +1796,7 @@ _refreshProjectCliPage() {
 # Args: project binary pageLinesRef
 _addMissingCliCommands() {
     local project="$1" binary="$2"
-    local -n _amcLinesRef=$3
+    local -n linesRef_=$3
     local -a commands=() missing=()
     # lint-skip-start (gawk program)
     mapfile -t commands < <(gawk '/^declare -gA cliSpec=\(/ { on = 1; next } on && /^\)/ { exit }
@@ -1806,7 +1806,7 @@ _addMissingCliCommands() {
 
     local -A documented=()
     local line command
-    for line in "${_amcLinesRef[@]}"; do
+    for line in "${linesRef_[@]}"; do
         [[ ${line} =~ ^'### '"${project}"' '([a-z][a-z -]*)$ ]] && documented["${BASH_REMATCH[1]}"]=1
     done
     for command in "${commands[@]}"; do
@@ -1820,15 +1820,15 @@ _addMissingCliCommands() {
 
     # Insert at the end of '## Other Commands', or add that section before '## Recovery' (or at the end)
 
-    local -i i at=${#_amcLinesRef[@]} other=-1
-    for (( i = 0; i < ${#_amcLinesRef[@]}; i++ )); do
-        [[ ${_amcLinesRef[i]} == '## Other Commands' ]] && other=i
+    local -i i at=${#linesRef_[@]} other=-1
+    for (( i = 0; i < ${#linesRef_[@]}; i++ )); do
+        [[ ${linesRef_[i]} == '## Other Commands' ]] && other=i
     done
-    for (( i = other + 1; i < ${#_amcLinesRef[@]}; i++ )); do
+    for (( i = other + 1; i < ${#linesRef_[@]}; i++ )); do
         if (( other >= 0 )); then
-            [[ ${_amcLinesRef[i]} == '## '* ]] && { at=i; break; }
+            [[ ${linesRef_[i]} == '## '* ]] && { at=i; break; }
         else
-            [[ ${_amcLinesRef[i]} == '## Recovery' ]] && { at=i; break; }
+            [[ ${linesRef_[i]} == '## Recovery' ]] && { at=i; break; }
         fi
     done
     local -a added=()
@@ -1837,7 +1837,7 @@ _addMissingCliCommands() {
         added+=("### ${project} ${command}" '' '```' '```' '')
         show "Added" bold "${project} ${command}" "to the CLI page, under Other Commands: move it to where it belongs."
     done
-    _amcLinesRef=("${_amcLinesRef[@]:0:${at}}" "${added[@]}" "${_amcLinesRef[@]:${at}}")
+    linesRef_=("${linesRef_[@]:0:${at}}" "${added[@]}" "${linesRef_[@]:${at}}")
 }
 
 # Outputs the --help of a command line, e.g. 'valt archive create', run with the given binary, as plain text, with the
@@ -2262,7 +2262,7 @@ _refreshCliHelpBlocks() {
 
 # Parse command names from rayvn --help into the named array.
 _parseCliCommands() {
-    local -n _pccResultRef=$1
+    local -n resultRef_=$1
     local helpText; helpText=${ rayvn --help 2>&1; }
     helpText=${ stripAnsi "${helpText}"; }
 
@@ -2271,7 +2271,7 @@ _parseCliCommands() {
         [[ "${line}" =~ ^Commands ]] && { inCommands=1; continue; }
         [[ "${line}" =~ ^Options ]] && inCommands=0
         if (( inCommands )) && [[ "${line}" =~ ^[[:space:]]+([a-z][a-z-]*) ]]; then
-            _pccResultRef+=("${BASH_REMATCH[1]}")
+            resultRef_+=("${BASH_REMATCH[1]}")
         fi
     done <<< "${helpText}"
 }
@@ -2369,22 +2369,22 @@ _addCliTableRows() {
 # process per string is slow.
 
 _hashStrings() {
-    local -n _hsStringsRef=$1
-    local -n _hsHashesRef=$2
-    _hsHashesRef=()
-    (( ${#_hsStringsRef[@]} )) || return 0
+    local -n stringsRef_=$1
+    local -n hashesRef_=$2
+    hashesRef_=()
+    (( ${#stringsRef_[@]} )) || return 0
     local dir; dir="${ makeTempDir; }"
     local -a files=()
     local i
-    for (( i = 0; i < ${#_hsStringsRef[@]}; i++ )); do
-        printf '%s' "${_hsStringsRef[${i}]}" > "${dir}/${i}" || fail
+    for (( i = 0; i < ${#stringsRef_[@]}; i++ )); do
+        printf '%s' "${stringsRef_[${i}]}" > "${dir}/${i}" || fail
         files+=("${dir}/${i}")
     done
     local hash file
     while read -r hash file; do
-        _hsHashesRef+=("${hash:0:16}")
+        hashesRef_+=("${hash:0:16}")
     done < <( "${_idxHashCommand[@]}" "${files[@]}" ) || fail
-    (( ${#_hsHashesRef[@]} == ${#_hsStringsRef[@]} )) || fail "hashing failed"
+    (( ${#hashesRef_[@]} == ${#stringsRef_[@]} )) || fail "hashing failed"
     rm -rf "${dir}"
 }
 

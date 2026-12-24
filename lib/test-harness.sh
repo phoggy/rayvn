@@ -317,21 +317,21 @@ _collectProjectTestTasks() {
 # Sets the tool name and optional description via namerefs. Returns 0 if found.
 _findTestRequires() {
     local file="$1"
-    local -n _ftrToolRef="$2"
-    local -n _ftrDescRef="$3"
+    local -n toolRef_="$2"
+    local -n descRef_="$3"
     local line
     local lineCount=0
     while IFS= read -r line; do
         (( lineCount += 1 ))
         (( lineCount > 30 )) && break
         if [[ "${line}" =~ ^#[[:space:]]*REQUIRES:[[:space:]]*([^[:space:]]+)[[:space:]]*(.*)?$ ]]; then
-            _ftrToolRef="${BASH_REMATCH[1]}"
-            _ftrDescRef="${BASH_REMATCH[2]}"
+            toolRef_="${BASH_REMATCH[1]}"
+            descRef_="${BASH_REMATCH[2]}"
             return 0
         fi
     done < "${file}"
-    _ftrToolRef=''
-    _ftrDescRef=''
+    toolRef_=''
+    descRef_=''
     return 1
 }
 
@@ -884,13 +884,13 @@ _withTestTimeLimit() {
 
 # Sets the named array to a process's id and those of all of its descendants. Args: pid treeRef
 _processTree() {
-    local -n _ptTreeRef=$2
+    local -n treeRef_=$2
     local -a pending=("$1")
     local pid child
     while (( ${#pending[@]} )); do
         pid=${pending[0]}
         pending=("${pending[@]:1}")
-        _ptTreeRef+=("${pid}")
+        treeRef_+=("${pid}")
         for child in ${ pgrep -P "${pid}" 2> /dev/null; }; do
             pending+=("${child}")
         done
@@ -907,7 +907,7 @@ _processTree() {
 # tests protect with a passphrase through age's batchpass plugin (as valt does) use a low scrypt work factor: at age's
 # default each unlock takes about a third of a second, which made tests that unlock keys hundreds of times too slow.
 _testHomeEnv() {
-    local -n _theEnvRef=$1
+    local -n envRef_=$1
     local home; home=${ makeTempDir test-home-XXXXXX; } || fail
     local themeFile="${_rayvnConfigDir}/current.theme" # as _init_theme names it (which runs only once colors are used)
     ensureDir "${home}/.config/rayvn"
@@ -918,7 +918,7 @@ _testHomeEnv() {
             -c "source rayvn.up 'rayvn/core' && show 'theme'" &> /dev/null
         [[ -f ${home}/.config/rayvn/current.theme ]] || fail "could not set the default theme for tests"
     fi
-    _theEnvRef+=(HOME="${home}" rayvnTest_RealHome="${HOME}"
+    envRef_+=(HOME="${home}" rayvnTest_RealHome="${HOME}"
                  XDG_CONFIG_HOME="${home}/.config" XDG_DATA_HOME="${home}/.local/share"
                  XDG_STATE_HOME="${home}/.local/state" XDG_CACHE_HOME="${home}/.cache"
                  GIT_AUTHOR_NAME='rayvn test' GIT_AUTHOR_EMAIL='test@example.com'

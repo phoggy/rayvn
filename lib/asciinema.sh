@@ -597,10 +597,10 @@ _asciinemaSendKey() {
 # Args: envArrayName
 
 _asciinemaSpawnEnv() {
-    local -n _aseEnvsRef=$1
-    (( ${#_aseEnvsRef[@]} )) || return 0
+    local -n envsRef_=$1
+    (( ${#envsRef_[@]} )) || return 0
     printf 'env'
-    printf ' {%s}' "${_aseEnvsRef[@]}"
+    printf ' {%s}' "${envsRef_[@]}"
     printf ' '
 }
 

@@ -160,7 +160,7 @@ _loadSecret() {
 
 _captureOAuthCode() {
     local port="$1" state="$2"
-    local -n _cocResultRef=$3
+    local -n resultRef_=$3
     local html request failures=0
     html="${ _oAuthSuccessHtml; }"
     local length; length="${ printf '%s' "${html}" | wc -c; }"
@@ -182,7 +182,7 @@ _captureOAuthCode() {
         [[ ${params[state]} == "${state}" ]] || continue
         [[ -z ${params[error]} ]] || fail "authorization was refused:" literal "${params[error]}"
         [[ -n ${params[code]} ]] || continue
-        _cocResultRef="${params[code]}"
+        resultRef_="${params[code]}"
         return 0
     done
 }
@@ -198,14 +198,14 @@ _answerOneRequest() {
 
 _parseOAuthCallback() {
     local requestLine="${1%%$'\n'*}" query pair
-    local -n _pocParamsRef=$2
-    _pocParamsRef=()
+    local -n paramsRef_=$2
+    paramsRef_=()
     [[ ${requestLine} =~ ^GET\ [^?\ ]*\?([^\ ]+)\ HTTP/ ]] || return 1
     local pairs; IFS='&' read -r -a pairs <<< "${BASH_REMATCH[1]}"
     for pair in "${pairs[@]}"; do
         [[ ${pair} == ?*=* ]] || continue
         _urlDecode "${pair#*=}" query
-        _pocParamsRef["${pair%%=*}"]="${query}"
+        paramsRef_["${pair%%=*}"]="${query}"
     done
     return 0
 }
@@ -218,34 +218,34 @@ _uriEncode() {
 
 _urlDecode() {
     local text="${1//+/ }"
-    local -n _udResultRef=$2
+    local -n resultRef_=$2
     local invalid='%($|[^0-9a-fA-F]|[0-9a-fA-F]($|[^0-9a-fA-F]))' # a % without two hex digits
     [[ ${text} =~ ${invalid} ]] && text=''
     text="${text//\\/\\\\}"
-    printf -v _udResultRef '%b' "${text//%/\\x}"
+    printf -v resultRef_ '%b' "${text//%/\\x}"
 }
 
 # Sets the named var to names and values encoded as a URL's query or a form. Args: resultRef [name value]...
 
 _encodeParams() {
-    local -n _epResultRef=$1
-    local _epEncoded _epValue
+    local -n resultRef_=$1
+    local encoded_ value_
     shift
-    _epEncoded=''
+    encoded_=''
     while (( $# )); do
-        captureSecret _epValue _uriEncode "$2" || fail
-        _epEncoded+="${_epEncoded:+&}$1=${_epValue}"
+        captureSecret value_ _uriEncode "$2" || fail
+        encoded_+="${encoded_:+&}$1=${value_}"
         shift 2
     done
-    _epResultRef="${_epEncoded}"
+    resultRef_="${encoded_}"
 }
 
 # Sets the named var to 43 random characters that need no encoding in a URL
 
 _randomUrlText() {
-    local -n _rutResultRef=$1
-    captureSecret _rutResultRef _randomBase64Url
-    (( ${#_rutResultRef} == 43 )) || fail "could not get random data"
+    local -n resultRef_=$1
+    captureSecret resultRef_ _randomBase64Url
+    (( ${#resultRef_} == 43 )) || fail "could not get random data"
 }
 
 _randomBase64Url() {
@@ -275,7 +275,7 @@ _oAuthChallenge() {
 # on standard input, so that no secret is in the arguments of a process. Args: resultRef url what [name value]...
 
 _requestOAuthToken() {
-    local -n _rotResultRef=$1
+    local -n resultRef_=$1
     local url="$2" what="$3" body response errorText accessToken expiresIn
     _encodeParams body "${@:4}"
     captureSecret response _postForm "${url}" "${body}" ||
@@ -296,7 +296,7 @@ _requestOAuthToken() {
     [[ ${expiresIn} =~ ^[0-9]{1,10}$ ]] || fail "OAuth token ${what} failed: the response has no valid expiry"
 
     local expires; expires=$(( ${ date +%s; } + 10#${expiresIn} ))
-    captureSecret _rotResultRef _jsonValue "${response}" ". + {expiration_timestamp: ${expires}}" || fail
+    captureSecret resultRef_ _jsonValue "${response}" ". + {expiration_timestamp: ${expires}}" || fail
 }
 
 _postForm() {

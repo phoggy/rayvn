@@ -266,10 +266,10 @@ _init_rayvn_lint() {
 
 _lintProject() {
     local project=$1
-    local -n _lintProjectTotalRef=$2
-    local -n _lintProjectFixableRef=$3
+    local -n totalRef_=$2
+    local -n fixableRef_=$3
     local fixMode="${4:-}"
-    local -n _lintProjectFilesRef=$5 # the files to lint; all of the project's when empty
+    local -n filesRef_=$5 # the files to lint; all of the project's when empty
     local projectRoot="${_rayvnProjects[${project}::project]}"
 
     [[ -n "${projectRoot}" ]] || fail "project not registered: ${project}"
@@ -277,7 +277,7 @@ _lintProject() {
     echo
     showHeader "project ${project}" "linting bash source files"
 
-    local -a sourceFiles=("${_lintProjectFilesRef[@]}")
+    local -a sourceFiles=("${filesRef_[@]}")
     (( ${#sourceFiles[@]} )) || _collectLintFiles "${projectRoot}" sourceFiles
 
     if (( ${#sourceFiles[@]} == 0 )); then
@@ -293,8 +293,8 @@ _lintProject() {
         _lintFile "${file}" "${projectRoot}" projectIssues projectFixable "${fixMode}"
     done
 
-    (( _lintProjectTotalRef += projectIssues ))
-    (( _lintProjectFixableRef += projectFixable ))
+    (( totalRef_ += projectIssues ))
+    (( fixableRef_ += projectFixable ))
 }
 
 _collectLintFiles() {
@@ -336,8 +336,8 @@ _lintTargetFile() {
 _lintFile() {
     local file=$1
     local projectRoot=$2
-    local -n _lintFileIssuesRef=$3
-    local -n _lintFileFixableRef=$4
+    local -n issuesRef_=$3
+    local -n fixableRef_=$4
     local fixMode="${5:-}"
     local relPath="${file#${projectRoot}/}"
     local -a findings=()
@@ -346,7 +346,7 @@ _lintFile() {
     [[ "${shebang}" == '#!'* && "${shebang}" != *bash* ]] && { show bold "  ${relPath}" dim " (skipped: not bash)"; return 0; }
 
     if ! bash -n "${file}" 2> /dev/null; then
-        (( _lintFileIssuesRef += 1 ))
+        (( issuesRef_ += 1 ))
         show bold "  ${relPath}" "${errorCrossMark}" error " syntax error (skipping lint)" nl
         echo
         return 0
@@ -372,7 +372,7 @@ _lintFile() {
         done
         echo
         if (( ${#fixes[@]} == 0 )); then
-            (( _lintFileIssuesRef += count ))
+            (( issuesRef_ += count ))
             return 0
         fi
 
@@ -410,8 +410,8 @@ _lintFile() {
     if (( count == 0 )); then
         show bold "  ${relPath}" "${successCheckMark}" success " (fixed)"
     else
-        (( _lintFileIssuesRef += count ))
-        (( _lintFileFixableRef += ${#fixes[@]} ))
+        (( issuesRef_ += count ))
+        (( fixableRef_ += ${#fixes[@]} ))
         if [[ "${fixMode}" == fix || "${fixMode}" == ask ]]; then
             show bold "  ${relPath}" "${errorCrossMark}" error "${count} remaining" nl
         else
@@ -427,13 +427,13 @@ _lintFile() {
 
 _preprocessLintFile() {
     local file=$1
-    local -n _preprocessResultRef=$2
+    local -n resultRef_=$2
 
-    local _ppFile="${file}"
-    local _ppFilteredFile; _ppFilteredFile=${ makeTempFile; }
+    local file_="${file}"
+    local filteredFile_; filteredFile_=${ makeTempFile; }
     gawk '/# lint-skip-start/{skip=1; print ""; next} /# lint-skip-end/{skip=0; print ""; next} skip{print ""; next} {print}' \
-        "${file}" > "${_ppFilteredFile}"
-    [[ -s "${_ppFilteredFile}" ]] && _ppFile="${_ppFilteredFile}"
+        "${file}" > "${filteredFile_}"
+    [[ -s "${filteredFile_}" ]] && file_="${filteredFile_}"
 
     # Strip multi-line single-quoted string content (replace interior chars with spaces,
     # preserving line numbers) so checks don't fire on e.g. gawk programs or test fixtures
@@ -447,7 +447,7 @@ _preprocessLintFile() {
     # afresh (e.g. "${ echo "it's"; }"), so, like _lintSingleQuotedBlanker, it keeps a stack of the
     # open contexts: each with its closing char, whether it was opened in double quotes, and whether
     # it is a parameter expansion (${...}), which (unlike a command) keeps the double quotes around it.
-    local _ppStrippedFile; _ppStrippedFile=${ makeTempFile; }
+    local strippedFile_; strippedFile_=${ makeTempFile; }
     gawk 'function push(closer, isParam) { sp++; closers[sp] = closer; params[sp] = isParam; saved[sp] = dq }
     BEGIN { sq = 0; dq = 0; sp = 0 }
     {
@@ -479,28 +479,28 @@ _preprocessLintFile() {
             r = r c
         }
         print r
-    }' "${_ppFile}" > "${_ppStrippedFile}"
-    [[ -s "${_ppStrippedFile}" ]] && _ppFile="${_ppStrippedFile}"
+    }' "${file_}" > "${strippedFile_}"
+    [[ -s "${strippedFile_}" ]] && file_="${strippedFile_}"
 
-    _preprocessResultRef="${_ppFile}"
+    resultRef_="${file_}"
 }
 
 # Dispatch file-type-specific structure checks (lib vs executable).
 # Args: lintFile relPath findingsRef fixesRef originalFile projectRoot
 _lintStructureCheck() {
-    local _lscFile=$1
-    local _lscRelPath=$2
-    local -n _lscFindingsRef=$3
-    local -n _lscFixesRef=$4
-    local _lscOriginalFile=$5
-    local _lscProjectRoot=$6
+    local file_=$1
+    local relPath_=$2
+    local -n allFindingsRef_=$3
+    local -n fixesRef_=$4
+    local originalFile_=$5
+    local projectRoot_=$6
 
-    if [[ "${_lscRelPath}" == lib/* || "${_lscRelPath}" == plugins/* ]]; then
-        _lintLibStructure "${_lscFile}" _lscFindingsRef
-        _lintNameClashes "${_lscFile}" _lscFindingsRef
-    elif [[ "${_lscRelPath}" == bin/* || "${_lscRelPath}" == test/* || "${_lscRelPath}" == tests/* ]]; then
-        _lintExecStructure "${_lscFile}" _lscFindingsRef
-        _lintShadowedFunctions "${_lscOriginalFile}" "${_lscProjectRoot}" _lscFindingsRef
+    if [[ "${relPath_}" == lib/* || "${relPath_}" == plugins/* ]]; then
+        _lintLibStructure "${file_}" allFindingsRef_
+        _lintNameClashes "${file_}" allFindingsRef_
+    elif [[ "${relPath_}" == bin/* || "${relPath_}" == test/* || "${relPath_}" == tests/* ]]; then
+        _lintExecStructure "${file_}" allFindingsRef_
+        _lintShadowedFunctions "${originalFile_}" "${projectRoot_}" allFindingsRef_
     fi
 }
 
@@ -595,19 +595,19 @@ _lintNameClashes() {
 # source line and require calls). Reads the original file, since heredocs (e.g. a test's fake command) are skipped by
 # their delimiter word, which stripping strings would blank.
 _lintShadowedFunctions() {
-    local _lsfFile=$1
-    local _lsfProjectRoot=$2
-    local -n _lsfFindingsRef=$3
+    local file_=$1
+    local projectRoot_=$2
+    local -n findingsRef_=$3
     local -a defs=()
-    mapfile -t defs < <(gawk "${_lintScriptFunctionsScript}" "${_lsfFile}")
+    mapfile -t defs < <(gawk "${_lintScriptFunctionsScript}" "${file_}")
     (( ${#defs[@]} )) || return 0
 
     local -A projects=([rayvn]=1)
     local key project
     for key in "${!_rayvnProjects[@]}"; do
-        [[ ${key} == *::project && ${_rayvnProjects[${key}]} == "${_lsfProjectRoot}" ]] && projects[${key%::project}]=1
+        [[ ${key} == *::project && ${_rayvnProjects[${key}]} == "${projectRoot_}" ]] && projects[${key%::project}]=1
     done
-    for project in ${ grep -oE "['\"][a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+['\"]" "${_lsfFile}" | tr -d "'\"" | cut -d/ -f1 | sort -u; }; do
+    for project in ${ grep -oE "['\"][a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+['\"]" "${file_}" | tr -d "'\"" | cut -d/ -f1 | sort -u; }; do
         [[ -n ${_rayvnProjects[${project}::project]:-} ]] && projects[${project}]=1
     done
 
@@ -619,7 +619,7 @@ _lintShadowedFunctions() {
             _lintLoadLibraryFunctions "${project}"
             library="${_lintLibraryFunctions[${project}::${name}]:-}"
             [[ -n ${library} ]] || continue
-            _lsfFindingsRef+=("    line ${lineNum}  ${name}() is replaced by ${library}'s when rayvn.up loads it — rename it")
+            findingsRef_+=("    line ${lineNum}  ${name}() is replaced by ${library}'s when rayvn.up loads it — rename it")
             break
         done
     done
@@ -644,7 +644,7 @@ _lintLoadLibraryFunctions() {
 _lintParserDriftCheck() {
     local file=$1
     local relPath=$2
-    local -n _lintDriftFindingsRef=$3
+    local -n findingsRef_=$3
 
     # Test scripts generate parsers at runtime (or in fixtures); only bin/lib commit generated blocks
     [[ "${relPath}" == test/* || "${relPath}" == tests/* ]] && return 0
@@ -652,7 +652,7 @@ _lintParserDriftCheck() {
     require 'rayvn/args'
     if ! ( updateParser --check "${file}" ) > /dev/null 2>&1; then
         local lineNum; lineNum=${ grep -n '^ARGS_PARSER_BEGIN=' "${file}" | cut -d: -f1; }
-        _lintDriftFindingsRef+=("    line ${lineNum:-1}  generated parser or completions stale or missing — run 'rayvn args ${relPath}'")
+        findingsRef_+=("    line ${lineNum:-1}  generated parser or completions stale or missing — run 'rayvn args ${relPath}'")
     fi
 }
 
@@ -660,9 +660,9 @@ _lintParserDriftCheck() {
 # declarations, or variable assignments.  Such "open code" runs at source time
 # and almost certainly belongs inside a function or an executable instead.
 _lintLibStructure() {
-    local _llsFile=$1
-    local -n _llsFindingsRef=$2
-    local _llsScript='
+    local file_=$1
+    local -n findingsRef_=$2
+    local script_='
         NR == FNR { next }
         BEGIN { depth = 0; arrDepth = 0 }
         /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
@@ -710,16 +710,16 @@ _lintLibStructure() {
         lineNum="${match%%:*}"
         lineContent="${match#*:}"
         [[ "${lineContent}" =~ '#'[[:space:]]*'lint-ok' ]] && continue
-        _llsFindingsRef+=("    line ${lineNum}  open code in library — move inside a function")
-    done < <(gawk "${_llsScript}" "${_llsFile}" "${_llsFile}")
+        findingsRef_+=("    line ${lineNum}  open code in library — move inside a function")
+    done < <(gawk "${script_}" "${file_}" "${file_}")
 }
 
 # Executable check: flag any non-blank, non-comment line appearing after main "$@".
 # source rayvn.up and main "$@" must be the last statements in an executable.
 _lintExecStructure() {
-    local _lesFile=$1
-    local -n _lesFindingsRef=$2
-    local _lesScript='
+    local file_=$1
+    local -n findingsRef_=$2
+    local script_='
         NR == FNR {
             if (/^[[:space:]]*main[[:space:]]/) mainLine = NR
             next
@@ -733,53 +733,53 @@ _lintExecStructure() {
         lineNum="${match%%:*}"
         lineContent="${match#*:}"
         [[ "${lineContent}" =~ '#'[[:space:]]*'lint-ok' ]] && continue
-        _lesFindingsRef+=("    line ${lineNum}  code after main \"\$@\" — source rayvn.up and main must be last")
-    done < <(gawk "${_lesScript}" "${_lesFile}" "${_lesFile}")
+        findingsRef_+=("    line ${lineNum}  code after main \"\$@\" — source rayvn.up and main must be last")
+    done < <(gawk "${script_}" "${file_}" "${file_}")
 }
 
 _lintRunChecks() {
-    local _lintRunChecksFile=$1
-    local -n _lintRunChecksRef=$2
-    local -n _lintRunChecksFixRef=$3
+    local file_=$1
+    local -n allFindingsRef_=$2
+    local -n allFixesRef_=$3
 
-    _lintCheck --expands '(?<!\\)\$\{[1-9]\}'                 "${_lintRunChecksFile}" '${N} positional param with braces — use $N'         BRACED_POSITIONAL     _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck --expands '(?<!\\)\$\{[#@?!*]\}'               "${_lintRunChecksFile}" '${special} param with braces — use $# $@ $* $? $!'  BRACED_SPECIAL        _lintRunChecksRef _lintRunChecksFixRef
+    _lintCheck --expands '(?<!\\)\$\{[1-9]\}'                 "${file_}" '${N} positional param with braces — use $N'         BRACED_POSITIONAL     allFindingsRef_ allFixesRef_
+    _lintCheck --expands '(?<!\\)\$\{[#@?!*]\}'               "${file_}" '${special} param with braces — use $# $@ $* $? $!'  BRACED_SPECIAL        allFindingsRef_ allFixesRef_
     _lintCheck '^\s*set\s+(-[a-zA-Z]*[eu]|-o\s+pipefail)' \
-                                                    "${_lintRunChecksFile}" 'strict mode not allowed in rayvn scripts'            STRICT_MODE           _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck --expands '`'                                   "${_lintRunChecksFile}" 'backtick command substitution — use ${ cmd; }'       CMD_SUB               _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck --expands '(?<!\\)\$\([^(]'                    "${_lintRunChecksFile}" 'old-style $() command substitution — use ${ cmd; }'   CMD_SUB               _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '(?:^|[ \t;])\[(?!\[)[ \t]'         "${_lintRunChecksFile}" 'single-bracket test — use [[ ]]'                      NONE                  _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '[ \t]-(?:lt|gt|le|ge|eq|ne)[ \t]'  "${_lintRunChecksFile}" 'arithmetic operator in [[ ]] — use (( ))'             NONE                  _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '\(\([^ ]'                           "${_lintRunChecksFile}" 'missing space after (( operator'                     SPACE_AFTER_DPARENS   _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '[^ ]\)\)'                           "${_lintRunChecksFile}" 'missing space before )) operator'                    SPACE_BEFORE_DPARENS  _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '(?:^|[ \t])\[\[[^ :]'              "${_lintRunChecksFile}" 'missing space after [[ operator'                     SPACE_AFTER_DBRACKET  _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '[^ \t:\]]\]\]'                      "${_lintRunChecksFile}" 'missing space before ]] operator'                    SPACE_BEFORE_DBRACKET _lintRunChecksRef _lintRunChecksFixRef # lint-ok
+                                                    "${file_}" 'strict mode not allowed in rayvn scripts'            STRICT_MODE           allFindingsRef_ allFixesRef_
+    _lintCheck --expands '`'                                   "${file_}" 'backtick command substitution — use ${ cmd; }'       CMD_SUB               allFindingsRef_ allFixesRef_
+    _lintCheck --expands '(?<!\\)\$\([^(]'                    "${file_}" 'old-style $() command substitution — use ${ cmd; }'   CMD_SUB               allFindingsRef_ allFixesRef_
+    _lintCheck '(?:^|[ \t;])\[(?!\[)[ \t]'         "${file_}" 'single-bracket test — use [[ ]]'                      NONE                  allFindingsRef_ allFixesRef_
+    _lintCheck '[ \t]-(?:lt|gt|le|ge|eq|ne)[ \t]'  "${file_}" 'arithmetic operator in [[ ]] — use (( ))'             NONE                  allFindingsRef_ allFixesRef_
+    _lintCheck '\(\([^ ]'                           "${file_}" 'missing space after (( operator'                     SPACE_AFTER_DPARENS   allFindingsRef_ allFixesRef_
+    _lintCheck '[^ ]\)\)'                           "${file_}" 'missing space before )) operator'                    SPACE_BEFORE_DPARENS  allFindingsRef_ allFixesRef_
+    _lintCheck '(?:^|[ \t])\[\[[^ :]'              "${file_}" 'missing space after [[ operator'                     SPACE_AFTER_DBRACKET  allFindingsRef_ allFixesRef_
+    _lintCheck '[^ \t:\]]\]\]'                      "${file_}" 'missing space before ]] operator'                    SPACE_BEFORE_DBRACKET allFindingsRef_ allFixesRef_ # lint-ok
     _lintCheck '^[ \t]*(?!function[ \t])(?!_init_)[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+[ \t]*\(' \
-                                                    "${_lintRunChecksFile}" 'function name not camelCase'                           NONE                  _lintRunChecksRef _lintRunChecksFixRef \
+                                                    "${file_}" 'function name not camelCase'                           NONE                  allFindingsRef_ allFixesRef_ \
                                                     '^[ \t]*\K(?!_init_)[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+(?=[ \t]*\()'
     _lintCheck '^[ \t]*function[ \t]+(?!_init_)[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+' \
-                                                    "${_lintRunChecksFile}" 'function name not camelCase'                           NONE                  _lintRunChecksRef _lintRunChecksFixRef \
+                                                    "${file_}" 'function name not camelCase'                           NONE                  allFindingsRef_ allFixesRef_ \
                                                     'function[ \t]+\K(?!_init_)[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+(?=[ \t])'
     _lintCheck '^[ \t]*(?:local|declare)(?:[ \t]+-[a-zA-Z]+)*[ \t]+[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+' \
-                                                    "${_lintRunChecksFile}" 'variable name not camelCase'                           NONE                  _lintRunChecksRef _lintRunChecksFixRef \
+                                                    "${file_}" 'variable name not camelCase'                           NONE                  allFindingsRef_ allFixesRef_ \
                                                     '(?:local|declare)(?:[ \t]+-[a-zA-Z]+)*[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+(?=[ \t=]|$)'
     _lintCheck '^[ \t]*(?:local|declare)[ \t]+-n[ \t]+[a-zA-Z_][a-zA-Z0-9]*_?(?<!Ref)(?<!Ref_)(?=[= \t]|$)' \
-                                                    "${_lintRunChecksFile}" 'nameref name should end in Ref'                        NONE                  _lintRunChecksRef _lintRunChecksFixRef \
+                                                    "${file_}" 'nameref name should end in Ref'                        NONE                  allFindingsRef_ allFixesRef_ \
                                                     '(?:local|declare)[ \t]+-n[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*_?(?<!Ref)(?<!Ref_)(?=[= \t]|$)'
     _lintCheck --expands '(?<!\\)\$(?!\{)[a-zA-Z_][a-zA-Z0-9_]+' \
-                                                    "${_lintRunChecksFile}" 'named var without ${} — use ${varName}'               BARE_NAMED_VAR        _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '\[\[\s+\$\{[^}]+\}\s+\]\]'         "${_lintRunChecksFile}" 'bare [[ ${var} ]] — use [[ -n ${var} ]]'             BRACKET_VAR_NONEMPTY  _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '\[\[\s+!\s+\$\{[^}]+\}\s+\]\]'     "${_lintRunChecksFile}" 'bare [[ ! ${var} ]] — use [[ -z ${var} ]]'           BRACKET_VAR_EMPTY     _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '^\s*(then|do)\s*(#.*)?$'           "${_lintRunChecksFile}" 'standalone then/do — use ; then or ; do on same line'     NONE                  _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '\|\s*while\b'                       "${_lintRunChecksFile}" 'pipe to while — use process substitution: while ... done < <(cmd)' \
-                                                                                                                                        NONE                  _lintRunChecksRef _lintRunChecksFixRef
-    _lintCheck '\breadarray\b'                      "${_lintRunChecksFile}" 'readarray — use mapfile instead'                          READARRAY             _lintRunChecksRef _lintRunChecksFixRef
+                                                    "${file_}" 'named var without ${} — use ${varName}'               BARE_NAMED_VAR        allFindingsRef_ allFixesRef_
+    _lintCheck '\[\[\s+\$\{[^}]+\}\s+\]\]'         "${file_}" 'bare [[ ${var} ]] — use [[ -n ${var} ]]'             BRACKET_VAR_NONEMPTY  allFindingsRef_ allFixesRef_
+    _lintCheck '\[\[\s+!\s+\$\{[^}]+\}\s+\]\]'     "${file_}" 'bare [[ ! ${var} ]] — use [[ -z ${var} ]]'           BRACKET_VAR_EMPTY     allFindingsRef_ allFixesRef_
+    _lintCheck '^\s*(then|do)\s*(#.*)?$'           "${file_}" 'standalone then/do — use ; then or ; do on same line'     NONE                  allFindingsRef_ allFixesRef_
+    _lintCheck '\|\s*while\b'                       "${file_}" 'pipe to while — use process substitution: while ... done < <(cmd)' \
+                                                                                                                                        NONE                  allFindingsRef_ allFixesRef_
+    _lintCheck '\breadarray\b'                      "${file_}" 'readarray — use mapfile instead'                          READARRAY             allFindingsRef_ allFixesRef_
     _lintCheck '(?:<<<(?!\s)|<>(?!\s)|[0-9]*(?:>>(?!\s)|(?<!\\)>(?![>&(=\s])|(?<!<)(?<!\\)<(?![<>&(=\s]))|&>>(?!\s)|&>(?![>\s]))' \
-                                                    "${_lintRunChecksFile}" 'redirect operator without space — e.g. 2> /dev/null not 2>/dev/null' \
-                                                                                                                                        REDIRECT_NO_SPACE     _lintRunChecksRef _lintRunChecksFixRef
+                                                    "${file_}" 'redirect operator without space — e.g. 2> /dev/null not 2>/dev/null' \
+                                                                                                                                        REDIRECT_NO_SPACE     allFindingsRef_ allFixesRef_
 
-    _lintGawkCheck "${_lintUnquotedReplacementScript}" "${_lintRunChecksFile}" \
-        'unquoted expansion in a replacement, where an & is special — use ${var//pattern/"${value}"}' _lintRunChecksRef
+    _lintGawkCheck "${_lintUnquotedReplacementScript}" "${file_}" \
+        'unquoted expansion in a replacement, where an & is special — use ${var//pattern/"${value}"}' allFindingsRef_
 
     # Stateful gawk check: local/declare combined with command substitution assignment.
     # Prefer: local foo; foo=${ cmd; }  so that || fail can be used on the assignment.
@@ -799,9 +799,9 @@ _lintRunChecks() {
             if (found) print FNR ":" $0
         }
     '
-    _lintGawkCheck "${_localCmdSubScript}" "${_lintRunChecksFile}" \
+    _lintGawkCheck "${_localCmdSubScript}" "${file_}" \
         'local+cmd-sub assign — prefer: local foo; foo=${ cmd; }' \
-        _lintRunChecksRef LOCAL_CMD_SUB _lintRunChecksFixRef
+        allFindingsRef_ LOCAL_CMD_SUB allFixesRef_
 
     # Stateful gawk check: implicit global — assignment inside a function to a variable not
     # declared local/declare in that function. Requires local or declare -g (explicit global).
@@ -891,8 +891,8 @@ _lintRunChecks() {
             }
         }
     '
-    _lintGawkCheck "${_implicitGlobalsScript}" "${_lintRunChecksFile}" \
-        'implicit global — use local or declare -g' _lintRunChecksRef
+    _lintGawkCheck "${_implicitGlobalsScript}" "${file_}" \
+        'implicit global — use local or declare -g' allFindingsRef_
 }
 
 # Apply fixes only to the specific lines flagged by _lintRunChecks.
@@ -900,7 +900,7 @@ _lintRunChecks() {
 # descending order so that earlier line numbers remain valid.
 _fixFile() {
     local file="$1"
-    local -n _fixFileActionsRef=$2
+    local -n actionsRef_=$2
     local backup="${file}.lint-bak"
 
     cp "${file}" "${backup}" || fail "could not create backup of" path "${file}"
@@ -908,7 +908,7 @@ _fixFile() {
     local action lineNum fixType
     local -a toDelete=()
 
-    for action in "${_fixFileActionsRef[@]}"; do
+    for action in "${actionsRef_[@]}"; do
         lineNum="${action%%:*}"
         fixType="${action#*:}"
         if [[ "${fixType}" == STRICT_MODE ]]; then
@@ -991,8 +991,8 @@ _lintCheck() {
     local file=$2
     local message=$3
     local fixType=$4
-    local -n _lintCheckFindingsRef=$5
-    local -n _lintCheckFixesRef=$6
+    local -n findingsRef_=$5
+    local -n fixesRef_=$6
     local extractPattern="${7:-}"
     local match lineNum lineContent
 
@@ -1015,12 +1015,12 @@ _lintCheck() {
             extracted=${ _lintGrep "${extractPattern}" <<< "${lineContent}" | head -1; }
             [[ -n "${extracted}" ]] && displayMessage+=" '${extracted}'"
         fi
-        _lintCheckFindingsRef+=("    line ${lineNum}  ${displayMessage}")
+        findingsRef_+=("    line ${lineNum}  ${displayMessage}")
         if [[ "${fixType}" == CMD_SUB ]]; then
             # Fixable only when every substitution on the line can safely be converted
             printf '%s\n' "${lineContent}" | gawk "${_lintCmdSubConverter}" > /dev/null || continue
         fi
-        [[ "${fixType}" != NONE ]] && _lintCheckFixesRef+=("${lineNum}:${fixType}")
+        [[ "${fixType}" != NONE ]] && fixesRef_+=("${lineNum}:${fixType}")
     done < <(_lintGrep "${pattern}" "${file}")
 }
 
@@ -1044,19 +1044,19 @@ _lintGawkCheck() {
     local awkScript=$1
     local file=$2
     local message=$3
-    local -n _lintGawkFindingsRef=$4
+    local -n findingsRef_=$4
     local fixType="${5:-NONE}"
-    local _lintGawkFixesVarName="${6:-}"
-    local _hasGawkFixes=0
-    [[ "${fixType}" != NONE && -n "${_lintGawkFixesVarName}" ]] && _hasGawkFixes=1
-    (( _hasGawkFixes )) && local -n _lintGawkFixesRef=${_lintGawkFixesVarName}
+    local fixesVarName_="${6:-}"
+    local hasFixes_=0
+    [[ "${fixType}" != NONE && -n "${fixesVarName_}" ]] && hasFixes_=1
+    (( hasFixes_ )) && local -n fixesRef_=${fixesVarName_}
     local match lineNum lineContent
 
     while IFS= read -r match; do
         lineNum="${match%%:*}"
         lineContent="${match#*:}"
         [[ "${lineContent}" =~ '#'[[:space:]]*'lint-ok' ]] && continue
-        _lintGawkFindingsRef+=("    line ${lineNum}  ${message}")
-        (( _hasGawkFixes )) && _lintGawkFixesRef+=("${lineNum}:${fixType}")
+        findingsRef_+=("    line ${lineNum}  ${message}")
+        (( hasFixes_ )) && fixesRef_+=("${lineNum}:${fixType}")
     done < <(gawk "${awkScript}" "${file}" "${file}")
 }

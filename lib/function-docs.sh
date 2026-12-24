@@ -295,7 +295,7 @@ _init_rayvn_function-docs() {
 #   TARGET (string)         A project name, for all of its libraries, or PROJECT/LIBRARY for one; fails if the
 #                           library does not exist.
 _collectProjectLibFiles() {
-    local -n _cplfRef="$1"
+    local -n filesRef_="$1"
     shift
     local target project projectRoot libraryRoot file
     local -a files
@@ -314,7 +314,7 @@ _collectProjectLibFiles() {
         fi
         for file in "${files[@]}"; do
             [[ -e "${file}" ]] || continue
-            memberOf "${file}" _cplfRef || _cplfRef+=("${file}")
+            memberOf "${file}" filesRef_ || filesRef_+=("${file}")
         done
     done
 }
@@ -455,7 +455,7 @@ _callClaudeApi() {
     local prompt="$1"
     local spec="$2"
     local apiKey="$3"
-    local systemPrompt='You are a bash documentation assistant. Generate a doc comment for the given bash function following the spec exactly. Rules: (1) Return ONLY comment lines starting with #. Never include the function declaration line or any non-comment text — not even prefixed with #. The first line of your response must be "# ◇". (2) If the function body is empty or no-op ({ :; } or { return 0; }), return nothing at all. (3) These are shell comments, not markdown: never use backticks — plain unquoted names for functions/variables/options, single quotes only for literal string values. (4) ARGS column alignment: description column = position of longest-arg-name + 2 spaces after it; shorter args get extra spaces to align. All entries in a section must use the same description column. (4b) ARGS variadic naming: required variadic args use "..." as the name; optional variadic args use "[...]" as the name — e.g. "... (string)" or "[...] (string)". (4c) Flags go in USAGE with inline descriptions, never in ARGS. When USAGE is present, omit ARGS entirely — USAGE inline descriptions replace it. Types are required on all data parameters and flag+value entries (e.g. "--output FILE (string)"); pure flags with no value are exempt. (5) Prefer brevity: single ◇ line for simple functions. Only add a section block when it has multiple entries or genuinely non-obvious info. For REQUIRES, omit if only one dependency. For other sections with one obvious entry, fold into the description. (6) Default values: always write (default: value) at the end of the description — never use prose "Defaults to value." style. If a CONSTANTS section is provided in the prompt, use those resolved values (e.g. write (default: 30) not (default: _somePrivateConst )). When the default is a shell variable, wrap it in ${}: e.g. (default: ${PWD}) not (default: PWD). (7) Argument names: use the names the current doc uses for the same arguments; otherwise the name of the local variable the argument is assigned to, without a leading underscore or a function-specific prefix (e.g. for local -n _psScoreRef=$4, write scoreRef). (8) When a CURRENT DOC is given, edit it rather than writing a new one: change only what the function body or the spec contradicts, keep its wording, terminology and facts otherwise, and never drop information unless the body shows it is wrong. If it is still accurate, return it unchanged.'
+    local systemPrompt='You are a bash documentation assistant. Generate a doc comment for the given bash function following the spec exactly. Rules: (1) Return ONLY comment lines starting with #. Never include the function declaration line or any non-comment text — not even prefixed with #. The first line of your response must be "# ◇". (2) If the function body is empty or no-op ({ :; } or { return 0; }), return nothing at all. (3) These are shell comments, not markdown: never use backticks — plain unquoted names for functions/variables/options, single quotes only for literal string values. (4) ARGS column alignment: description column = position of longest-arg-name + 2 spaces after it; shorter args get extra spaces to align. All entries in a section must use the same description column. (4b) ARGS variadic naming: required variadic args use "..." as the name; optional variadic args use "[...]" as the name — e.g. "... (string)" or "[...] (string)". (4c) Flags go in USAGE with inline descriptions, never in ARGS. When USAGE is present, omit ARGS entirely — USAGE inline descriptions replace it. Types are required on all data parameters and flag+value entries (e.g. "--output FILE (string)"); pure flags with no value are exempt. (5) Prefer brevity: single ◇ line for simple functions. Only add a section block when it has multiple entries or genuinely non-obvious info. For REQUIRES, omit if only one dependency. For other sections with one obvious entry, fold into the description. (6) Default values: always write (default: value) at the end of the description — never use prose "Defaults to value." style. If a CONSTANTS section is provided in the prompt, use those resolved values (e.g. write (default: 30) not (default: _somePrivateConst )). When the default is a shell variable, wrap it in ${}: e.g. (default: ${PWD}) not (default: PWD). (7) Argument names: use the names the current doc uses for the same arguments; otherwise the name of the local variable the argument is assigned to, without a leading or trailing underscore (e.g. for local -n scoreRef_=$4, write scoreRef), or, for a nameref named after the function, a name for what it receives. (8) When a CURRENT DOC is given, edit it rather than writing a new one: change only what the function body or the spec contradicts, keep its wording, terminology and facts otherwise, and never drop information unless the body shows it is wrong. If it is still accurate, return it unchanged.'
 
     local payload
     # lint-skip-start (jq variable references inside single-quoted filter)
@@ -660,15 +660,15 @@ _extractReferencedConstants() {
 # their docs have changed.
 # Args: resolvedRef updatedFilesRef
 _saveDocHashes() {
-    local -n _sdhResolvedRef=$1
-    local -n _sdhUpdatedFilesRef=$2
+    local -n resolvedRef_=$1
+    local -n updatedFilesRef_=$2
     local -a unresolved=()
     local key file project library
     for key in "${_idxMissingDocs[@]}" "${_idxStaleDocs[@]}"; do
-        [[ -v _sdhResolvedRef["${key}"] ]] || unresolved+=("${key}")
+        [[ -v resolvedRef_["${key}"] ]] || unresolved+=("${key}")
     done
-    for file in "${!_sdhUpdatedFilesRef[@]}"; do
-        read -r project library <<< "${_sdhUpdatedFilesRef[${file}]}"
+    for file in "${!updatedFilesRef_[@]}"; do
+        read -r project library <<< "${updatedFilesRef_[${file}]}"
         _hashLibFile "${file}" "${project}" "${library}"
     done
     for key in "${unresolved[@]}"; do
@@ -739,15 +739,15 @@ _alignDocColumns() {
 # Args: currentDoc proposedDoc body problemsRef
 _docProblems() {
     local currentDoc="$1" proposedDoc="$2" body="$3"
-    local -n _dpProblemsRef=$4
-    _dpProblemsRef=()
+    local -n problemsRef_=$4
+    problemsRef_=()
 
     local -a currentWords proposedWords
     read -r -d '' -a currentWords <<< "${currentDoc//#/ }"
     read -r -d '' -a proposedWords <<< "${proposedDoc//#/ }"
     local -i current=${#currentWords[@]} proposed=${#proposedWords[@]}
     (( current > 15 && proposed * 10 < current * 7 )) &&
-        _dpProblemsRef+=("much shorter than the current doc (${proposed} words, was ${current}): information may have been dropped")
+        problemsRef_+=("much shorter than the current doc (${proposed} words, was ${current}): information may have been dropped")
 
     [[ "${proposedDoc}" == *'# · ARGS'* ]] || return 0
     local unquoted; unquoted=${ gsed "s/'[^']*'//g" <<< "${body}"; }
@@ -761,7 +761,7 @@ _docProblems() {
     local -i documented
     documented=${ gawk '/^# · ARGS/ { on = 1; next } /^# · / { on = 0 } on && /^#   [^ ]/ { n++ } END { print n + 0 }' <<< "${proposedDoc}"; }
     (( documented == used )) ||
-        _dpProblemsRef+=("ARGS has ${documented} entries, but the body uses ${used} positional args")
+        problemsRef_+=("ARGS has ${documented} entries, but the body uses ${used} positional args")
     return 0
 }
 
@@ -789,7 +789,7 @@ _showDocDiff() {
 # or stop. Updates the named var if edited. Returns 0 to apply, 1 to skip, 2 to stop.
 # Args: docRef
 _reviewDoc() {
-    local -n _rdDocRef=$1
+    local -n docRef_=$1
     require 'rayvn/prompt'
     local -a choices=('Apply' 'Skip' 'Edit, then apply' 'Stop')
     local choice
@@ -801,11 +801,11 @@ _reviewDoc() {
         3) return 2 ;;
     esac
     local file; file=${ makeTempFile; } || fail
-    printf '%s\n' "${_rdDocRef}" > "${file}"
+    printf '%s\n' "${docRef_}" > "${file}"
     bash -c "${VISUAL:-${EDITOR:-vi}}"' "$@"' editor "${file}" || fail "could not run the editor"
-    readFile "${file}" _rdDocRef
+    readFile "${file}" docRef_
     rm -f "${file}"
-    [[ "${_rdDocRef}" == '# ◇'* ]] || { warn "The edited doc must start with '# ◇'"; return 1; }
+    [[ "${docRef_}" == '# ◇'* ]] || { warn "The edited doc must start with '# ◇'"; return 1; }
     return 0
 }
 
@@ -813,19 +813,19 @@ _reviewDoc() {
 # Scans each unique library file once and re-emits matching function keys in declaration order.
 # Args: targetsRef arrayRef
 _sortTargetsByFileOrder() {
-    local -n _stbfoRef="$1"
+    local -n targetsRef_="$1"
 
     # Build a set for O(1) membership lookup
     local -A targetSet=()
     local k
-    for k in "${_stbfoRef[@]}"; do
+    for k in "${targetsRef_[@]}"; do
         targetSet["${k}"]=1
     done
 
     # Collect unique libs in the order they first appear in targets
     local -A seenLibs=()
     local -a orderedLibs=()
-    for k in "${_stbfoRef[@]}"; do
+    for k in "${targetsRef_[@]}"; do
         local funcLib="${k%:*}"
         if [[ ! "${seenLibs[${funcLib}]+_}" ]]; then
             seenLibs["${funcLib}"]=1
@@ -849,7 +849,7 @@ _sortTargetsByFileOrder() {
         done < "${funcLibFile}"
     done
 
-    _stbfoRef=("${sorted[@]}")
+    targetsRef_=("${sorted[@]}")
 }
 
 # Parse a duration string (Nm, Nh, or Nd) and echo the equivalent number of seconds.

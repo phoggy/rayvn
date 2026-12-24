@@ -2410,7 +2410,7 @@ _makeDiskTempDir() {
 
 _makeRamDisk() {
     local sizeMb=$1
-    local -n _mrdDirRef=$2
+    local -n dirRef_=$2
     local disk device volume='' mountPoint deadline sectors
     _ensureRayvnTempDir || return 1
     (( sizeMb < 8 )) && sizeMb=8 # the least APFS takes
@@ -2438,12 +2438,12 @@ _makeRamDisk() {
         done
         if [[ -n ${volume} ]] &&
            _withTimeLimit 30 /sbin/mount_apfs -o nobrowse,nodev,nosuid "${volume}" "${mountPoint}" > /dev/null 2>&1; then
-            _mrdDirRef="${ withUmask 0077 mktemp -d "${mountPoint}/tmp.XXXXXX"; }" && return 0
+            dirRef_="${ withUmask 0077 mktemp -d "${mountPoint}/tmp.XXXXXX"; }" && return 0
         fi
     fi
     debug "could not make a RAM disk; using a regular temp directory"
     _detachRamDisk "${disk}"
-    _mrdDirRef=''
+    dirRef_=''
     return 1
 }
 
@@ -2458,9 +2458,9 @@ _attachRamDisk() {
 # Sets the named var to the device of a RAM disk of ours, given its directory. Fails if it has none.
 
 _ramDiskDevice() {
-    local -n _rddDeviceRef=$2
-    { read -r _rddDeviceRef _ < "$1/device"; } 2> /dev/null # hdiutil pads the name with spaces and tabs
-    [[ ${_rddDeviceRef} =~ ^/dev/disk[0-9]+$ ]]
+    local -n deviceRef_=$2
+    { read -r deviceRef_ _ < "$1/device"; } 2> /dev/null # hdiutil pads the name with spaces and tabs
+    [[ ${deviceRef_} =~ ^/dev/disk[0-9]+$ ]]
 }
 
 # Reads hdiutil info's output, and outputs, for a RAM disk's device: its size in sectors, the device of its APFS volume,

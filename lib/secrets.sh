@@ -184,11 +184,11 @@ _textToHex() {
 
 _hexToText() {
     local hex="$1" escaped='' i
-    local -n _httResultRef=$2
+    local -n resultRef_=$2
     for (( i=0; i < ${#hex}; i+=2 )); do
         escaped+="\\x${hex:${i}:2}"
     done
-    printf -v _httResultRef '%b' "${escaped}"
+    printf -v resultRef_ '%b' "${escaped}"
 }
 
 _secretDeleteMacOS() {

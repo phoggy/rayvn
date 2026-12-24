@@ -175,9 +175,9 @@ _auditDocs() {
 _checkExistingRelease() {
     local ghRepo="$1"
     local version="$2"
-    local -n _cerPublishedRef=$3
+    local -n publishedRef_=$3
     local versionTag="v${version}"
-    _cerPublishedRef=0
+    publishedRef_=0
     showHeader "Checking if release ${versionTag} already exists"
 
     if ! _releaseExists "${ghRepo}" "${versionTag}"; then
@@ -188,7 +188,7 @@ _checkExistingRelease() {
     local tagCommit; _remoteTagCommit "${versionTag}" tagCommit
     if [[ -n ${tagCommit} && ${tagCommit} == "${ git rev-parse HEAD; }" ]]; then
         echo "Release ${versionTag} was already made from this commit, so continuing with what comes after it."
-        _cerPublishedRef=1
+        publishedRef_=1
         return 0
     fi
 
@@ -213,13 +213,13 @@ _releaseExists() {
 # Args: versionTag commitRef
 
 _remoteTagCommit() {
-    local -n _rtcCommitRef=$2
-    local _rtcTags _rtcCommit _rtcName
-    _rtcCommitRef=''
-    _rtcTags="${ git ls-remote origin "refs/tags/$1" "refs/tags/$1^{}"; }" || fail "could not read the tags of origin"
-    while read -r _rtcCommit _rtcName; do
-        [[ -n ${_rtcCommit} ]] && _rtcCommitRef="${_rtcCommit}" # an annotated tag's commit, NAME^{}, comes last
-    done <<< "${_rtcTags}"
+    local -n commitRef_=$2
+    local tags_ commit_ name_
+    commitRef_=''
+    tags_="${ git ls-remote origin "refs/tags/$1" "refs/tags/$1^{}"; }" || fail "could not read the tags of origin"
+    while read -r commit_ name_; do
+        [[ -n ${commit_} ]] && commitRef_="${commit_}" # an annotated tag's commit, NAME^{}, comes last
+    done <<< "${tags_}"
 }
 
 _runTests() {
@@ -278,13 +278,13 @@ _noteSkippedLinuxTest() {
 
 _findTestsRun() {
     local ghRepo="$1" commit="$2"
-    local -n _ftrRunIdRef=$3
-    local _ftrI
-    _ftrRunIdRef=''
-    for (( _ftrI=0; _ftrI < 30; _ftrI++ )); do
-        _ftrRunIdRef="${ gh run list --repo "${ghRepo}" --workflow tests.yml --commit "${commit}" --limit 1 \
+    local -n runIdRef_=$3
+    local i_
+    runIdRef_=''
+    for (( i_=0; i_ < 30; i_++ )); do
+        runIdRef_="${ gh run list --repo "${ghRepo}" --workflow tests.yml --commit "${commit}" --limit 1 \
             --json databaseId --jq '.[0].databaseId // empty' 2> /dev/null; }"
-        [[ -n ${_ftrRunIdRef} ]] && return 0
+        [[ -n ${runIdRef_} ]] && return 0
         sleep 2
     done
 }
@@ -336,20 +336,20 @@ _checkTestsWorkflow() {
 
 _waitForWorkflowRun() {
     local ghRepo="$1" runId="$2"
-    local -n _wwrConclusionRef=$3
-    local _wwrStatus='' _wwrResult='' _wwrRun _wwrFailures=0 _wwrStarted=${SECONDS}
-    _wwrConclusionRef=''
+    local -n conclusionRef_=$3
+    local status_='' result_='' run_ failures_=0 started_=${SECONDS}
+    conclusionRef_=''
     while :; do
-        _wwrRun="${ gh run view "${runId}" --repo "${ghRepo}" --json status,conclusion \
+        run_="${ gh run view "${runId}" --repo "${ghRepo}" --json status,conclusion \
             --jq '"\(.status) \(.conclusion)"' 2> /dev/null; }"
-        if [[ -z ${_wwrRun} ]]; then
-            (( ++_wwrFailures > 20 )) && return 1
+        if [[ -z ${run_} ]]; then
+            (( ++failures_ > 20 )) && return 1
         else
-            _wwrFailures=0
-            read -r _wwrStatus _wwrResult <<< "${_wwrRun}"
-            [[ ${_wwrStatus} == completed ]] && { _wwrConclusionRef="${_wwrResult}"; return 0; }
+            failures_=0
+            read -r status_ result_ <<< "${run_}"
+            [[ ${status_} == completed ]] && { conclusionRef_="${result_}"; return 0; }
         fi
-        (( SECONDS - _wwrStarted > 7200 )) && return 2
+        (( SECONDS - started_ > 7200 )) && return 2
         sleep 30
     done
 }
@@ -652,10 +652,10 @@ _syncWithRemote() {
 
 _compareWithRemote() {
     local branch="$1" counts
-    local -n _cwrAheadRef=$2 _cwrBehindRef=$3
+    local -n aheadRef_=$2 behindRef_=$3
     git fetch --quiet origin "+refs/heads/${branch}:refs/remotes/origin/${branch}" || fail "could not fetch ${branch} from origin"
     counts="${ git rev-list --left-right --count "HEAD...refs/remotes/origin/${branch}"; }" || fail
-    read -r _cwrAheadRef _cwrBehindRef <<< "${counts}"
+    read -r aheadRef_ behindRef_ <<< "${counts}"
 }
 
 _validatePkgFile() {
@@ -676,15 +676,15 @@ _validatePkgFile() {
 
 _startBrewInstallTest() {
     local rayvnRepo="${1%%/*}/rayvn"
-    local -n _sbtRunIdRef=$2
-    local _sbtOutput
-    _sbtRunIdRef=''
+    local -n runIdRef_=$2
+    local output_
+    runIdRef_=''
     showHeader "Starting the Homebrew install test"
-    if ! _sbtOutput="${ gh workflow run brew.yml --repo "${rayvnRepo}" 2>&1; }"; then
+    if ! output_="${ gh workflow run brew.yml --repo "${rayvnRepo}" 2>&1; }"; then
         show warning "Could not start the Homebrew install test (brew.yml in ${rayvnRepo})."
-    elif [[ ${_sbtOutput} =~ /actions/runs/([0-9]+) ]]; then # older versions of gh do not say
-        _sbtRunIdRef="${BASH_REMATCH[1]}"
-        show "Started" url "https://github.com/${rayvnRepo}/actions/runs/${_sbtRunIdRef}"
+    elif [[ ${output_} =~ /actions/runs/([0-9]+) ]]; then # older versions of gh do not say
+        runIdRef_="${BASH_REMATCH[1]}"
+        show "Started" url "https://github.com/${rayvnRepo}/actions/runs/${runIdRef_}"
     else
         show "See its result at" url "https://github.com/${rayvnRepo}/actions/workflows/brew.yml"
     fi
@@ -724,16 +724,16 @@ _checkBrewInstallTest() {
 
 _renderBrewFormula() {
     local templateFile="$1" project="$2" url="$3" sha256="$4" depsBlock="$5"
-    local -n _rbfResultRef=$6
-    local _rbfContent
-    _rbfContent="${ cat "${templateFile}"; }" || fail "Failed to read template file" path "${templateFile}"
-    _rbfContent="${_rbfContent//\{URL\}/"${url}"}"
-    _rbfContent="${_rbfContent//\{SHA256\}/"${sha256}"}"
-    _rbfContent="${_rbfContent//\{DEPENDS_ON\}/"${depsBlock}"}"
-    _rbfContent="${_rbfContent//\$\{projectName\}/"${project}"}"
-    _rbfContent="${_rbfContent//\$\{projectDescription\}/"${projectDescription}"}"
-    _rbfContent="${_rbfContent//\$\{projectNameClass\}/"${project^}"}"
-    _rbfResultRef="${_rbfContent}"
+    local -n resultRef_=$6
+    local content_
+    content_="${ cat "${templateFile}"; }" || fail "Failed to read template file" path "${templateFile}"
+    content_="${content_//\{URL\}/"${url}"}"
+    content_="${content_//\{SHA256\}/"${sha256}"}"
+    content_="${content_//\{DEPENDS_ON\}/"${depsBlock}"}"
+    content_="${content_//\$\{projectName\}/"${project}"}"
+    content_="${content_//\$\{projectDescription\}/"${projectDescription}"}"
+    content_="${content_//\$\{projectNameClass\}/"${project^}"}"
+    resultRef_="${content_}"
 }
 
 # Sets _brewFormula to the Homebrew formula for a release: the template formula/PROJECT.rb with its markers replaced,
@@ -777,19 +777,19 @@ _prepareBrewFormula() {
 
 _hashReleaseTarball() {
     local url="$1" commit="$2"
-    local -n _hrtHashRef=$3
-    local _hrtFile _hrtTry _hrtCommit='' _hrtOutput
-    _hrtFile="${ makeTempFile; }" || fail
-    for (( _hrtTry=0; _hrtTry < 10; _hrtTry++ )); do
-        (( _hrtTry )) && sleep 3
-        curl --fail --silent --location --output "${_hrtFile}" "${url}" || continue
-        _hrtCommit="${ gzip -dc "${_hrtFile}" 2> /dev/null | git get-tar-commit-id 2> /dev/null; }" # git archive adds it
-        [[ ${_hrtCommit} == "${commit}" ]] && break
+    local -n hashRef_=$3
+    local file_ try_ commit_='' output_
+    file_="${ makeTempFile; }" || fail
+    for (( try_=0; try_ < 10; try_++ )); do
+        (( try_ )) && sleep 3
+        curl --fail --silent --location --output "${file_}" "${url}" || continue
+        commit_="${ gzip -dc "${file_}" 2> /dev/null | git get-tar-commit-id 2> /dev/null; }" # git archive adds it
+        [[ ${commit_} == "${commit}" ]] && break
     done
-    [[ ${_hrtCommit} == "${commit}" ]] || fail "could not download a tarball of ${commit:0:7} from" url "${url}"
-    _hrtOutput="${ shasum -a 256 "${_hrtFile}"; }" || fail "could not hash the tarball"
-    _hrtHashRef="${_hrtOutput%% *}"
-    [[ ${_hrtHashRef} =~ ^[0-9a-f]{64}$ ]] || fail "could not hash the tarball"
+    [[ ${commit_} == "${commit}" ]] || fail "could not download a tarball of ${commit:0:7} from" url "${url}"
+    output_="${ shasum -a 256 "${file_}"; }" || fail "could not hash the tarball"
+    hashRef_="${output_%% *}"
+    [[ ${hashRef_} =~ ^[0-9a-f]{64}$ ]] || fail "could not hash the tarball"
 }
 
 # Updates the formula in the Homebrew tap to the one that _prepareBrewFormula made. Args: ghRepo version

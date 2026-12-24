@@ -452,9 +452,9 @@ _cfgAssignable() {
 
 _cfgReadStatements() {
     local input="$1"
-    local -a _crsNoNames=() _crsNoFlags=() _crsNoFirst=() _crsNoLast=() _crsNoLines=() # for the refs not given
-    local -n _crsTextsRef=$2 _crsNamesRef=${3:-_crsNoNames} _crsFlagsRef=${4:-_crsNoFlags}
-    local -n _crsFirstRef=${5:-_crsNoFirst} _crsLastRef=${6:-_crsNoLast} _crsLinesRef=${7:-_crsNoLines}
+    local -a noNames_=() noFlags_=() noFirst_=() noLast_=() noLines_=() # for the refs not given
+    local -n textsRef_=$2 namesRef_=${3:-noNames_} flagsRef_=${4:-noFlags_}
+    local -n firstRef_=${5:-noFirst_} lastRef_=${6:-noLast_} linesRef_=${7:-noLines_}
     local label text
     if [[ -f ${input} ]]; then
         readFile "${input}" text
@@ -463,16 +463,16 @@ _cfgReadStatements() {
         text="${input}"
         label='config string'
     fi
-    _crsLinesRef=()
-    [[ -n ${text} ]] && mapfile -t _crsLinesRef <<< "${text}"
-    _crsTextsRef=() _crsNamesRef=() _crsFlagsRef=() _crsFirstRef=() _crsLastRef=()
+    linesRef_=()
+    [[ -n ${text} ]] && mapfile -t linesRef_ <<< "${text}"
+    textsRef_=() namesRef_=() flagsRef_=() firstRef_=() lastRef_=()
 
-    local -i i=0 count=${#_crsLinesRef[@]} firstLine
+    local -i i=0 count=${#linesRef_[@]} firstLine
     local buffer stmtResult stmtReason stmtName stmtFlags
     local -i stmtLength
     while (( i < count )); do
         firstLine=i
-        buffer="${_crsLinesRef[i]}"
+        buffer="${linesRef_[i]}"
         if [[ ${buffer} =~ ^${_cfgBlank}*(#.*)?$ || ${buffer} =~ ^${_cfgBlank}*[{}]${_cfgBlank}*(#.*)?$ ]]; then
             (( i++ ))
             continue
@@ -485,18 +485,18 @@ _cfgReadStatements() {
                 break
             fi
             (( i++ ))
-            buffer+=$'\n'"${_crsLinesRef[i]}"
+            buffer+=$'\n'"${linesRef_[i]}"
         done
         if [[ ${stmtResult} == ok ]]; then
-            _crsTextsRef+=("${buffer:0:${stmtLength}}")
-            _crsNamesRef+=("${stmtName}")
-            _crsFlagsRef+=("${stmtFlags}")
-            _crsFirstRef+=("${firstLine}")
-            _crsLastRef+=("${i}")
+            textsRef_+=("${buffer:0:${stmtLength}}")
+            namesRef_+=("${stmtName}")
+            flagsRef_+=("${stmtFlags}")
+            firstRef_+=("${firstLine}")
+            lastRef_+=("${i}")
             (( i++ ))
         else
             echo "${label} line $(( firstLine + 1 )) ignored: ${stmtReason}" >&2
-            _cfgSkipStatement _crsLinesRef ${firstLine} i
+            _cfgSkipStatement linesRef_ ${firstLine} i
         fi
     done
 }
@@ -508,12 +508,12 @@ _cfgReadStatements() {
 
 _cfgStatement() {
     local rest="$1"
-    local _csNoName _csNoFlags # for the refs not given
-    local -n _csResultRef=$2 _csLengthRef=$3 _csReasonRef=$4 _csNameRef=${5:-_csNoName} _csFlagsRef=${6:-_csNoFlags}
+    local noName_ noFlags_ # for the refs not given
+    local -n statementRef_=$2 lengthRef_=$3 statementReasonRef_=$4 nameRef_=${5:-noName_} flagsRef_=${6:-noFlags_}
     local -i used=0 declared=0 n
     local flags='' name match
 
-    _csResultRef=bad _csLengthRef=0 _csReasonRef=''
+    statementRef_=bad lengthRef_=0 statementReasonRef_=''
 
     [[ ${rest} =~ ^${_cfgBlank}* ]]; match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
     if [[ ${rest} =~ ^declare${_cfgBlank}+ ]]; then
@@ -523,38 +523,38 @@ _cfgStatement() {
             flags+="${BASH_REMATCH[1]}"
             match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
         done
-        [[ ${flags} =~ ^[aAgrxilu]*$ ]] || { _csReasonRef="declare -${flags} is not allowed"; return 0; }
+        [[ ${flags} =~ ^[aAgrxilu]*$ ]] || { statementReasonRef_="declare -${flags} is not allowed"; return 0; }
     fi
     if [[ ${rest} =~ ^function${_cfgBlank} || ${rest} =~ ^[A-Za-z_][A-Za-z0-9_]*${_cfgBlank}*\(\) ]]; then
-        _csReasonRef='it is a function'
+        statementReasonRef_='it is a function'
         return 0
     fi
-    [[ ${rest} =~ ${_cfgName} ]] || { _csReasonRef='it is not a variable assignment'; return 0; }
+    [[ ${rest} =~ ${_cfgName} ]] || { statementReasonRef_='it is not a variable assignment'; return 0; }
     name="${BASH_REMATCH[0]}"; used+=${#name}; rest="${rest:${#name}}"
-    [[ ${name} =~ ${_cfgReservedNames} ]] && { _csReasonRef="${name} cannot be set by a config file"; return 0; }
+    [[ ${name} =~ ${_cfgReservedNames} ]] && { statementReasonRef_="${name} cannot be set by a config file"; return 0; }
 
     if [[ ${rest:0:1} == '=' ]]; then
         used+=1; rest="${rest:1}"
         if [[ ${rest:0:1} == '(' ]]; then
-            _cfgArray "${rest}" "${flags}" n _csResultRef _csReasonRef
-            [[ ${_csResultRef} == ok ]] || return 0
+            _cfgArray "${rest}" "${flags}" n statementRef_ statementReasonRef_
+            [[ ${statementRef_} == ok ]] || return 0
         else
-            _cfgWord "${rest}" n _csResultRef _csReasonRef
-            [[ ${_csResultRef} == ok ]] || return 0
-            (( declared )) && _cfgInParentheses "${rest:0:${n}}" && { _csResultRef=bad _csReasonRef="a value in parentheses cannot follow 'declare', which can take it for an array's"; return 0; }
-            _cfgCheckInteger "${flags}" "${rest:0:${n}}" || { _csResultRef=bad _csReasonRef="the value of an integer (declare -i) must be a number"; return 0; }
+            _cfgWord "${rest}" n statementRef_ statementReasonRef_
+            [[ ${statementRef_} == ok ]] || return 0
+            (( declared )) && _cfgInParentheses "${rest:0:${n}}" && { statementRef_=bad statementReasonRef_="a value in parentheses cannot follow 'declare', which can take it for an array's"; return 0; }
+            _cfgCheckInteger "${flags}" "${rest:0:${n}}" || { statementRef_=bad statementReasonRef_="the value of an integer (declare -i) must be a number"; return 0; }
         fi
         used+=n; rest="${rest:${n}}"
     elif [[ -z ${flags} ]]; then
-        _csResultRef=bad _csReasonRef='it is not a variable assignment'
+        statementRef_=bad statementReasonRef_='it is not a variable assignment'
         return 0
     fi
 
     if [[ ! ${rest} =~ ${_cfgEndOfLine} ]]; then
-        _csResultRef=bad _csReasonRef='something other than a comment follows the value'
+        statementRef_=bad statementReasonRef_='something other than a comment follows the value'
         return 0
     fi
-    _csResultRef=ok _csLengthRef=used _csNameRef="${name}" _csFlagsRef="${flags}"
+    statementRef_=ok lengthRef_=used nameRef_="${name}" flagsRef_="${flags}"
 }
 
 # Measures the word at the start of text, which ends at a space, ')' or ']', setting lengthRef to its length, resultRef to 'ok' (an empty word is ok),
@@ -563,28 +563,28 @@ _cfgStatement() {
 
 _cfgWord() {
     local rest="$1"
-    local -n _cwLengthRef=$2 _cwResultRef=$3 _cwReasonRef=$4
+    local -n lengthRef_=$2 resultRef_=$3 reasonRef_=$4
     local match
-    _cwLengthRef=0 _cwResultRef=ok
+    lengthRef_=0 resultRef_=ok
     while [[ -n ${rest} ]]; do
         if [[ ${rest} =~ ${_cfgSingleQuoted} || ${rest} =~ ${_cfgAnsiQuoted} || ${rest} =~ ${_cfgDoubleQuoted} ||
               ${rest} =~ ${_cfgPlain} ]]; then
             match="${BASH_REMATCH[0]}"
-            (( _cwLengthRef += ${#match} ))
+            (( lengthRef_ += ${#match} ))
             rest="${rest:${#match}}"
         elif [[ ${rest:0:1} == "'" || ${rest:0:2} == "\$'" ]]; then
-            _cwResultRef=incomplete # the string has no end yet
+            resultRef_=incomplete # the string has no end yet
             return 0
         elif [[ ${rest:0:1} == '"' ]]; then
             if [[ ${rest} =~ ${_cfgDoubleQuotedLoose} ]]; then
-                _cwResultRef=bad _cwReasonRef='a value cannot expand anything ($ or `)'
+                resultRef_=bad reasonRef_='a value cannot expand anything ($ or `)'
             else
-                _cwResultRef=incomplete
+                resultRef_=incomplete
             fi
             return 0
         else
             [[ ${rest} =~ ${_cfgWordEnd} ]] && return 0 # the word ends: the caller checks what follows
-            _cwResultRef=bad _cwReasonRef="a value cannot contain '${rest:0:1}' unless it is quoted"
+            resultRef_=bad reasonRef_="a value cannot contain '${rest:0:1}' unless it is quoted"
             return 0
         fi
     done
@@ -596,44 +596,44 @@ _cfgWord() {
 
 _cfgArray() {
     local rest="${1:1}" flags="$2"
-    local -n _caLengthRef=$3 _caResultRef=$4 _caReasonRef=$5
+    local -n lengthRef_=$3 arrayRef_=$4 arrayReasonRef_=$5
     local match
     local -i wordLength
-    _caLengthRef=1 _caResultRef=ok
+    lengthRef_=1 arrayRef_=ok
     while true; do
         if [[ ${rest} =~ ^(${_cfgSpace}+|#[^$'\n']*)+ ]]; then
-            match="${BASH_REMATCH[0]}"; (( _caLengthRef += ${#match} )); rest="${rest:${#match}}"
+            match="${BASH_REMATCH[0]}"; (( lengthRef_ += ${#match} )); rest="${rest:${#match}}"
         fi
         if [[ -z ${rest} ]]; then
-            _caResultRef=incomplete
+            arrayRef_=incomplete
             return 0
         elif [[ ${rest:0:1} == ')' ]]; then
-            (( _caLengthRef++ ))
+            (( lengthRef_++ ))
             return 0
         elif [[ ${rest:0:1} == '[' ]]; then
-            (( _caLengthRef++ )); rest="${rest:1}"
+            (( lengthRef_++ )); rest="${rest:1}"
             if [[ ${flags} == *A* ]]; then
-                _cfgWord "${rest}" wordLength _caResultRef _caReasonRef
-                [[ ${_caResultRef} == ok ]] || return 0
-                (( wordLength )) || { _caResultRef=bad _caReasonRef='an array key cannot be empty'; return 0; }
+                _cfgWord "${rest}" wordLength arrayRef_ arrayReasonRef_
+                [[ ${arrayRef_} == ok ]] || return 0
+                (( wordLength )) || { arrayRef_=bad arrayReasonRef_='an array key cannot be empty'; return 0; }
             elif [[ ${rest} =~ ^[0-9]+ ]]; then
                 wordLength=${#BASH_REMATCH[0]}
             else
-                _caResultRef=bad _caReasonRef='the key of an array that is not associative (declare -A) must be a number'
+                arrayRef_=bad arrayReasonRef_='the key of an array that is not associative (declare -A) must be a number'
                 return 0
             fi
-            (( _caLengthRef += wordLength )); rest="${rest:${wordLength}}"
-            [[ ${rest:0:2} == ']=' ]] || { _caResultRef=bad _caReasonRef="an array key must be followed by ']='"; return 0; }
-            (( _caLengthRef += 2 )); rest="${rest:2}"
+            (( lengthRef_ += wordLength )); rest="${rest:${wordLength}}"
+            [[ ${rest:0:2} == ']=' ]] || { arrayRef_=bad arrayReasonRef_="an array key must be followed by ']='"; return 0; }
+            (( lengthRef_ += 2 )); rest="${rest:2}"
         fi
-        _cfgWord "${rest}" wordLength _caResultRef _caReasonRef
-        [[ ${_caResultRef} == ok ]] || return 0
+        _cfgWord "${rest}" wordLength arrayRef_ arrayReasonRef_
+        [[ ${arrayRef_} == ok ]] || return 0
         if (( wordLength == 0 )) && [[ -n ${rest} && ! ${rest} =~ ${_cfgElementEnd} ]]; then
-            _caResultRef=bad _caReasonRef="an array element cannot contain '${rest:0:1}' unless it is quoted"
+            arrayRef_=bad arrayReasonRef_="an array element cannot contain '${rest:0:1}' unless it is quoted"
             return 0
         fi
-        _cfgCheckInteger "${flags}" "${rest:0:${wordLength}}" || { _caResultRef=bad _caReasonRef="the elements of an integer array (declare -i) must be numbers"; return 0; }
-        (( _caLengthRef += wordLength )); rest="${rest:${wordLength}}"
+        _cfgCheckInteger "${flags}" "${rest:0:${wordLength}}" || { arrayRef_=bad arrayReasonRef_="the elements of an integer array (declare -i) must be numbers"; return 0; }
+        (( lengthRef_ += wordLength )); rest="${rest:${wordLength}}"
     done
 }
 
@@ -659,11 +659,11 @@ _cfgInParentheses() {
 # out: found by following quotes, brackets and braces loosely, since it may be anything. Args: linesRef first nextIndexRef
 
 _cfgSkipStatement() {
-    local -n _cssLinesRef=$1 _cssNextRef=$3
-    local -i lineIndex=$2 count=${#_cssLinesRef[@]} depth=0 j
+    local -n fileLinesRef_=$1 nextRef_=$3
+    local -i lineIndex=$2 count=${#fileLinesRef_[@]} depth=0 j
     local quote='' line c
     while (( lineIndex < count )); do
-        line="${_cssLinesRef[lineIndex]}"
+        line="${fileLinesRef_[lineIndex]}"
         for (( j = 0; j < ${#line}; j++ )); do
             c="${line:j:1}"
             if [[ -n ${quote} ]]; then
@@ -685,7 +685,7 @@ _cfgSkipStatement() {
         (( lineIndex++ ))
         [[ -z ${quote} ]] && (( depth <= 0 )) && break
     done
-    _cssNextRef=lineIndex
+    nextRef_=lineIndex
 }
 
 # The config file of a project (see defineSetting). Args: project
@@ -732,12 +732,12 @@ _askSetting() {
 # defined that way. Fails if the setting is not defined. Args: project name keyRef
 
 _cfgSettingKey() {
-    local -n _cskKeyRef=$3
+    local -n keyRef_=$3
     if [[ -v _settingType[$1/$2] ]]; then
-        _cskKeyRef="$1/$2"
+        keyRef_="$1/$2"
     elif [[ $2 == *.* && -v _settingType[$1/${2%%.*}.*] ]]; then
         [[ ${2#*.} =~ ^[A-Za-z0-9_./@:-]+$ ]] || fail "not a setting name: '$2'"
-        _cskKeyRef="$1/${2%%.*}.*"
+        keyRef_="$1/${2%%.*}.*"
     else
         fail "$1 has no setting '$2'"
     fi
@@ -747,10 +747,10 @@ _cfgSettingKey() {
 # defineSetting --bare), a name with a ':' and no GROUP. before it. Args: project nameVar
 
 _cfgFullName() {
-    local -n _cfnNameRef=$2
+    local -n nameRef_=$2
     local group="${_settingBareGroup[$1]:-}"
-    [[ -n ${group} && ${_cfnNameRef} == *:* && ! ${_cfnNameRef} =~ ^[a-z][a-zA-Z0-9]*\. ]] &&
-        _cfnNameRef="${group}.${_cfnNameRef}"
+    [[ -n ${group} && ${nameRef_} == *:* && ! ${nameRef_} =~ ^[a-z][a-zA-Z0-9]*\. ]] &&
+        nameRef_="${group}.${nameRef_}"
     return 0
 }
 
@@ -777,19 +777,19 @@ _cfgShortName() {
 # Args: project name key valueRef fromRef
 
 _cfgResolveSetting() {
-    local -n _crValueRef=$4 _crFromRef=$5
+    local -n valueRef_=$4 fromRef_=$5
     local env="${_settingEnv[$3]:-}"
     if [[ -n ${env} && -n ${!env:-} ]]; then
-        _crValueRef="${!env}" _crFromRef=env
+        valueRef_="${!env}" fromRef_=env
         return 0
     fi
     _cfgLoadConfig "$1"
     if [[ -n ${_configValues[$1/$2]:-} ]]; then
-        _crValueRef="${_configValues[$1/$2]}" _crFromRef=file
+        valueRef_="${_configValues[$1/$2]}" fromRef_=file
     elif [[ -v _settingDefault[$3] ]]; then
-        _crValueRef="${_settingDefault[$3]}" _crFromRef=default
+        valueRef_="${_settingDefault[$3]}" fromRef_=default
     else
-        _crValueRef='' _crFromRef=none
+        valueRef_='' fromRef_=none
     fi
 }
 
@@ -808,10 +808,10 @@ _cfgValidSettingValue() {
 # Args: value valueRef
 
 _cfgBool() {
-    local -n _cbValueRef=$2
+    local -n valueRef_=$2
     case ${1,,} in
-        true | yes | y | on | 1) _cbValueRef=true ;;
-        false | no | n | off | 0) _cbValueRef=false ;;
+        true | yes | y | on | 1) valueRef_=true ;;
+        false | no | n | off | 0) valueRef_=false ;;
     esac
 }
 

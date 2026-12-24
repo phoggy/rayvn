@@ -597,11 +597,11 @@ _setPromptPosition() {
 # Args: widthVar text
 
 _setVisibleWidth() {
-    local -n _svwWidthRef=$1
+    local -n widthRef_=$1
     local visible arrow='↑'
     visible="${ stripAnsi "$2"; }"
     (( ${#arrow} > 1 )) && visible="${visible//[$'\x80'-$'\xBF']/}"
-    _svwWidthRef=${#visible}
+    widthRef_=${#visible}
 }
 
 # Shows text after the prompt, replacing what was there, including any rows it wrapped onto. Args: text
