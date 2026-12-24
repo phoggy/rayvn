@@ -774,7 +774,7 @@ Find the index of a matching element in an array, storing the result in resultRe
 
 | | |
 |---|---|
-| `match` *(string)* | Match value; prefix with `-p` for prefix match, `-s` for suffix match, `-r` for regex. |
+| `match` *(string)* | Match value; prefix with `-p` for prefix match, `-s` for suffix match, `-r` for regex, or -- if the value could be one of these. |
 | `arrayRef` *(arrayRef)* | Name of the indexed array to search. |
 | `resultRef` *(stringRef)* | Name of the variable to store the found index. |
 {: .args-table}

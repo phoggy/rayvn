@@ -514,8 +514,9 @@ Stake a claim on a project name on rayvn central.
 rayvn register NAME
 ```
 
-Must be run from within the project's git repo (the remote URL is read from `git remote`). The
-project name must match the GitHub repo name.
+Must be run from the root of the project's git repo, whose `origin` must be on GitHub. NAME must match `projectName` in
+`rayvn.pkg`, whose `projectDescription` must be filled in. This opens a public issue with both and the repo's URL.
+
 ### args
 
 ```
