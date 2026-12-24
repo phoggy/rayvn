@@ -28,8 +28,8 @@
 # Homebrew/Linux/Nix locations. On success, and if a var name is given, sets it to the found
 # bootstrap script's path (what ~/.bashrc needs to source).
 _bashCompletionAvailable() {
-    local _bcFoundDiscard=''
-    local -n _bcFoundRef="${1:-_bcFoundDiscard}"
+    local unused_=''
+    local -n foundRef_="${1:-unused_}"
     local candidate candidates=(
         "${HOMEBREW_PREFIX:-}/etc/profile.d/bash_completion.sh"
         '/opt/homebrew/etc/profile.d/bash_completion.sh'
@@ -39,19 +39,19 @@ _bashCompletionAvailable() {
         '/etc/bash_completion'
     )
     for candidate in "${candidates[@]}"; do
-        [[ -n "${candidate}" && -f "${candidate}" ]] && { _bcFoundRef="${candidate}"; return 0; }
+        [[ -n "${candidate}" && -f "${candidate}" ]] && { foundRef_="${candidate}"; return 0; }
     done
     if command -v brew &> /dev/null; then
         local brewPrefix; brewPrefix="${ brew --prefix 2> /dev/null; }"
         if [[ -n "${brewPrefix}" && -f "${brewPrefix}/etc/profile.d/bash_completion.sh" ]]; then
-            _bcFoundRef="${brewPrefix}/etc/profile.d/bash_completion.sh"
+            foundRef_="${brewPrefix}/etc/profile.d/bash_completion.sh"
             return 0
         fi
     fi
     local profileDir
     for profileDir in ${NIX_PROFILES:-}; do
         if [[ -f "${profileDir}/share/bash-completion/bash_completion" ]]; then
-            _bcFoundRef="${profileDir}/share/bash-completion/bash_completion"
+            foundRef_="${profileDir}/share/bash-completion/bash_completion"
             return 0
         fi
     done

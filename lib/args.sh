@@ -159,16 +159,16 @@
 
 parseArgsWithSpec() {
     local specVar=$1; shift
-    declare -A _argsOptionNames
-    declare -A _argsOptionTypes
-    declare -A _argsOptionDefaults
-    declare -A _argsOptionVariadic
-    declare -A _argsOptionRepeatable
-    declare -a _argsGroups
-    declare -a _argsArgumentTypes
-    declare -i _argsMinArgs=0
-    declare -A _argsOptionEmptyOk
-    declare -i _argsDashWords=0
+    declare -A argsOptionNames_
+    declare -A argsOptionTypes_
+    declare -A argsOptionDefaults_
+    declare -A argsOptionVariadic_
+    declare -A argsOptionRepeatable_
+    declare -a argsGroups_
+    declare -a argsArgumentTypes_
+    declare -i argsMinArgs_=0
+    declare -A argsOptionEmptyOk_
+    declare -i argsDashWords_=0
     local specType; specType=${ _getSpecType; }
     [[ ${specType} == argument ]] || fail "CLI specification not supported"
     eval "${ _genParseFunction "${specVar}"; }"
@@ -253,7 +253,7 @@ updateParser() {
 
     # For CLI specs, collect doc comment blocks above each entry (used to generate usage functions)
 
-    declare -A _argsCliDocs=()
+    declare -A argsCliDocs_=()
     if [[ "${annotationType}" == 'rayvn:cli' ]]; then
         local docBlock='' line key content handWritten=0
         while IFS= read -r line; do
@@ -263,7 +263,7 @@ updateParser() {
                 docBlock+="${content}"$'\n'
             elif [[ "${line}" =~ ^[[:space:]]*\[\'([^\']+)\'\]= ]]; then
                 key="${BASH_REMATCH[1]}"
-                [[ -n "${docBlock}" ]] && (( ! handWritten )) && _argsCliDocs[${key}]="${docBlock}"
+                [[ -n "${docBlock}" ]] && (( ! handWritten )) && argsCliDocs_[${key}]="${docBlock}"
                 docBlock=''
                 handWritten=0
             else
@@ -500,12 +500,12 @@ _argsDetectProjectRoot() {
 
 _getSpecType() {
     [[ -n ${specVar} ]] || invalidArgs "parser specification required"
-    local _type; _type="${ declare -p "${specVar}" 2> /dev/null | cut -d' ' -f2; }"
-    if [[ -z "${_type}" ]]; then
+    local type_; type_="${ declare -p "${specVar}" 2> /dev/null | cut -d' ' -f2; }"
+    if [[ -z "${type_}" ]]; then
         fail "${specVar} var is not defined"
-    elif [[ ${_type} == -a* ]]; then
+    elif [[ ${type_} == -a* ]]; then
         echo "argument"
-    elif [[ ${_type} == -A* ]]; then
+    elif [[ ${type_} == -A* ]]; then
         echo "CLI"
     else
         fail "unsupported parser specification type: ${specVar}"
@@ -513,16 +513,16 @@ _getSpecType() {
 }
 
 _genArgumentParser() {
-    declare -A _argsOptionNames
-    declare -A _argsOptionTypes
-    declare -A _argsOptionDefaults
-    declare -A _argsOptionVariadic
-    declare -A _argsOptionRepeatable
-    declare -a _argsGroups
-    declare -a _argsArgumentTypes
-    declare -i _argsMinArgs=0
-    declare -A _argsOptionEmptyOk
-    declare -i _argsDashWords=0
+    declare -A argsOptionNames_
+    declare -A argsOptionTypes_
+    declare -A argsOptionDefaults_
+    declare -A argsOptionVariadic_
+    declare -A argsOptionRepeatable_
+    declare -a argsGroups_
+    declare -a argsArgumentTypes_
+    declare -i argsMinArgs_=0
+    declare -A argsOptionEmptyOk_
+    declare -i argsDashWords_=0
     _genParseFunction "$2" "$3"
 }
 
@@ -531,56 +531,56 @@ _genArgumentParser() {
 # both agree on which keys are two-word commands (e.g. 'docs audit', dispatched on "$1 $2") vs
 # single-word ones (which may themselves alias multiple names via '|', e.g. 'new | create',
 # dispatched on "$1" alone) and which prefixes (e.g. 'docs') need a group overview. Populates
-# the caller's already-declared _commands, _twoWordCommands, _oneWordCommands,
-# _groupSubcommands, _sortedPrefixes locals via bash's dynamic scoping, exactly like the rest
+# the caller's already-declared commands_, twoWordCommands_, oneWordCommands_,
+# groupSubcommands_, sortedPrefixes_ locals via bash's dynamic scoping, exactly like the rest
 # of this file's generators.
 _genClassifyCommands() {
-    local -n _classifySpecRef="$1"
-    (( ${#_classifySpecRef[@]} )) && mapfile -t _commands <<< "${ printf '%s\n' "${!_classifySpecRef[@]}" | sort; }"
+    local -n classifySpecRef_="$1"
+    (( ${#classifySpecRef_[@]} )) && mapfile -t commands_ <<< "${ printf '%s\n' "${!classifySpecRef_[@]}" | sort; }"
 
     local command
-    for command in "${_commands[@]}"; do
+    for command in "${commands_[@]}"; do
         if [[ "${command}" == *' '* && "${command}" != *'|'* ]]; then
-            _twoWordCommands+=("${command}") # lint-ok: mutates caller's local via dynamic scoping
+            twoWordCommands_+=("${command}") # lint-ok: mutates caller's local via dynamic scoping
         else
-            _oneWordCommands+=("${command}") # lint-ok: mutates caller's local via dynamic scoping
+            oneWordCommands_+=("${command}") # lint-ok: mutates caller's local via dynamic scoping
         fi
     done
 
     local prefix sub
-    for command in "${_twoWordCommands[@]}"; do
+    for command in "${twoWordCommands_[@]}"; do
         prefix="${command%% *}"
         sub="${command#* }"
-        _groupSubcommands[${prefix}]+="${_groupSubcommands[${prefix}]:+ }${sub}"
+        groupSubcommands_[${prefix}]+="${groupSubcommands_[${prefix}]:+ }${sub}"
     done
 
-    (( ${#_groupSubcommands[@]} )) && mapfile -t _sortedPrefixes <<< "${ printf '%s\n' "${!_groupSubcommands[@]}" | sort; }"
+    (( ${#groupSubcommands_[@]} )) && mapfile -t sortedPrefixes_ <<< "${ printf '%s\n' "${!groupSubcommands_[@]}" | sort; }"
 }
 
 _genCommandParser() {
     local project="$1"
-    local -n _commandSpecRef="$2"
-    declare -A _argsOptionNames
-    declare -A _argsOptionTypes
-    declare -A _argsOptionDefaults
-    declare -A _argsOptionVariadic
-    declare -A _argsOptionRepeatable
-    declare -a _argsGroups
-    declare -a _argsArgumentTypes
-    declare -i _argsMinArgs=0
-    declare -A _argsOptionEmptyOk
-    declare -i _argsDashWords=0
+    local -n commandSpecRef_="$2"
+    declare -A argsOptionNames_
+    declare -A argsOptionTypes_
+    declare -A argsOptionDefaults_
+    declare -A argsOptionVariadic_
+    declare -A argsOptionRepeatable_
+    declare -a argsGroups_
+    declare -a argsArgumentTypes_
+    declare -i argsMinArgs_=0
+    declare -A argsOptionEmptyOk_
+    declare -i argsDashWords_=0
     local command handler cmdName fnSpec tmpSpec prefix
     local -a argsSpec
 
-    local -a _commands=() _twoWordCommands=() _oneWordCommands=() _sortedPrefixes=()
-    declare -A _groupSubcommands=()
+    local -a commands_=() twoWordCommands_=() oneWordCommands_=() sortedPrefixes_=()
+    declare -A groupSubcommands_=()
     _genClassifyCommands "$2"
 
     # Needed here (not just in the per-command loop below) so the group-overview usage
     # functions generated next can read each subcommand's doc block for its summary line
 
-    declare -p _argsCliDocs &> /dev/null || local -A _argsCliDocs=()
+    declare -p argsCliDocs_ &> /dev/null || local -A argsCliDocs_=()
 
     # Gen main dispatcher
 
@@ -592,38 +592,38 @@ _genCommandParser() {
     echo "        -v) projectVersion ${project}; exit 0 ;;"
     echo "        --version) projectVersion ${project} true; exit 0 ;;"
     echo "    esac"
-    echo "    local -a _parseCommandArgs=() # not args: the command handlers run inside parseCommand"
+    echo "    local -a parseCommandArgs_=() # not args: the command handlers run inside parseCommand"
     echo "    while (( \$# )); do # the debug options, anywhere before a '--'"
     echo "        case \"\$1\" in"
-    echo "            --) _parseCommandArgs+=(\"\$@\"); break ;;"
+    echo "            --) parseCommandArgs_+=(\"\$@\"); break ;;"
     echo "            --debug-tty) (( \$# > 1 )) || usage \"missing value for --debug-tty\"; setDebug \"\$1\" \"\$2\"; shift 2 ;;"
     echo "            --debug*) setDebug \"\$1\"; shift ;;"
-    echo "            *) _parseCommandArgs+=(\"\$1\"); shift ;;"
+    echo "            *) parseCommandArgs_+=(\"\$1\"); shift ;;"
     echo "        esac"
     echo "    done"
-    echo "    set -- \"\${_parseCommandArgs[@]}\""
+    echo "    set -- \"\${parseCommandArgs_[@]}\""
     echo "    (( \$# )) || usage"
-    if (( ${#_twoWordCommands[@]} )); then
+    if (( ${#twoWordCommands_[@]} )); then
         echo "    case \"\$1 \${2:-}\" in"
-        for command in "${_twoWordCommands[@]}"; do
-            fnSpec="${_commandSpecRef[${command}]}"
+        for command in "${twoWordCommands_[@]}"; do
+            fnSpec="${commandSpecRef_[${command}]}"
             cmdName="${fnSpec%(*}"
             handler="parse${cmdName^}Args"
             echo "        \"${command}\") shift 2; ${handler} \"\$@\"; (( _opts['help'] )) && ${cmdName}CmdUsage || ${cmdName}Cmd ;;"
         done
         echo "        *)"
         echo "            case \"\$1\" in"
-        for command in "${_oneWordCommands[@]}"; do
-            fnSpec="${_commandSpecRef[${command}]}"
+        for command in "${oneWordCommands_[@]}"; do
+            fnSpec="${commandSpecRef_[${command}]}"
             cmdName="${fnSpec%(*}"
             handler="parse${cmdName^}Args"
             echo "                ${command}) shift; ${handler} \"\$@\"; (( _opts['help'] )) && ${cmdName}CmdUsage || ${cmdName}Cmd ;;"
         done
-        for prefix in "${_sortedPrefixes[@]}"; do
+        for prefix in "${sortedPrefixes_[@]}"; do
             echo "                ${prefix})"
             echo "                    case \"\${2:-}\" in"
             echo "                        -h | --help) ${prefix}CmdUsage ;;"
-            echo "                        *) ${prefix}CmdUsage \"${prefix} requires a subcommand: ${_groupSubcommands[${prefix}]// /, }\" ;;"
+            echo "                        *) ${prefix}CmdUsage \"${prefix} requires a subcommand: ${groupSubcommands_[${prefix}]// /, }\" ;;"
             echo "                    esac"
             echo "                    ;;"
         done
@@ -633,8 +633,8 @@ _genCommandParser() {
         echo "    esac"
     else
         echo "    case \"\$1\" in"
-        for command in "${_oneWordCommands[@]}"; do
-            fnSpec="${_commandSpecRef[${command}]}"
+        for command in "${oneWordCommands_[@]}"; do
+            fnSpec="${commandSpecRef_[${command}]}"
             cmdName="${fnSpec%(*}"
             handler="parse${cmdName^}Args"
             echo "        ${command}) shift; ${handler} \"\$@\"; (( _opts['help'] )) && ${cmdName}CmdUsage || ${cmdName}Cmd ;;"
@@ -649,36 +649,36 @@ _genCommandParser() {
     # their doc block's first summary line, so 'rayvn docs -h'/'rayvn docs'/'rayvn docs bogus'
     # show something useful instead of a bare "unknown command: docs"
 
-    for prefix in "${_sortedPrefixes[@]}"; do
-        _genGroupUsageFunction "${project}" "${prefix}" "${_groupSubcommands[${prefix}]}"
+    for prefix in "${sortedPrefixes_[@]}"; do
+        _genGroupUsageFunction "${project}" "${prefix}" "${groupSubcommands_[${prefix}]}"
         echo
     done
 
     # Gen per-command parsers, plus a usage function for each command that has a doc comment block
 
-    local -a _docPosNames
-    for command in "${_commands[@]}"; do
-        fnSpec="${_commandSpecRef[${command}]}"
+    local -a docPosNames_
+    for command in "${commands_[@]}"; do
+        fnSpec="${commandSpecRef_[${command}]}"
         handler="${fnSpec%(*}"
         tmpSpec="${fnSpec#*(}"
         IFS=' ' read -ra argsSpec <<< "${tmpSpec%*)}"
 
-        _docPosNames=()
-        if [[ -n "${_argsCliDocs[${command}]+x}" ]]; then
+        docPosNames_=()
+        if [[ -n "${argsCliDocs_[${command}]+x}" ]]; then
             _parseArgumentSpec argsSpec
-            local _mainDocBlock _extraDocBlock
-            _genSplitDocBlock "${_argsCliDocs[${command}]}" _mainDocBlock _extraDocBlock
-            _genDocPositionalNames "${_mainDocBlock}" _docPosNames
+            local mainDocBlock_ extraDocBlock_
+            _genSplitDocBlock "${argsCliDocs_[${command}]}" mainDocBlock_ extraDocBlock_
+            _genDocPositionalNames "${mainDocBlock_}" docPosNames_
         fi
 
-        _genParseFunction argsSpec "${handler}" false _docPosNames
+        _genParseFunction argsSpec "${handler}" false docPosNames_
         echo
-        if [[ -n "${_argsCliDocs[${command}]+x}" ]]; then
+        if [[ -n "${argsCliDocs_[${command}]+x}" ]]; then
             # Show the command as typed (the first name, for aliases like 'new | create'), not the handler name
 
             local displayName="${command%%|*}"
             displayName="${displayName% }"
-            _genUsageFunction "${project}" "${handler}" "${_argsCliDocs[${command}]}" "${displayName}"
+            _genUsageFunction "${project}" "${handler}" "${argsCliDocs_[${command}]}" "${displayName}"
             echo
         fi
     done
@@ -709,48 +709,48 @@ _genCommandParser() {
 # no reliable load order to depend on), so every generated file is fully self-contained.
 _generateCompletions() {
     local project="$1"
-    local -n _commandSpecRef="$2"
+    local -n commandSpecRef_="$2"
     _genCompletionScript "${project}" "$2"
 }
 
 _genCompletionScript() {
     local project="$1"
-    local -n _commandSpecRef="$2"
-    declare -A _argsOptionNames
-    declare -A _argsOptionTypes
-    declare -A _argsOptionDefaults
-    declare -A _argsOptionVariadic
-    declare -A _argsOptionRepeatable
-    declare -a _argsGroups
-    declare -a _argsArgumentTypes
-    declare -i _argsMinArgs=0
-    declare -A _argsOptionEmptyOk
-    declare -i _argsDashWords=0
-    declare -p _argsCliDocs &> /dev/null || local -A _argsCliDocs=()
+    local -n commandSpecRef_="$2"
+    declare -A argsOptionNames_
+    declare -A argsOptionTypes_
+    declare -A argsOptionDefaults_
+    declare -A argsOptionVariadic_
+    declare -A argsOptionRepeatable_
+    declare -a argsGroups_
+    declare -a argsArgumentTypes_
+    declare -i argsMinArgs_=0
+    declare -A argsOptionEmptyOk_
+    declare -i argsDashWords_=0
+    declare -p argsCliDocs_ &> /dev/null || local -A argsCliDocs_=()
 
-    local -a _commands=() _twoWordCommands=() _oneWordCommands=() _sortedPrefixes=()
-    declare -A _groupSubcommands=()
+    local -a commands_=() twoWordCommands_=() oneWordCommands_=() sortedPrefixes_=()
+    declare -A groupSubcommands_=()
     _genClassifyCommands "$2"
 
     # Top-level completion words: one-word commands contribute each '|'-joined alias
     # separately; two-word commands contribute only their shared prefix (the subcommand
     # completes at the next word, handled by the group-prefix case below)
 
-    local -a _topWords=()
+    local -a topWords_=()
     local command word
-    for command in "${_oneWordCommands[@]}"; do
-        local -a _aliasWords=()
-        IFS='|' read -ra _aliasWords <<< "${command// /}"
-        for word in "${_aliasWords[@]}"; do _topWords+=("${word}"); done
+    for command in "${oneWordCommands_[@]}"; do
+        local -a aliasWords_=()
+        IFS='|' read -ra aliasWords_ <<< "${command// /}"
+        for word in "${aliasWords_[@]}"; do topWords_+=("${word}"); done
     done
-    _topWords+=("${_sortedPrefixes[@]}")
+    topWords_+=("${sortedPrefixes_[@]}")
 
     local funcName="__${project}Complete"
 
     # Per-command completion arms, derived from the same spec tables the parser generator
     # uses. Computed once per command here (rather than re-parsed inside a shared case
     # statement) since a command's arm needs its own _parseArgumentSpec pass. Computed before
-    # any output so _usesProjectCompletion is known in time to decide whether to emit the
+    # any output so usesProjectCompletion_ is known in time to decide whether to emit the
     # __rayvnCompletionProjects helper ahead of the main function.
 
     # One-word arms nest one level deeper (under a '*)' fallback case) when two-word commands
@@ -758,25 +758,25 @@ _genCompletionScript() {
     # depth. Both are computed once per command up front, indented for their eventual context.
 
     local oneWordArmIndent="            "
-    (( ${#_twoWordCommands[@]} )) && oneWordArmIndent="                    "
+    (( ${#twoWordCommands_[@]} )) && oneWordArmIndent="                    "
     local twoWordArmIndent="            "
 
-    declare -A _armFor=()
+    declare -A armFor_=()
     local fnSpec handler tmpSpec argStart armIndent
     local -a argsSpec
-    local _usesProjectCompletion=0
-    for command in "${_commands[@]}"; do
-        fnSpec="${_commandSpecRef[${command}]}"
+    local usesProjectCompletion_=0
+    for command in "${commands_[@]}"; do
+        fnSpec="${commandSpecRef_[${command}]}"
         handler="${fnSpec%(*}"
         tmpSpec="${fnSpec#*(}"
         IFS=' ' read -ra argsSpec <<< "${tmpSpec%*)}"
         _parseArgumentSpec argsSpec
 
-        local -a _docPosNames=()
-        if [[ -n "${_argsCliDocs[${command}]+x}" ]]; then
-            local _mainDocBlock _extraDocBlock
-            _genSplitDocBlock "${_argsCliDocs[${command}]}" _mainDocBlock _extraDocBlock
-            _genDocPositionalNames "${_mainDocBlock}" _docPosNames
+        local -a docPosNames_=()
+        if [[ -n "${argsCliDocs_[${command}]+x}" ]]; then
+            local mainDocBlock_ extraDocBlock_
+            _genSplitDocBlock "${argsCliDocs_[${command}]}" mainDocBlock_ extraDocBlock_
+            _genDocPositionalNames "${mainDocBlock_}" docPosNames_
         fi
 
         if [[ "${command}" == *' '* && "${command}" != *'|'* ]]; then
@@ -784,7 +784,7 @@ _genCompletionScript() {
         else
             argStart=2; armIndent="${oneWordArmIndent}"
         fi
-        _armFor[${command}]="${ _genCompletionArm; }"
+        armFor_[${command}]="${ _genCompletionArm; }"
     done
 
     # Each project's completions/<project>.bash is sourced independently and lazily by
@@ -792,7 +792,7 @@ _genCompletionScript() {
     # project's file — so this helper is embedded directly here (rather than defined once in
     # a shared file some other loader sources first) whenever any command actually needs it.
 
-    if (( _usesProjectCompletion )); then
+    if (( usesProjectCompletion_ )); then
         echo "# Scan PATH for rayvn project roots (dev layout: <root>/bin/, Nix layout:"
         echo "# <prefix>/bin/ with rayvn.pkg under share/) and output their project names, one per line."
         echo "__rayvnCompletionProjects() {"
@@ -819,18 +819,18 @@ _genCompletionScript() {
     echo "    fi"
     echo
     echo "    if (( cword == 1 )); then"
-    echo "        COMPREPLY=(\$(compgen -W \"${_topWords[*]} -v --version -h --help\" -- \"\${cur}\"))"
+    echo "        COMPREPLY=(\$(compgen -W \"${topWords_[*]} -v --version -h --help\" -- \"\${cur}\"))"
     echo "        return"
     echo "    fi"
 
-    if (( ${#_sortedPrefixes[@]} )); then
+    if (( ${#sortedPrefixes_[@]} )); then
         echo
         echo "    case \"\${words[1]}\" in"
         local prefix
-        for prefix in "${_sortedPrefixes[@]}"; do
+        for prefix in "${sortedPrefixes_[@]}"; do
             echo "        ${prefix})"
             echo "            if (( cword == 2 )); then"
-            echo "                COMPREPLY=(\$(compgen -W \"${_groupSubcommands[${prefix}]}\" -- \"\${cur}\"))"
+            echo "                COMPREPLY=(\$(compgen -W \"${groupSubcommands_[${prefix}]}\" -- \"\${cur}\"))"
             echo "                return"
             echo "            fi"
             echo "            ;;"
@@ -839,18 +839,18 @@ _genCompletionScript() {
     fi
 
     echo
-    if (( ${#_twoWordCommands[@]} )); then
+    if (( ${#twoWordCommands_[@]} )); then
         echo "    case \"\${words[1]} \${words[2]:-}\" in"
-        for command in "${_twoWordCommands[@]}"; do
+        for command in "${twoWordCommands_[@]}"; do
             echo "        \"${command}\")"
-            echo "${_armFor[${command}]}"
+            echo "${armFor_[${command}]}"
             echo "            ;;"
         done
         echo "        *)"
         echo "            case \"\${words[1]}\" in"
-        for command in "${_oneWordCommands[@]}"; do
+        for command in "${oneWordCommands_[@]}"; do
             echo "                ${command})"
-            echo "${_armFor[${command}]}"
+            echo "${armFor_[${command}]}"
             echo "                    ;;"
         done
         echo "            esac"
@@ -858,9 +858,9 @@ _genCompletionScript() {
         echo "    esac"
     else
         echo "    case \"\${words[1]}\" in"
-        for command in "${_oneWordCommands[@]}"; do
+        for command in "${oneWordCommands_[@]}"; do
             echo "        ${command})"
-            echo "${_armFor[${command}]}"
+            echo "${armFor_[${command}]}"
             echo "            ;;"
         done
         echo "    esac"
@@ -872,41 +872,41 @@ _genCompletionScript() {
 
 # Emit one command's completion-arm body, indented by the caller-set armIndent local. Relies
 # on the spec tables left populated by the preceding _parseArgumentSpec call, plus
-# _docPosNames and argStart also set by the caller (see _genCompletionScript, which invokes
+# docPosNames_ and argStart also set by the caller (see _genCompletionScript, which invokes
 # this once per command via dynamic scoping, the same pattern used throughout this file).
 _genCompletionArm() {
-    local -a _sortedAliases=()
-    (( ${#_argsOptionNames[@]} )) && mapfile -t _sortedAliases <<< "${ printf '%s\n' "${!_argsOptionNames[@]}" | sort; }"
+    local -a sortedAliases_=()
+    (( ${#argsOptionNames_[@]} )) && mapfile -t sortedAliases_ <<< "${ printf '%s\n' "${!argsOptionNames_[@]}" | sort; }"
 
-    echo "${armIndent}[[ \"\${cur}\" == -* ]] && { COMPREPLY=(\$(compgen -W \"${_sortedAliases[*]}\" -- \"\${cur}\")); return; }"
+    echo "${armIndent}[[ \"\${cur}\" == -* ]] && { COMPREPLY=(\$(compgen -W \"${sortedAliases_[*]}\" -- \"\${cur}\")); return; }"
 
     # Option value completion, keyed on $prev, for enum/bool/file/dir typed options (not
     # variadic ones, which greedily consume until the next '-'-prefixed token)
 
     local canonical alias type pattern
-    local -a _prevLines=()
-    local -a _canonicals=()
-    (( ${#_argsOptionTypes[@]} )) && mapfile -t _canonicals <<< "${ printf '%s\n' "${!_argsOptionTypes[@]}" | sort; }"
-    for canonical in "${_canonicals[@]}"; do
-        [[ -n "${_argsOptionVariadic[${canonical}]+x}" ]] && continue
-        type="${_argsOptionTypes[${canonical}]}"
+    local -a prevLines_=()
+    local -a canonicals_=()
+    (( ${#argsOptionTypes_[@]} )) && mapfile -t canonicals_ <<< "${ printf '%s\n' "${!argsOptionTypes_[@]}" | sort; }"
+    for canonical in "${canonicals_[@]}"; do
+        [[ -n "${argsOptionVariadic_[${canonical}]+x}" ]] && continue
+        type="${argsOptionTypes_[${canonical}]}"
         local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
-        local -a _aliasesFor=()
-        for alias in "${_sortedAliases[@]}"; do
-            [[ "${_argsOptionNames[${alias}]}" == "${canonical}" ]] && _aliasesFor+=("${alias}")
+        local -a aliasesFor_=()
+        for alias in "${sortedAliases_[@]}"; do
+            [[ "${argsOptionNames_[${alias}]}" == "${canonical}" ]] && aliasesFor_+=("${alias}")
         done
-        pattern="${_aliasesFor[*]}"; pattern="${pattern// /|}"
+        pattern="${aliasesFor_[*]}"; pattern="${pattern// /|}"
         case "${type}" in
-            *'|'*) _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -W \"${values}\" -- \"\${cur}\")); return ;;") ;;
-            bool)  _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -W \"true false\" -- \"\${cur}\")); return ;;") ;;
-            file)  _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -f -- \"\${cur}\")); return ;;") ;;
-            dir)   _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -d -- \"\${cur}\")); return ;;") ;;
-            exe)   _prevLines+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -A file -A command -- \"\${cur}\")); return ;;") ;;
+            *'|'*) prevLines_+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -W \"${values}\" -- \"\${cur}\")); return ;;") ;;
+            bool)  prevLines_+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -W \"true false\" -- \"\${cur}\")); return ;;") ;;
+            file)  prevLines_+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -f -- \"\${cur}\")); return ;;") ;;
+            dir)   prevLines_+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -d -- \"\${cur}\")); return ;;") ;;
+            exe)   prevLines_+=("${armIndent}    ${pattern}) COMPREPLY=(\$(compgen -A file -A command -- \"\${cur}\")); return ;;") ;;
         esac
     done
-    if (( ${#_prevLines[@]} )); then
+    if (( ${#prevLines_[@]} )); then
         echo "${armIndent}case \"\${prev}\" in"
-        printf '%s\n' "${_prevLines[@]}"
+        printf '%s\n' "${prevLines_[@]}"
         echo "${armIndent}esac"
     fi
 
@@ -915,38 +915,38 @@ _genCompletionArm() {
     # exactly 'PROJECT' — see the doc comment above _genCompletionScript
 
     local i nTyped=0 hasWildcard=0
-    for (( i = 0; i < ${#_argsArgumentTypes[@]}; i++ )); do
-        if [[ "${_argsArgumentTypes[i]}" == '*' ]]; then hasWildcard=1; break; fi
+    for (( i = 0; i < ${#argsArgumentTypes_[@]}; i++ )); do
+        if [[ "${argsArgumentTypes_[i]}" == '*' ]]; then hasWildcard=1; break; fi
         (( nTyped++ ))
     done
 
     (( nTyped > 0 || hasWildcard )) || return 0
 
-    echo "${armIndent}local _relIdx=\$(( cword - ${argStart} ))"
+    echo "${armIndent}local relIdx_=\$(( cword - ${argStart} ))"
     local posName
     for (( i = 0; i < nTyped; i++ )); do
-        type="${_argsArgumentTypes[i]}"
+        type="${argsArgumentTypes_[i]}"
         local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
-        posName="${_docPosNames[i]:-}"
+        posName="${docPosNames_[i]:-}"
         case "${type}" in
-            *'|'*) echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -W \"${values}\" -- \"\${cur}\")); return; }" ;;
-            bool)  echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -W \"true false\" -- \"\${cur}\")); return; }" ;;
-            file)  echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -f -- \"\${cur}\")); return; }" ;;
-            dir)   echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -d -- \"\${cur}\")); return; }" ;;
-            exe)   echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -A file -A command -- \"\${cur}\")); return; }" ;;
+            *'|'*) echo "${armIndent}(( relIdx_ == ${i} )) && { COMPREPLY=(\$(compgen -W \"${values}\" -- \"\${cur}\")); return; }" ;;
+            bool)  echo "${armIndent}(( relIdx_ == ${i} )) && { COMPREPLY=(\$(compgen -W \"true false\" -- \"\${cur}\")); return; }" ;;
+            file)  echo "${armIndent}(( relIdx_ == ${i} )) && { COMPREPLY=(\$(compgen -f -- \"\${cur}\")); return; }" ;;
+            dir)   echo "${armIndent}(( relIdx_ == ${i} )) && { COMPREPLY=(\$(compgen -d -- \"\${cur}\")); return; }" ;;
+            exe)   echo "${armIndent}(( relIdx_ == ${i} )) && { COMPREPLY=(\$(compgen -A file -A command -- \"\${cur}\")); return; }" ;;
             *)
                 if [[ "${posName%...}" == 'PROJECT' ]]; then
-                    echo "${armIndent}(( _relIdx == ${i} )) && { COMPREPLY=(\$(compgen -W \"\$(__rayvnCompletionProjects)\" -- \"\${cur}\")); return; }"
-                    _usesProjectCompletion=1
+                    echo "${armIndent}(( relIdx_ == ${i} )) && { COMPREPLY=(\$(compgen -W \"\$(__rayvnCompletionProjects)\" -- \"\${cur}\")); return; }"
+                    usesProjectCompletion_=1
                 fi
                 ;;
         esac
     done
     if (( hasWildcard )); then
-        posName="${_docPosNames[nTyped]:-}"
+        posName="${docPosNames_[nTyped]:-}"
         if [[ "${posName%...}" == 'PROJECT' ]]; then
-            echo "${armIndent}(( _relIdx >= ${nTyped} )) && { COMPREPLY=(\$(compgen -W \"\$(__rayvnCompletionProjects)\" -- \"\${cur}\")); return; }"
-            _usesProjectCompletion=1
+            echo "${armIndent}(( relIdx_ >= ${nTyped} )) && { COMPREPLY=(\$(compgen -W \"\$(__rayvnCompletionProjects)\" -- \"\${cur}\")); return; }"
+            usesProjectCompletion_=1
         fi
     fi
 }
@@ -966,46 +966,46 @@ _genCompletionArm() {
 
 _generateZshCompletions() {
     local project="$1"
-    local -n _commandSpecRef="$2"
+    local -n commandSpecRef_="$2"
     _genZshCompletionScript "${project}" "$2"
 }
 
 _genZshCompletionScript() {
     local project="$1"
-    local -n _commandSpecRef="$2"
-    declare -A _argsOptionNames
-    declare -A _argsOptionTypes
-    declare -A _argsOptionDefaults
-    declare -A _argsOptionVariadic
-    declare -A _argsOptionRepeatable
-    declare -a _argsGroups
-    declare -a _argsArgumentTypes
-    declare -i _argsMinArgs=0
-    declare -A _argsOptionEmptyOk
-    declare -i _argsDashWords=0
-    declare -p _argsCliDocs &> /dev/null || local -A _argsCliDocs=()
+    local -n commandSpecRef_="$2"
+    declare -A argsOptionNames_
+    declare -A argsOptionTypes_
+    declare -A argsOptionDefaults_
+    declare -A argsOptionVariadic_
+    declare -A argsOptionRepeatable_
+    declare -a argsGroups_
+    declare -a argsArgumentTypes_
+    declare -i argsMinArgs_=0
+    declare -A argsOptionEmptyOk_
+    declare -i argsDashWords_=0
+    declare -p argsCliDocs_ &> /dev/null || local -A argsCliDocs_=()
 
-    local -a _commands=() _twoWordCommands=() _oneWordCommands=() _sortedPrefixes=()
-    declare -A _groupSubcommands=()
+    local -a commands_=() twoWordCommands_=() oneWordCommands_=() sortedPrefixes_=()
+    declare -A groupSubcommands_=()
     _genClassifyCommands "$2"
 
     # Top-level command candidates for _describe: one-word commands contribute each '|'-joined
     # alias as its own 'name:summary' entry; two-word command group prefixes contribute a bare
     # 'prefix:' entry (no single summary applies to a whole group of subcommands)
 
-    local -a _topCandidates=()
+    local -a topCandidates_=()
     local command word summary
-    for command in "${_oneWordCommands[@]}"; do
-        local -a _aliasWords=()
-        IFS='|' read -ra _aliasWords <<< "${command// /}"
-        summary="${ _genFirstSummaryLine "${_argsCliDocs[${command}]:-}"; }"
-        for word in "${_aliasWords[@]}"; do
-            _topCandidates+=("${word}:${ _escapeZshDesc "${summary}"; }")
+    for command in "${oneWordCommands_[@]}"; do
+        local -a aliasWords_=()
+        IFS='|' read -ra aliasWords_ <<< "${command// /}"
+        summary="${ _genFirstSummaryLine "${argsCliDocs_[${command}]:-}"; }"
+        for word in "${aliasWords_[@]}"; do
+            topCandidates_+=("${word}:${ _escapeZshDesc "${summary}"; }")
         done
     done
     local prefix
-    for prefix in "${_sortedPrefixes[@]}"; do
-        _topCandidates+=("${prefix}:")
+    for prefix in "${sortedPrefixes_[@]}"; do
+        topCandidates_+=("${prefix}:")
     done
 
     local funcName="_${project}"
@@ -1018,25 +1018,25 @@ _genZshCompletionScript() {
     local oneWordArmIndent="                    "
     local twoWordArmIndent="                                    "
 
-    declare -A _armFor=()
+    declare -A armFor_=()
     local fnSpec handler tmpSpec armIndent
     local -a argsSpec
-    local _usesProjectCompletion=0
-    for command in "${_commands[@]}"; do
-        fnSpec="${_commandSpecRef[${command}]}"
+    local usesProjectCompletion_=0
+    for command in "${commands_[@]}"; do
+        fnSpec="${commandSpecRef_[${command}]}"
         handler="${fnSpec%(*}"
         tmpSpec="${fnSpec#*(}"
         IFS=' ' read -ra argsSpec <<< "${tmpSpec%*)}"
         _parseArgumentSpec argsSpec
 
-        local -A _optDesc=()
-        local -a _posDesc=()
-        local -a _docPosNames=()
-        if [[ -n "${_argsCliDocs[${command}]+x}" ]]; then
-            _genDocDescriptions "${_argsCliDocs[${command}]}" _optDesc _posDesc
-            local _mainDocBlock _extraDocBlock
-            _genSplitDocBlock "${_argsCliDocs[${command}]}" _mainDocBlock _extraDocBlock
-            _genDocPositionalNames "${_mainDocBlock}" _docPosNames
+        local -A optDesc_=()
+        local -a posDesc_=()
+        local -a docPosNames_=()
+        if [[ -n "${argsCliDocs_[${command}]+x}" ]]; then
+            _genDocDescriptions "${argsCliDocs_[${command}]}" optDesc_ posDesc_
+            local mainDocBlock_ extraDocBlock_
+            _genSplitDocBlock "${argsCliDocs_[${command}]}" mainDocBlock_ extraDocBlock_
+            _genDocPositionalNames "${mainDocBlock_}" docPosNames_
         fi
 
         if [[ "${command}" == *' '* && "${command}" != *'|'* ]]; then
@@ -1044,7 +1044,7 @@ _genZshCompletionScript() {
         else
             armIndent="${oneWordArmIndent}"
         fi
-        _armFor[${command}]="${ _genZshCompletionArm; }"
+        armFor_[${command}]="${ _genZshCompletionArm; }"
     done
 
     # Shared project-name completion helper (bash-compatible stdout-listing function, reused
@@ -1053,7 +1053,7 @@ _genZshCompletionScript() {
     # embedded here rather than defined once in a shared file: each project's completions file
     # is sourced independently with no guaranteed load order.
 
-    if (( _usesProjectCompletion )); then
+    if (( usesProjectCompletion_ )); then
         echo "# Scan PATH for rayvn project roots (dev layout: <root>/bin/, Nix layout:"
         echo "# <prefix>/bin/ with rayvn.pkg under share/) and output their project names, one per line."
         echo "__rayvnCompletionProjects() {"
@@ -1085,7 +1085,7 @@ _genZshCompletionScript() {
     echo "        command)"
     echo "            local -a commands=("
     local c
-    for c in "${_topCandidates[@]}"; do
+    for c in "${topCandidates_[@]}"; do
         echo "                '${c}'"
     done
     echo "            )"
@@ -1095,8 +1095,8 @@ _genZshCompletionScript() {
     echo "            case \$words[1] in"
 
     local sub
-    local -a _subs
-    for prefix in "${_sortedPrefixes[@]}"; do
+    local -a subs_
+    for prefix in "${sortedPrefixes_[@]}"; do
         echo "                ${prefix})"
         echo "                    _arguments -C \\"
         echo "                        '1: :->subcommand' \\"
@@ -1104,9 +1104,9 @@ _genZshCompletionScript() {
         echo "                    case \$state in"
         echo "                        subcommand)"
         echo "                            local -a subcommands=("
-        _subs=(); read -ra _subs <<< "${_groupSubcommands[${prefix}]}"
-        for sub in "${_subs[@]}"; do
-            summary="${ _genFirstSummaryLine "${_argsCliDocs["${prefix} ${sub}"]:-}"; }"
+        subs_=(); read -ra subs_ <<< "${groupSubcommands_[${prefix}]}"
+        for sub in "${subs_[@]}"; do
+            summary="${ _genFirstSummaryLine "${argsCliDocs_["${prefix} ${sub}"]:-}"; }"
             echo "                                '${sub}:${ _escapeZshDesc "${summary}"; }'"
         done
         echo "                            )"
@@ -1114,10 +1114,10 @@ _genZshCompletionScript() {
         echo "                            ;;"
         echo "                        args)"
         echo "                            case \$words[1] in"
-        for sub in "${_subs[@]}"; do
+        for sub in "${subs_[@]}"; do
             command="${prefix} ${sub}"
             echo "                                ${sub})"
-            echo "${_armFor[${command}]}"
+            echo "${armFor_[${command}]}"
             echo "                                    ;;"
         done
         echo "                            esac"
@@ -1126,9 +1126,9 @@ _genZshCompletionScript() {
         echo "                    ;;"
     done
 
-    for command in "${_oneWordCommands[@]}"; do
+    for command in "${oneWordCommands_[@]}"; do
         echo "                ${command})"
-        echo "${_armFor[${command}]}"
+        echo "${armFor_[${command}]}"
         echo "                    ;;"
     done
     echo "            esac"
@@ -1141,66 +1141,66 @@ _genZshCompletionScript() {
 
 # Emit one command's zsh `_arguments` spec entries, indented by the caller-set armIndent
 # local (dynamic scoping, same convention as _genCompletionArm). Relies on the spec tables
-# left populated by the preceding _parseArgumentSpec call, plus _optDesc/_posDesc/_docPosNames
+# left populated by the preceding _parseArgumentSpec call, plus optDesc_/posDesc_/docPosNames_
 # also set by the caller (see _genZshCompletionScript).
 _genZshCompletionArm() {
-    local -a _sortedAliases=()
-    (( ${#_argsOptionNames[@]} )) && mapfile -t _sortedAliases <<< "${ printf '%s\n' "${!_argsOptionNames[@]}" | sort; }"
+    local -a sortedAliases_=()
+    (( ${#argsOptionNames_[@]} )) && mapfile -t sortedAliases_ <<< "${ printf '%s\n' "${!argsOptionNames_[@]}" | sort; }"
 
     local alias canonical
-    declare -A _aliasesOfCanonical=()
-    for alias in "${_sortedAliases[@]}"; do
-        canonical="${_argsOptionNames[${alias}]}"
-        _aliasesOfCanonical[${canonical}]+="${_aliasesOfCanonical[${canonical}]:+ }${alias}"
+    declare -A aliasesOfCanonical_=()
+    for alias in "${sortedAliases_[@]}"; do
+        canonical="${argsOptionNames_[${alias}]}"
+        aliasesOfCanonical_[${canonical}]+="${aliasesOfCanonical_[${canonical}]:+ }${alias}"
     done
 
-    declare -A _canonicalSet=()
-    for alias in "${_sortedAliases[@]}"; do _canonicalSet[${_argsOptionNames[${alias}]}]=1; done
-    local -a _canonicals=()
-    (( ${#_canonicalSet[@]} )) && mapfile -t _canonicals <<< "${ printf '%s\n' "${!_canonicalSet[@]}" | sort; }"
+    declare -A canonicalSet_=()
+    for alias in "${sortedAliases_[@]}"; do canonicalSet_[${argsOptionNames_[${alias}]}]=1; done
+    local -a canonicals_=()
+    (( ${#canonicalSet_[@]} )) && mapfile -t canonicals_ <<< "${ printf '%s\n' "${!canonicalSet_[@]}" | sort; }"
 
     # Each canonical's zsh mutex word list: its own aliases, plus — if it's part of an
     # exclusion group — every other member's aliases too, so e.g. [--fix|--ask] makes -f/--fix
     # mutually exclusive with -a/--ask, not just with each other's own aliases
 
-    declare -A _mutexOf=()
-    for canonical in "${_canonicals[@]}"; do
-        _mutexOf[${canonical}]="${_aliasesOfCanonical[${canonical}]}"
+    declare -A mutexOf_=()
+    for canonical in "${canonicals_[@]}"; do
+        mutexOf_[${canonical}]="${aliasesOfCanonical_[${canonical}]}"
     done
     local group memberCanonical combined
-    local -a _members
-    for group in "${_argsGroups[@]}"; do
-        IFS='|' read -ra _members <<< "${group}"
+    local -a members_
+    for group in "${argsGroups_[@]}"; do
+        IFS='|' read -ra members_ <<< "${group}"
         combined=''
-        for memberCanonical in "${_members[@]}"; do
-            combined+="${combined:+ }${_aliasesOfCanonical[${memberCanonical}]:-${memberCanonical}}"
+        for memberCanonical in "${members_[@]}"; do
+            combined+="${combined:+ }${aliasesOfCanonical_[${memberCanonical}]:-${memberCanonical}}"
         done
-        for memberCanonical in "${_members[@]}"; do
-            _mutexOf[${memberCanonical}]="${combined}"
+        for memberCanonical in "${members_[@]}"; do
+            mutexOf_[${memberCanonical}]="${combined}"
         done
     done
 
-    local -a _specLines=()
+    local -a specLines_=()
     local type desc mutexStr braceList a
-    local -a _aliasArr
-    for canonical in "${_canonicals[@]}"; do
-        type="${_argsOptionTypes[${canonical}]:-}"
+    local -a aliasArr_
+    for canonical in "${canonicals_[@]}"; do
+        type="${argsOptionTypes_[${canonical}]:-}"
         local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
-        desc="${_optDesc[${canonical}]:-}"
+        desc="${optDesc_[${canonical}]:-}"
         [[ -z "${desc}" && "${canonical}" == '--help' ]] && desc="Print this help message."
-        mutexStr="${_mutexOf[${canonical}]:-${_aliasesOfCanonical[${canonical}]}}"
+        mutexStr="${mutexOf_[${canonical}]:-${aliasesOfCanonical_[${canonical}]}}"
 
-        _aliasArr=(${_aliasesOfCanonical[${canonical}]})
-        if (( ${#_aliasArr[@]} > 1 )); then
+        aliasArr_=(${aliasesOfCanonical_[${canonical}]})
+        if (( ${#aliasArr_[@]} > 1 )); then
             braceList=''
-            for a in "${_aliasArr[@]}"; do braceList+="${braceList:+,}${a}"; done
+            for a in "${aliasArr_[@]}"; do braceList+="${braceList:+,}${a}"; done
             braceList="{${braceList}}"
         else
-            braceList="${_aliasArr[0]}"
+            braceList="${aliasArr_[0]}"
         fi
 
         local action=''
-        if [[ -n "${_argsOptionVariadic[${canonical}]+x}" ]]; then
+        if [[ -n "${argsOptionVariadic_[${canonical}]+x}" ]]; then
             action=":${ _argsOptKey "${canonical}"; }:"
         elif [[ -n "${type}" ]]; then
             case "${type}" in
@@ -1213,10 +1213,10 @@ _genZshCompletionArm() {
             esac
         fi
 
-        if [[ -n "${_argsOptionRepeatable[${canonical}]+x}" ]]; then
-            _specLines+=("${armIndent}'*'${braceList}'[${ _escapeZshDesc "${desc}"; }]${action}'")
+        if [[ -n "${argsOptionRepeatable_[${canonical}]+x}" ]]; then
+            specLines_+=("${armIndent}'*'${braceList}'[${ _escapeZshDesc "${desc}"; }]${action}'")
         else
-            _specLines+=("${armIndent}'(${mutexStr})'${braceList}'[${ _escapeZshDesc "${desc}"; }]${action}'")
+            specLines_+=("${armIndent}'(${mutexStr})'${braceList}'[${ _escapeZshDesc "${desc}"; }]${action}'")
         fi
     done
 
@@ -1224,16 +1224,16 @@ _genZshCompletionArm() {
     # enclosing _arguments -C '*::arg:->args'), wildcard (if present) as a trailing '*' entry
 
     local i nTyped=0 hasWildcard=0
-    for (( i = 0; i < ${#_argsArgumentTypes[@]}; i++ )); do
-        if [[ "${_argsArgumentTypes[i]}" == '*' ]]; then hasWildcard=1; break; fi
+    for (( i = 0; i < ${#argsArgumentTypes_[@]}; i++ )); do
+        if [[ "${argsArgumentTypes_[i]}" == '*' ]]; then hasWildcard=1; break; fi
         (( nTyped++ ))
     done
 
     local posName
     for (( i = 0; i < nTyped; i++ )); do
-        type="${_argsArgumentTypes[i]}"
+        type="${argsArgumentTypes_[i]}"
         local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
-        posName="${_docPosNames[i]:-arg$((i+1))}"
+        posName="${docPosNames_[i]:-arg$((i+1))}"
         action=''
         case "${type}" in
             *'|'*) action="(${values})" ;;
@@ -1244,31 +1244,31 @@ _genZshCompletionArm() {
             *)
                 if [[ "${posName%...}" == 'PROJECT' ]]; then
                     action="_rayvn_projects"
-                    _usesProjectCompletion=1
+                    usesProjectCompletion_=1
                 fi
                 ;;
         esac
-        _specLines+=("${armIndent}'$((i+1)):${posName}:${action}'")
+        specLines_+=("${armIndent}'$((i+1)):${posName}:${action}'")
     done
 
     if (( hasWildcard )); then
-        posName="${_docPosNames[nTyped]:-args}"
+        posName="${docPosNames_[nTyped]:-args}"
         action=''
         if [[ "${posName%...}" == 'PROJECT' ]]; then
             action="_rayvn_projects"
-            _usesProjectCompletion=1
+            usesProjectCompletion_=1
         fi
-        _specLines+=("${armIndent}'*:${posName}:${action}'")
+        specLines_+=("${armIndent}'*:${posName}:${action}'")
     fi
 
-    if (( ${#_specLines[@]} )); then
+    if (( ${#specLines_[@]} )); then
         echo "${armIndent}_arguments \\"
-        local last=$(( ${#_specLines[@]} - 1 ))
+        local last=$(( ${#specLines_[@]} - 1 ))
         for (( i = 0; i <= last; i++ )); do
             if (( i == last )); then
-                printf '%s\n' "${_specLines[i]}"
+                printf '%s\n' "${specLines_[i]}"
             else
-                printf '%s \\\n' "${_specLines[i]}"
+                printf '%s \\\n' "${specLines_[i]}"
             fi
         done
     else
@@ -1299,15 +1299,15 @@ _genUsageFunction() {
 
     # Parse the doc block
 
-    local -a _summary=() _entryKeys=() _entryDescs=()
+    local -a summary_=() entryKeys_=() entryDescs_=()
     local line
     while IFS= read -r line; do
         [[ -z "${line//[[:space:]]/}" ]] && continue
         if [[ "${line}" =~ ^[[:space:]]+([^[:space:]]+)[[:space:]]*(.*[^[:space:]])?[[:space:]]*$ ]]; then
-            _entryKeys+=("${BASH_REMATCH[1]}")
-            _entryDescs+=("${BASH_REMATCH[2]}")
+            entryKeys_+=("${BASH_REMATCH[1]}")
+            entryDescs_+=("${BASH_REMATCH[2]}")
         else
-            _summary+=("${line}")
+            summary_+=("${line}")
         fi
     done <<< "${mainBlock%$'\n'}"
 
@@ -1316,17 +1316,17 @@ _genUsageFunction() {
     # An option's short (single letter) alias, if any, is shown in place of its long name in the synopsis and
     # before it in the option list, e.g. '[-i IDENTITY]' and '-i, --identity IDENTITY'.
 
-    declare -A _aliasesOf _shortOf
+    declare -A aliasesOf_ shortOf_
     local alias canonical
-    local -a _sortedAliases=()
-    (( ${#_argsOptionNames[@]} )) && mapfile -t _sortedAliases <<< "${ printf '%s\n' "${!_argsOptionNames[@]}" | sort; }"
-    for alias in "${_sortedAliases[@]}"; do
-        canonical="${_argsOptionNames[${alias}]}"
+    local -a sortedAliases_=()
+    (( ${#argsOptionNames_[@]} )) && mapfile -t sortedAliases_ <<< "${ printf '%s\n' "${!argsOptionNames_[@]}" | sort; }"
+    for alias in "${sortedAliases_[@]}"; do
+        canonical="${argsOptionNames_[${alias}]}"
         [[ "${alias}" == "${canonical}" ]] && continue
-        if [[ ${alias} =~ ^-[a-zA-Z0-9]$ && -z "${_shortOf[${canonical}]+x}" ]]; then
-            _shortOf[${canonical}]="${alias}"
+        if [[ ${alias} =~ ^-[a-zA-Z0-9]$ && -z "${shortOf_[${canonical}]+x}" ]]; then
+            shortOf_[${canonical}]="${alias}"
         else
-            _aliasesOf[${canonical}]+=", ${alias}"
+            aliasesOf_[${canonical}]+=", ${alias}"
         fi
     done
 
@@ -1340,122 +1340,122 @@ _genUsageFunction() {
     # Build the option label (aliases plus value placeholder) for a canonical name
 
     _optionLabel() {
-        local _canonical=$1
-        local _label="${_shortOf[${_canonical}]:+${_shortOf[${_canonical}]}, }${_canonical}${_aliasesOf[${_canonical}]:-}"
-        local _type="${_argsOptionTypes[${_canonical}]:-}"
-        local _shortName; _shortName="${ _argsOptKey "${_canonical}"; }"
-        if [[ -n "${_argsOptionVariadic[${_canonical}]+x}" ]]; then
-            _label+=" [${_shortName^^}...]"
-        elif [[ -n "${_type}" ]]; then
-            case "${_type}" in
-                bool)  _label+=" true|false" ;;
-                *'|...') _label+=" ${_shortName^^}" ;; # suggested values, not a constraint
-                *'|'*) if _isLongEnum "${_type}"; then _label+=" ${_shortName^^}"; else _label+=" ${_type}"; fi ;;
-                *)     _label+=" ${_shortName^^}" ;;
+        local canonical_=$1
+        local label_="${shortOf_[${canonical_}]:+${shortOf_[${canonical_}]}, }${canonical_}${aliasesOf_[${canonical_}]:-}"
+        local type_="${argsOptionTypes_[${canonical_}]:-}"
+        local shortName_; shortName_="${ _argsOptKey "${canonical_}"; }"
+        if [[ -n "${argsOptionVariadic_[${canonical_}]+x}" ]]; then
+            label_+=" [${shortName_^^}...]"
+        elif [[ -n "${type_}" ]]; then
+            case "${type_}" in
+                bool)  label_+=" true|false" ;;
+                *'|...') label_+=" ${shortName_^^}" ;; # suggested values, not a constraint
+                *'|'*) if _isLongEnum "${type_}"; then label_+=" ${shortName_^^}"; else label_+=" ${type_}"; fi ;;
+                *)     label_+=" ${shortName_^^}" ;;
             esac
         fi
-        echo "${_label}"
+        echo "${label_}"
     }
 
     # Appends to descRef what an enum or suggested-values type allows, when the label does not show it
 
     _typeValuesDesc() {
-        local _type="$1"
-        local -n _descRef=$2
-        if [[ ${_type} == *'|...' ]]; then
-            _type="${_type%|...}"
-            _descRef+=" For example: ${_type//|/, }."
-        elif _isLongEnum "${_type}"; then
-            _descRef+=" One of: ${_type//|/, }."
+        local type_="$1"
+        local -n descRef_=$2
+        if [[ ${type_} == *'|...' ]]; then
+            type_="${type_%|...}"
+            descRef_+=" For example: ${type_//|/, }."
+        elif _isLongEnum "${type_}"; then
+            descRef_+=" One of: ${type_//|/, }."
         fi
     }
 
     # Classify doc entries: options by alias, positionals by order
 
-    local -A _documented=()
-    local -a _labels=() _descs=() _posNames=()
+    local -A documented_=()
+    local -a labels_=() descs_=() posNames_=()
     local i key desc
-    for (( i = 0; i < ${#_entryKeys[@]}; i++ )); do
-        key="${_entryKeys[i]}"
-        desc="${_entryDescs[i]}"
-        [[ -z "${_argsOptionNames[${key}]+x}" && ${key} == -*'|'* ]] && key="${key%%|*}"   # allow alias-list keys, e.g. --repo|-r
-        if [[ -n "${_argsOptionNames[${key}]+x}" ]]; then
-            canonical="${_argsOptionNames[${key}]}"
-            _typeValuesDesc "${_argsOptionTypes[${canonical}]:-}" desc
-            [[ -n "${_argsOptionDefaults[${canonical}]+x}" ]] && desc+=" (default: ${_argsOptionDefaults[${canonical}]})"
-            _labels+=("${ _optionLabel "${canonical}"; }")
-            _descs+=("${desc}")
-            _documented[${canonical}]=1
+    for (( i = 0; i < ${#entryKeys_[@]}; i++ )); do
+        key="${entryKeys_[i]}"
+        desc="${entryDescs_[i]}"
+        [[ -z "${argsOptionNames_[${key}]+x}" && ${key} == -*'|'* ]] && key="${key%%|*}"   # allow alias-list keys, e.g. --repo|-r
+        if [[ -n "${argsOptionNames_[${key}]+x}" ]]; then
+            canonical="${argsOptionNames_[${key}]}"
+            _typeValuesDesc "${argsOptionTypes_[${canonical}]:-}" desc
+            [[ -n "${argsOptionDefaults_[${canonical}]+x}" ]] && desc+=" (default: ${argsOptionDefaults_[${canonical}]})"
+            labels_+=("${ _optionLabel "${canonical}"; }")
+            descs_+=("${desc}")
+            documented_[${canonical}]=1
         elif [[ ${key} == -* ]]; then
             invalidArgs "${handler}: usage doc references unknown option '${key}'"
         else
-            (( ${#_posNames[@]} < ${#_argsArgumentTypes[@]} )) || invalidArgs "${handler}: usage doc has more positional entries than the spec"
-            _posNames+=("${key}")
-            _labels+=("${key}")
-            _descs+=("${desc}")
+            (( ${#posNames_[@]} < ${#argsArgumentTypes_[@]} )) || invalidArgs "${handler}: usage doc has more positional entries than the spec"
+            posNames_+=("${key}")
+            labels_+=("${key}")
+            descs_+=("${desc}")
         fi
     done
 
     # Every option and positional must be documented; --help is auto-documented
 
-    local -A _canonicalSet=()
-    for alias in "${_sortedAliases[@]}"; do _canonicalSet[${_argsOptionNames[${alias}]}]=1; done
-    for canonical in "${!_canonicalSet[@]}"; do
-        [[ -n "${_documented[${canonical}]+x}" || "${canonical}" == '--help' ]] || \
+    local -A canonicalSet_=()
+    for alias in "${sortedAliases_[@]}"; do canonicalSet_[${argsOptionNames_[${alias}]}]=1; done
+    for canonical in "${!canonicalSet_[@]}"; do
+        [[ -n "${documented_[${canonical}]+x}" || "${canonical}" == '--help' ]] || \
             invalidArgs "${handler}: option ${canonical} is not documented in the usage doc block"
     done
-    (( ${#_posNames[@]} == ${#_argsArgumentTypes[@]} )) || \
-        invalidArgs "${handler}: usage doc must name all ${#_argsArgumentTypes[@]} positional argument(s)"
-    if [[ -n "${_argsOptionNames['--help']+x}" && -z "${_documented['--help']+x}" ]]; then
-        _labels+=("${ _optionLabel --help; }")
-        _descs+=("Print this help message.")
+    (( ${#posNames_[@]} == ${#argsArgumentTypes_[@]} )) || \
+        invalidArgs "${handler}: usage doc must name all ${#argsArgumentTypes_[@]} positional argument(s)"
+    if [[ -n "${argsOptionNames_['--help']+x}" && -z "${documented_['--help']+x}" ]]; then
+        labels_+=("${ _optionLabel --help; }")
+        descs_+=("Print this help message.")
     fi
 
     # Build the synopsis: command, positionals (bracketed when optional), groups, then options
 
     local synopsis="${project} ${displayName}"
     local posName
-    for (( i = 0; i < ${#_argsArgumentTypes[@]}; i++ )); do
-        posName="${_posNames[i]}"
-        if [[ "${_argsArgumentTypes[i]}" == '*' ]]; then
+    for (( i = 0; i < ${#argsArgumentTypes_[@]}; i++ )); do
+        posName="${posNames_[i]}"
+        if [[ "${argsArgumentTypes_[i]}" == '*' ]]; then
             synopsis+=" [${posName%%.*}...]"
-        elif (( i < _argsMinArgs )); then
+        elif (( i < argsMinArgs_ )); then
             synopsis+=" ${posName}"
         else
             synopsis+=" [${posName}]"
         fi
     done
     local group
-    local -A _grouped=()
-    for group in "${_argsGroups[@]}"; do
-        local -a _members=() _shown=()
-        local _member _memberCanonical
-        IFS='|' read -ra _members <<< "${group}"
-        for _member in "${_members[@]}"; do
-            _memberCanonical="${_argsOptionNames[${_member}]:-${_member}}"
-            _shown+=("${_shortOf[${_memberCanonical}]:-${_memberCanonical}}") # short form, as for other options
-            _grouped[${_memberCanonical}]=1
+    local -A grouped_=()
+    for group in "${argsGroups_[@]}"; do
+        local -a members_=() shown_=()
+        local member_ memberCanonical_
+        IFS='|' read -ra members_ <<< "${group}"
+        for member_ in "${members_[@]}"; do
+            memberCanonical_="${argsOptionNames_[${member_}]:-${member_}}"
+            shown_+=("${shortOf_[${memberCanonical_}]:-${memberCanonical_}}") # short form, as for other options
+            grouped_[${memberCanonical_}]=1
         done
-        local _groupText; printf -v _groupText '%s | ' "${_shown[@]}"
-        synopsis+=" [${_groupText% | }]"
+        local groupText_; printf -v groupText_ '%s | ' "${shown_[@]}"
+        synopsis+=" [${groupText_% | }]"
     done
-    local -a _sortedCanonicals=()
-    (( ${#_canonicalSet[@]} )) && mapfile -t _sortedCanonicals <<< "${ printf '%s\n' "${!_canonicalSet[@]}" | sort; }"
-    for canonical in "${_sortedCanonicals[@]}"; do
-        [[ "${canonical}" == '--help' || -n "${_grouped[${canonical}]+x}" ]] && continue
-        local _type="${_argsOptionTypes[${canonical}]:-}"
+    local -a sortedCanonicals_=()
+    (( ${#canonicalSet_[@]} )) && mapfile -t sortedCanonicals_ <<< "${ printf '%s\n' "${!canonicalSet_[@]}" | sort; }"
+    for canonical in "${sortedCanonicals_[@]}"; do
+        [[ "${canonical}" == '--help' || -n "${grouped_[${canonical}]+x}" ]] && continue
+        local type_="${argsOptionTypes_[${canonical}]:-}"
         local shortName; shortName="${ _argsOptKey "${canonical}"; }"
-        local optionName="${_shortOf[${canonical}]:-${canonical}}"
-        if [[ -n "${_argsOptionVariadic[${canonical}]+x}" ]]; then
+        local optionName="${shortOf_[${canonical}]:-${canonical}}"
+        if [[ -n "${argsOptionVariadic_[${canonical}]+x}" ]]; then
             synopsis+=" [${optionName} [${shortName^^}...]]"
-        elif [[ -n "${_argsOptionRepeatable[${canonical}]+x}" ]]; then
+        elif [[ -n "${argsOptionRepeatable_[${canonical}]+x}" ]]; then
             synopsis+=" [${optionName} ${shortName^^}]..."
-        elif [[ -n "${_type}" ]]; then
+        elif [[ -n "${type_}" ]]; then
             local placeholder
-            case "${_type}" in
+            case "${type_}" in
                 bool)  placeholder='true|false' ;;
                 *'|...') placeholder="${shortName^^}" ;; # suggested values, not a constraint
-                *'|'*) if _isLongEnum "${_type}"; then placeholder="${shortName^^}"; else placeholder="${_type}"; fi ;;
+                *'|'*) if _isLongEnum "${type_}"; then placeholder="${shortName^^}"; else placeholder="${type_}"; fi ;;
                 *)     placeholder="${shortName^^}" ;;
             esac
             synopsis+=" [${optionName} ${placeholder}]"
@@ -1467,8 +1467,8 @@ _genUsageFunction() {
     # Compute the description column and emit
 
     local maxLabel=0
-    for (( i = 0; i < ${#_labels[@]}; i++ )); do
-        (( ${#_labels[i]} > maxLabel )) && maxLabel=${#_labels[i]}
+    for (( i = 0; i < ${#labels_[@]}; i++ )); do
+        (( ${#labels_[i]} > maxLabel )) && maxLabel=${#labels_[i]}
     done
     local column=$(( maxLabel + 6 ))
 
@@ -1501,8 +1501,8 @@ _genUsageFunction() {
 
     # Summary: joined and re-wrapped to the standard width
 
-    if (( ${#_summary[@]} )); then
-        local summaryText="${_summary[*]}"
+    if (( ${#summary_[@]} )); then
+        local summaryText="${summary_[*]}"
         while IFS= read -r line; do
             echo "    show bold \"${ _escapeUsage "${line}"; }\""
         done <<< "${ _wrapUsage ${_argsUsageWidth} "${summaryText}"; }"
@@ -1547,9 +1547,9 @@ _genUsageFunction() {
 
     local -a descLines=()
     local j
-    for (( i = 0; i < ${#_labels[@]}; i++ )); do
-        mapfile -t descLines <<< "${ _wrapUsage $(( _argsUsageWidth - column )) "${_descs[i]}"; }"
-        echo "    showOption \"${ _escapeUsage "${_labels[i]}"; }\" \"${ _escapeUsage "${descLines[0]}"; }\" ${column}"
+    for (( i = 0; i < ${#labels_[@]}; i++ )); do
+        mapfile -t descLines <<< "${ _wrapUsage $(( _argsUsageWidth - column )) "${descs_[i]}"; }"
+        echo "    showOption \"${ _escapeUsage "${labels_[i]}"; }\" \"${ _escapeUsage "${descLines[0]}"; }\" ${column}"
         for (( j = 1; j < ${#descLines[@]}; j++ )); do
             echo "    showOption \"\" \"${ _escapeUsage "${descLines[j]}"; }\" ${column}"
         done
@@ -1571,24 +1571,24 @@ _genUsageFunction() {
 
 # Extract positional display names from a doc block, in spec order, so _genParseFunction
 # can name the specific missing argument(s) in its arity-check message. Requires the spec
-# tables (_argsOptionNames, _argsArgumentTypes) to already be populated via _parseArgumentSpec.
+# tables (argsOptionNames_, argsArgumentTypes_) to already be populated via _parseArgumentSpec.
 # This mirrors _genUsageFunction's own entry classification but only needs the key, not the
 # description; _genUsageFunction re-classifies the same doc block independently afterward and
 # is the source of truth for validating the doc is complete and correct.
 _genDocPositionalNames() {
     local docBlock="$1"
-    local -n _posNamesOutRef="$2"
-    _posNamesOutRef=()
+    local -n posNamesOutRef_="$2"
+    posNamesOutRef_=()
 
-    local -a _entryKeys=()
+    local -a entryKeys_=()
     local line key
     while IFS= read -r line; do
-        [[ "${line}" =~ ^[[:space:]]+([^[:space:]]+) ]] && _entryKeys+=("${BASH_REMATCH[1]}")
+        [[ "${line}" =~ ^[[:space:]]+([^[:space:]]+) ]] && entryKeys_+=("${BASH_REMATCH[1]}")
     done <<< "${docBlock}"
 
-    for key in "${_entryKeys[@]}"; do
-        [[ -z "${_argsOptionNames[${key}]+x}" && ${key} == -*'|'* ]] && key="${key%%|*}"
-        [[ -n "${_argsOptionNames[${key}]+x}" || ${key} == -* ]] || _posNamesOutRef+=("${key}")
+    for key in "${entryKeys_[@]}"; do
+        [[ -z "${argsOptionNames_[${key}]+x}" && ${key} == -*'|'* ]] && key="${key%%|*}"
+        [[ -n "${argsOptionNames_[${key}]+x}" || ${key} == -* ]] || posNamesOutRef_+=("${key}")
     done
 }
 
@@ -1597,13 +1597,13 @@ _genDocPositionalNames() {
 # unlike _genUsageFunction which formats descriptions into a usage function body). The doc
 # block is assumed already valid — validated once by _genUsageFunction when the command's usage
 # function was generated — so this does no re-validation, just re-extraction. Requires the spec
-# tables (_argsOptionNames) already populated via _parseArgumentSpec.
+# tables (argsOptionNames_) already populated via _parseArgumentSpec.
 _genDocDescriptions() {
     local docBlock="$1"
-    local -n _optDescOutRef="$2"   # assoc array: canonical option name -> description
-    local -n _posDescOutRef="$3"   # indexed array: positional index -> description
-    _optDescOutRef=()
-    _posDescOutRef=()
+    local -n optDescOutRef_="$2"   # assoc array: canonical option name -> description
+    local -n posDescOutRef_="$3"   # indexed array: positional index -> description
+    optDescOutRef_=()
+    posDescOutRef_=()
 
     local mainBlock extraBlock
     _genSplitDocBlock "${docBlock}" mainBlock extraBlock
@@ -1614,12 +1614,12 @@ _genDocDescriptions() {
         [[ "${line}" =~ ^[[:space:]]+([^[:space:]]+)[[:space:]]*(.*[^[:space:]])?[[:space:]]*$ ]] || continue
         key="${BASH_REMATCH[1]}"
         desc="${BASH_REMATCH[2]}"
-        [[ -z "${_argsOptionNames[${key}]+x}" && ${key} == -*'|'* ]] && key="${key%%|*}"
-        if [[ -n "${_argsOptionNames[${key}]+x}" ]]; then
-            canonical="${_argsOptionNames[${key}]}"
-            _optDescOutRef[${canonical}]="${desc}"
+        [[ -z "${argsOptionNames_[${key}]+x}" && ${key} == -*'|'* ]] && key="${key%%|*}"
+        if [[ -n "${argsOptionNames_[${key}]+x}" ]]; then
+            canonical="${argsOptionNames_[${key}]}"
+            optDescOutRef_[${canonical}]="${desc}"
         elif [[ ${key} != -* ]]; then
-            _posDescOutRef[posIndex]="${desc}"
+            posDescOutRef_[posIndex]="${desc}"
             (( posIndex++ ))
         fi
     done <<< "${mainBlock%$'\n'}"
@@ -1634,23 +1634,23 @@ _genDocDescriptions() {
 # hand-written ${handler}CmdUsageExtra function, keeping a command's documentation together.
 _genSplitDocBlock() {
     local docBlock="$1"
-    local -n _mainOutRef="$2"
-    local -n _extraOutRef="$3"
-    _mainOutRef=''
-    _extraOutRef=''
+    local -n mainOutRef_="$2"
+    local -n extraOutRef_="$3"
+    mainOutRef_=''
+    extraOutRef_=''
 
     # <<< always appends its own trailing newline, so a docBlock that already ends in one (as
     # every doc block does, by construction) would produce one phantom empty final read —
-    # strip it first. (Same reason any later <<< over _mainOutRef/_extraOutRef must do the same.)
+    # strip it first. (Same reason any later <<< over mainOutRef_/extraOutRef_ must do the same.)
 
     local line inExtra=0
     while IFS= read -r line; do
         if (( inExtra )); then
-            _extraOutRef+="${line}"$'\n'
+            extraOutRef_+="${line}"$'\n'
         elif [[ -z "${line//[[:space:]]/}" ]]; then
             inExtra=1
         else
-            _mainOutRef+="${line}"$'\n'
+            mainOutRef_+="${line}"$'\n'
         fi
     done <<< "${docBlock%$'\n'}"
 }
@@ -1679,15 +1679,15 @@ _genGroupUsageFunction() {
     local prefix="$2"
     local subcommandList="$3"   # space-joined, e.g. "audit update"
 
-    local -a _subs; read -ra _subs <<< "${subcommandList}"
-    local -a _subSummaries=()
+    local -a subs_; read -ra subs_ <<< "${subcommandList}"
+    local -a subSummaries_=()
     local sub
-    for sub in "${_subs[@]}"; do
-        _subSummaries+=("${ _genFirstSummaryLine "${_argsCliDocs["${prefix} ${sub}"]:-}"; }")
+    for sub in "${subs_[@]}"; do
+        subSummaries_+=("${ _genFirstSummaryLine "${argsCliDocs_["${prefix} ${sub}"]:-}"; }")
     done
 
     local maxLen=0
-    for sub in "${_subs[@]}"; do (( ${#sub} > maxLen )) && maxLen=${#sub}; done
+    for sub in "${subs_[@]}"; do (( ${#sub} > maxLen )) && maxLen=${#sub}; done
     local column=$(( maxLen + 6 ))
 
     local i
@@ -1697,8 +1697,8 @@ _genGroupUsageFunction() {
     echo "    echo"
     echo "    echo \"Subcommands:\""
     echo "    echo"
-    for (( i = 0; i < ${#_subs[@]}; i++ )); do
-        echo "    showOption \"${ _escapeUsage "${_subs[i]}"; }\" \"${ _escapeUsage "${_subSummaries[i]}"; }\" ${column}"
+    for (( i = 0; i < ${#subs_[@]}; i++ )); do
+        echo "    showOption \"${ _escapeUsage "${subs_[i]}"; }\" \"${ _escapeUsage "${subSummaries_[i]}"; }\" ${column}"
     done
     echo "    echo"
     echo "    echo \"Use '${project} ${prefix} SUBCOMMAND --help' for details on a specific subcommand.\""
@@ -1716,138 +1716,138 @@ _genParseFunction() {
     local specVar="$1"
     local name="${2:-}"
     local includeResets="${3:-true}"
-    local -a _posNames=()
+    local -a posNames_=()
     if [[ -n "${4:-}" ]]; then
-        local -n _posNamesArgRef="$4"
-        _posNames=("${_posNamesArgRef[@]}")
+        local -n posNamesArgRef_="$4"
+        posNames_=("${posNamesArgRef_[@]}")
     fi
-    local -n _genTypeMapRef="${argsTypeMap}"
+    local -n genTypeMapRef_="${argsTypeMap}"
     _parseArgumentSpec "${specVar}"
 
     # Group option aliases by canonical: long opts first, then short, joined with ' | '.
     # Aliases are iterated in sorted order so generated output is deterministic.
-    declare -A _longOpts  # canonical → "--long | --lng ..."
-    declare -A _shortOpts # canonical → "-a | -b ..."
-    declare -A _canonicalSet
+    declare -A longOpts_  # canonical → "--long | --lng ..."
+    declare -A shortOpts_ # canonical → "-a | -b ..."
+    declare -A canonicalSet_
     local alias canonical
-    local -a _sortedAliases=()
-    (( ${#_argsOptionNames[@]} )) && mapfile -t _sortedAliases <<< "${ printf '%s\n' "${!_argsOptionNames[@]}" | sort; }"
-    for alias in "${_sortedAliases[@]}"; do
-        canonical="${_argsOptionNames[${alias}]}"
-        _canonicalSet[${canonical}]=1
+    local -a sortedAliases_=()
+    (( ${#argsOptionNames_[@]} )) && mapfile -t sortedAliases_ <<< "${ printf '%s\n' "${!argsOptionNames_[@]}" | sort; }"
+    for alias in "${sortedAliases_[@]}"; do
+        canonical="${argsOptionNames_[${alias}]}"
+        canonicalSet_[${canonical}]=1
         if [[ ${alias} == --* ]]; then
-            if [[ -n "${_longOpts[${canonical}]+x}" ]]; then
-                _longOpts[${canonical}]+=" | ${alias}"
+            if [[ -n "${longOpts_[${canonical}]+x}" ]]; then
+                longOpts_[${canonical}]+=" | ${alias}"
             else
-                _longOpts[${canonical}]="${alias}"
+                longOpts_[${canonical}]="${alias}"
             fi
-        elif [[ -n "${_shortOpts[${canonical}]+x}" ]]; then
-            _shortOpts[${canonical}]+=" | ${alias}"
+        elif [[ -n "${shortOpts_[${canonical}]+x}" ]]; then
+            shortOpts_[${canonical}]+=" | ${alias}"
         else
-            _shortOpts[${canonical}]="${alias}"
+            shortOpts_[${canonical}]="${alias}"
         fi
     done
 
     # Sort canonical names so generated output is deterministic (stable regen diffs and drift checks)
 
-    local -a _canonicals=()
-    (( ${#_canonicalSet[@]} )) && mapfile -t _canonicals <<< "${ printf '%s\n' "${!_canonicalSet[@]}" | sort; }"
+    local -a canonicals_=()
+    (( ${#canonicalSet_[@]} )) && mapfile -t canonicals_ <<< "${ printf '%s\n' "${!canonicalSet_[@]}" | sort; }"
 
     # Build default option values; validate at generation time where safe (no filesystem or custom checks)
 
-    local _defaults='' _defVal _defType
-    for canonical in "${_canonicals[@]}"; do
-        [[ -n "${_argsOptionDefaults[${canonical}]+x}" ]] || continue
-        _defVal="${_argsOptionDefaults[${canonical}]}"
-        _defType="${_argsOptionTypes[${canonical}]}"
-        case "${_defType}" in
+    local defaults_='' defVal_ defType_
+    for canonical in "${canonicals_[@]}"; do
+        [[ -n "${argsOptionDefaults_[${canonical}]+x}" ]] || continue
+        defVal_="${argsOptionDefaults_[${canonical}]}"
+        defType_="${argsOptionTypes_[${canonical}]}"
+        case "${defType_}" in
             *'|...') ;; # suggested values: any value is allowed
-            *'|'*) [[ "${_defVal}" != *'|'* && "|${_defType}|" == *"|${_defVal}|"* ]] || invalidArgs "${canonical} default '${_defVal}' must be one of: ${_defType}" ;;
-            bool)  assertBool "${_defVal}"; booleanAsInteger "${_defVal}" _defVal ;;
-            int)   assertInt "${_defVal}" ;;
-            +int)  assertPositiveInt "${_defVal}" ;;
+            *'|'*) [[ "${defVal_}" != *'|'* && "|${defType_}|" == *"|${defVal_}|"* ]] || invalidArgs "${canonical} default '${defVal_}' must be one of: ${defType_}" ;;
+            bool)  assertBool "${defVal_}"; booleanAsInteger "${defVal_}" defVal_ ;;
+            int)   assertInt "${defVal_}" ;;
+            +int)  assertPositiveInt "${defVal_}" ;;
         esac
-        _defaults+="${_defaults:+ }['${ _argsOptKey "${canonical}"; }']=\"${_defVal}\""
+        defaults_+="${defaults_:+ }['${ _argsOptKey "${canonical}"; }']=\"${defVal_}\""
     done
 
     # Build alternation of all option aliases so option values can be checked for
     # missing values (e.g. '--name --force')
 
     local allOptions=''
-    for alias in "${!_argsOptionNames[@]}"; do allOptions+="|${alias}"; done
+    for alias in "${!argsOptionNames_[@]}"; do allOptions+="|${alias}"; done
     allOptions="${allOptions#|}"
 
     local hasWildcard=0 pureWildcard=0 hasBoolPositional=0 needsValue=0 i argType
-    for (( i = 0; i < ${#_argsArgumentTypes[@]}; i++ )); do
-        [[ "${_argsArgumentTypes[i]}" == '*' ]] && hasWildcard=1
-        [[ "${_argsArgumentTypes[i]}" == 'bool' ]] && hasBoolPositional=1
+    for (( i = 0; i < ${#argsArgumentTypes_[@]}; i++ )); do
+        [[ "${argsArgumentTypes_[i]}" == '*' ]] && hasWildcard=1
+        [[ "${argsArgumentTypes_[i]}" == 'bool' ]] && hasBoolPositional=1
     done
-    [[ ${hasWildcard} == 1 && ${#_argsArgumentTypes[@]} == 1 ]] && pureWildcard=1
+    [[ ${hasWildcard} == 1 && ${#argsArgumentTypes_[@]} == 1 ]] && pureWildcard=1
     (( hasBoolPositional )) && needsValue=1
-    (( ${#_argsOptionTypes[@]} > 0 )) && needsValue=1   # --opt=value arms use _value
+    (( ${#argsOptionTypes_[@]} > 0 )) && needsValue=1   # --opt=value arms use value_
 
     # Build the positional handling lines, shared by the '*' arm and the '--' end-of-options arm
 
     _wrapCheck() { [[ "$1" == *";"* || "$1" == *"||"* ]] && echo "{ $1; }" || echo "$1"; }
-    local -a _prefix=()
+    local -a prefix_=()
     local tail=""
     local nTyped=0
-    if (( ! pureWildcard && ${#_argsArgumentTypes[@]} > 0 )); then
-        for (( i = 0; i < ${#_argsArgumentTypes[@]}; i++ )); do
-            [[ "${_argsArgumentTypes[i]}" == '*' ]] && break
+    if (( ! pureWildcard && ${#argsArgumentTypes_[@]} > 0 )); then
+        for (( i = 0; i < ${#argsArgumentTypes_[@]}; i++ )); do
+            [[ "${argsArgumentTypes_[i]}" == '*' ]] && break
             (( nTyped++ ))
         done
-        local -a _checks=()
+        local -a checks_=()
         for (( i = 0; i < nTyped; i++ )); do
-            argType="${_argsArgumentTypes[i]}"
+            argType="${argsArgumentTypes_[i]}"
             local argCheck=""
             if [[ ${argType} == *'|...' ]]; then
                 : # suggested values: any value is allowed
             elif [[ ${argType} == *'|'* ]]; then
                 argCheck="${ _genEnumCheck "${argType}" '$1'; }"
             elif [[ ${argType} == 'bool' ]]; then
-                argCheck="assertBool \"\${_value}\"; booleanAsInteger \"\${_value}\" _value"
+                argCheck="assertBool \"\${value_}\"; booleanAsInteger \"\${value_}\" value_"
             else
-                local argChecker="${_genTypeMapRef[${argType}]:-}"
+                local argChecker="${genTypeMapRef_[${argType}]:-}"
                 [[ -n "${argChecker}" && "${argChecker}" != '*' ]] && argCheck="${argChecker} \"\$1\""
             fi
-            _checks+=("${argCheck}")
+            checks_+=("${argCheck}")
         done
 
-        (( hasBoolPositional )) && _prefix+=("_value=\"\$1\"")
+        (( hasBoolPositional )) && prefix_+=("value_=\"\$1\"")
         if (( nTyped == 1 && ! hasWildcard )); then
-            [[ -n "${_checks[0]}" ]] \
-                && _prefix+=("(( _argIndex == 0 )) && ${ _wrapCheck "${_checks[0]}"; } || unknownArg \"\$1\"") \
-                || _prefix+=("(( _argIndex == 0 )) || unknownArg \"\$1\"")
+            [[ -n "${checks_[0]}" ]] \
+                && prefix_+=("(( argIndex_ == 0 )) && ${ _wrapCheck "${checks_[0]}"; } || unknownArg \"\$1\"") \
+                || prefix_+=("(( argIndex_ == 0 )) || unknownArg \"\$1\"")
         else
-            (( ! hasWildcard && nTyped > 0 )) && _prefix+=("(( _argIndex < ${nTyped} )) || unknownArg \"\$1\"")
+            (( ! hasWildcard && nTyped > 0 )) && prefix_+=("(( argIndex_ < ${nTyped} )) || unknownArg \"\$1\"")
             for (( i = 0; i < nTyped; i++ )); do
-                [[ -n "${_checks[i]}" ]] && _prefix+=("(( _argIndex == ${i} )) && ${ _wrapCheck "${_checks[i]}"; }")
+                [[ -n "${checks_[i]}" ]] && prefix_+=("(( argIndex_ == ${i} )) && ${ _wrapCheck "${checks_[i]}"; }")
             done
         fi
 
-        local appendVar="\$1"; (( hasBoolPositional )) && appendVar="\${_value}"
-        tail="_args+=(\"${appendVar}\"); (( _argIndex++ )); shift"
+        local appendVar="\$1"; (( hasBoolPositional )) && appendVar="\${value_}"
+        tail="_args+=(\"${appendVar}\"); (( argIndex_++ )); shift"
     fi
 
     {
         echo "parse${name^}Args() {"
         if [[ ${includeResets} != false ]]; then
-            echo "    _opts=(${_defaults})"
+            echo "    _opts=(${defaults_})"
             echo "    _args=()"
-        elif [[ -n "${_defaults}" ]]; then
-            echo "    _opts+=(${_defaults})"
+        elif [[ -n "${defaults_}" ]]; then
+            echo "    _opts+=(${defaults_})"
         fi
 
         # Reset variadic option value lists. These are dedicated globals (not _opts, whose
         # values are scalar) so they must be reset on every parse regardless of includeResets,
         # whether or not the option ends up being supplied
 
-        local _listVarName
-        for canonical in "${_canonicals[@]}"; do
-            [[ -n "${_argsOptionVariadic[${canonical}]+x}" || -n "${_argsOptionRepeatable[${canonical}]+x}" ]] || continue
-            _listVarName="${ _argsListVarName "${canonical}"; }"
-            echo "    declare -g ${_listVarName}=()"
+        local listVarName_
+        for canonical in "${canonicals_[@]}"; do
+            [[ -n "${argsOptionVariadic_[${canonical}]+x}" || -n "${argsOptionRepeatable_[${canonical}]+x}" ]] || continue
+            listVarName_="${ _argsListVarName "${canonical}"; }"
+            echo "    declare -g ${listVarName_}=()"
         done
 
         # Route any fail() during this parse (including from assert* type checkers) to the
@@ -1856,35 +1856,35 @@ _genParseFunction() {
         # argument-spec parsers fall back to the script's own usage() if one is defined,
         # per rayvn convention, else parsing behaves exactly as if no handler were set.
 
-        echo "    local _prevFailHandler=\"\${_failHandler}\""
+        echo "    local prevFailHandler_=\"\${_failHandler}\""
         if [[ ${includeResets} == false ]]; then
             echo "    declare -g _failHandler=${name}CmdUsage" # namespace-ok: generated text, not a real declaration here
         else
             echo "    declare -F usage > /dev/null && declare -g _failHandler=usage" # namespace-ok: generated text, not a real declaration here
         fi
 
-        local _locals=''
-        (( pureWildcard || ${#_argsArgumentTypes[@]} == 0 )) || _locals+=' _argIndex=0'
-        (( needsValue )) && _locals+=' _value'
-        (( ${#_argsGroups[@]} )) && _locals+=' _mutex'
-        [[ -n "${_locals}" ]] && echo "    local${_locals}"
+        local locals_=''
+        (( pureWildcard || ${#argsArgumentTypes_[@]} == 0 )) || locals_+=' argIndex_=0'
+        (( needsValue )) && locals_+=' value_'
+        (( ${#argsGroups_[@]} )) && locals_+=' mutex_'
+        [[ -n "${locals_}" ]] && echo "    local${locals_}"
         echo "    while (( \$# > 0 )); do"
         echo "        case \"\$1\" in"
 
         # Option and flag cases
-        local type shortName longs eqPattern pattern line _la
-        local -a _longList
-        for canonical in "${_canonicals[@]}"; do
-            longs="${_longOpts[${canonical}]:-}"
+        local type shortName longs eqPattern pattern line la_
+        local -a longList_
+        for canonical in "${canonicals_[@]}"; do
+            longs="${longOpts_[${canonical}]:-}"
             pattern="${longs}"
-            if [[ -n "${_shortOpts[${canonical}]+x}" ]]; then
-                [[ -n "${pattern}" ]] && pattern+=" | ${_shortOpts[${canonical}]}" || pattern="${_shortOpts[${canonical}]}"
+            if [[ -n "${shortOpts_[${canonical}]+x}" ]]; then
+                [[ -n "${pattern}" ]] && pattern+=" | ${shortOpts_[${canonical}]}" || pattern="${shortOpts_[${canonical}]}"
             fi
-            _longList=()
-            [[ -n "${longs}" ]] && IFS='|' read -ra _longList <<< "${longs// /}"
+            longList_=()
+            [[ -n "${longs}" ]] && IFS='|' read -ra longList_ <<< "${longs// /}"
             eqPattern=''
-            for _la in "${_longList[@]}"; do eqPattern+="${eqPattern:+ | }${_la}=*"; done
-            type="${_argsOptionTypes[${canonical}]:-}"
+            for la_ in "${longList_[@]}"; do eqPattern+="${eqPattern:+ | }${la_}=*"; done
+            type="${argsOptionTypes_[${canonical}]:-}"
             shortName="${ _argsOptKey "${canonical}"; }"
             if [[ -n "${type}" ]]; then
                 local check="" eqCheck="" listCheck=""
@@ -1892,24 +1892,24 @@ _genParseFunction() {
                     : # suggested values: any value is allowed
                 elif [[ ${type} == *'|'* ]]; then
                     check="${ _genEnumCheck "${type}" '$2'; }; "
-                    eqCheck="${ _genEnumCheck "${type}" '${_value}'; }; "
+                    eqCheck="${ _genEnumCheck "${type}" '${value_}'; }; "
                     listCheck="${ _genEnumCheck "${type}" '$1'; }; "
                 else
-                    local typeChecker="${_genTypeMapRef[${type}]:-}"
+                    local typeChecker="${genTypeMapRef_[${type}]:-}"
                     if [[ -n "${typeChecker}" && "${typeChecker}" != '*' ]]; then
                         check="${typeChecker} \"\$2\"; "
-                        eqCheck="${typeChecker} \"\${_value}\"; "
+                        eqCheck="${typeChecker} \"\${value_}\"; "
                         listCheck="${typeChecker} \"\$1\"; "
                     fi
                 fi
                 local missingCheck="[[ -z \"\$2\" || ( \"\$2\" == -* && \"\$2\" =~ ^(${allOptions})\$ ) ]] && fail \"missing value for ${canonical}\""
-                local eqMissing="[[ -n \"\${_value}\" ]] || fail \"missing value for ${canonical}\"; "
-                local listEmpty="${eqMissing//'${_value}'/'$1'}"
-                if [[ -v _argsOptionEmptyOk[${canonical}] ]]; then
+                local eqMissing="[[ -n \"\${value_}\" ]] || fail \"missing value for ${canonical}\"; "
+                local listEmpty="${eqMissing//'${value_}'/'$1'}"
+                if [[ -v argsOptionEmptyOk_[${canonical}] ]]; then
                     missingCheck="${missingCheck/'-z "$2"'/'$# == 1'}"
                     eqMissing='' listEmpty=''
                 fi
-                if [[ -n "${_argsOptionVariadic[${canonical}]+x}" ]]; then
+                if [[ -n "${argsOptionVariadic_[${canonical}]+x}" ]]; then
                     local listVar; listVar="${ _argsListVarName "${canonical}"; }"
                     echo "            ${pattern}) shift"
                     echo "                while (( \$# > 0 )) && [[ \"\$1\" != -* ]]; do"
@@ -1917,20 +1917,20 @@ _genParseFunction() {
                     echo "                done"
                     echo "                _opts+=(['${shortName}']=\"1\") ;;"
                     [[ -n "${eqPattern}" ]] && \
-                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}${eqCheck}${listVar}+=(\"\${_value}\"); _opts+=(['${shortName}']=\"1\"); shift ;;"
-                elif [[ -n "${_argsOptionRepeatable[${canonical}]+x}" ]]; then
+                        echo "            ${eqPattern}) value_=\"\${1#*=}\"; ${eqMissing}${eqCheck}${listVar}+=(\"\${value_}\"); _opts+=(['${shortName}']=\"1\"); shift ;;"
+                elif [[ -n "${argsOptionRepeatable_[${canonical}]+x}" ]]; then
                     local listVar; listVar="${ _argsListVarName "${canonical}"; }"
                     echo "            ${pattern}) ${missingCheck}; ${check}${listVar}+=(\"\$2\"); _opts+=(['${shortName}']=\"1\"); shift 2 ;;"
                     [[ -n "${eqPattern}" ]] && \
-                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}${eqCheck}${listVar}+=(\"\${_value}\"); _opts+=(['${shortName}']=\"1\"); shift ;;"
+                        echo "            ${eqPattern}) value_=\"\${1#*=}\"; ${eqMissing}${eqCheck}${listVar}+=(\"\${value_}\"); _opts+=(['${shortName}']=\"1\"); shift ;;"
                 elif [[ "${type}" == 'bool' ]]; then
-                    echo "            ${pattern}) ${missingCheck}; ${check}_value=\"\$2\"; booleanAsInteger \"\${_value}\" _value; _opts+=(['${shortName}']=\"\${_value}\"); shift 2 ;;"
+                    echo "            ${pattern}) ${missingCheck}; ${check}value_=\"\$2\"; booleanAsInteger \"\${value_}\" value_; _opts+=(['${shortName}']=\"\${value_}\"); shift 2 ;;"
                     [[ -n "${eqPattern}" ]] && \
-                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}${eqCheck}booleanAsInteger \"\${_value}\" _value; _opts+=(['${shortName}']=\"\${_value}\"); shift ;;"
+                        echo "            ${eqPattern}) value_=\"\${1#*=}\"; ${eqMissing}${eqCheck}booleanAsInteger \"\${value_}\" value_; _opts+=(['${shortName}']=\"\${value_}\"); shift ;;"
                 else
                     echo "            ${pattern}) ${missingCheck}; ${check}_opts+=(['${shortName}']=\"\$2\"); shift 2 ;;"
                     [[ -n "${eqPattern}" ]] && \
-                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}${eqCheck}_opts+=(['${shortName}']=\"\${_value}\"); shift ;;"
+                        echo "            ${eqPattern}) value_=\"\${1#*=}\"; ${eqMissing}${eqCheck}_opts+=(['${shortName}']=\"\${value_}\"); shift ;;"
                 fi
             else
                 echo "            ${pattern}) _opts+=(['${shortName}']=\"1\"); shift ;;"
@@ -1942,10 +1942,10 @@ _genParseFunction() {
         # End-of-options separator: everything after '--' is positional
         if (( pureWildcard )); then
             echo "            --) shift; _args+=(\"\$@\"); break ;;"
-        elif (( ${#_argsArgumentTypes[@]} > 0 )); then
+        elif (( ${#argsArgumentTypes_[@]} > 0 )); then
             echo "            --) shift"
             echo "                while (( \$# > 0 )); do"
-            for line in "${_prefix[@]}"; do echo "                    ${line}"; done
+            for line in "${prefix_[@]}"; do echo "                    ${line}"; done
             echo "                    ${tail}"
             echo "                done ;;"
         else
@@ -1954,20 +1954,20 @@ _genParseFunction() {
 
         # An unknown option: any other word that starts with '-', but for '-' alone and negative integers, or with '--' if
         # the spec lets words with a single '-' through. Not unknownArg, so as to say what it was taken for.
-        local unknownPattern='-[!0-9]*'; (( _argsDashWords )) && unknownPattern='--?*'
+        local unknownPattern='-[!0-9]*'; (( argsDashWords_ )) && unknownPattern='--?*'
         echo "            ${unknownPattern}) fail \"unknown option: \$1\" ;;"
 
         # Positional arg case
         if (( pureWildcard )); then
             echo "            *) _args+=(\"\$1\"); shift ;;"
-        elif (( ${#_argsArgumentTypes[@]} > 0 )); then
-            if (( ${#_prefix[@]} == 0 )); then
+        elif (( ${#argsArgumentTypes_[@]} > 0 )); then
+            if (( ${#prefix_[@]} == 0 )); then
                 echo "            *) ${tail} ;;"
-            elif (( ${#_prefix[@]} == 1 )); then
-                echo "            *) ${_prefix[0]}; ${tail} ;;"
+            elif (( ${#prefix_[@]} == 1 )); then
+                echo "            *) ${prefix_[0]}; ${tail} ;;"
             else
                 echo "            *)"
-                for line in "${_prefix[@]}"; do echo "                ${line}"; done
+                for line in "${prefix_[@]}"; do echo "                ${line}"; done
                 echo "                ${tail} ;;"
             fi
         else
@@ -1976,144 +1976,144 @@ _genParseFunction() {
 
         echo "        esac"
         echo "    done"
-        if (( _argsMinArgs >= 1 && ${#_posNames[@]} >= _argsMinArgs )); then
+        if (( argsMinArgs_ >= 1 && ${#posNames_[@]} >= argsMinArgs_ )); then
             # Doc-derived names are known: name the specific missing argument(s) at runtime,
-            # sliced by how many were actually supplied (_argIndex)
-            local _reqNames='' i
-            for (( i = 0; i < _argsMinArgs; i++ )); do _reqNames+="${_reqNames:+ }\"${_posNames[i]}\""; done
-            echo "    (( _opts['help'] || _argIndex >= ${_argsMinArgs} )) || { local -a _missingArgs=(${_reqNames}); _missingArgs=(\"\${_missingArgs[@]:\${_argIndex}}\"); (( \${#_missingArgs[@]} == 1 )) && fail \"missing required argument: \${_missingArgs[0]}\" || fail \"missing required arguments: \${_missingArgs[*]}\"; }"
-        elif (( _argsMinArgs == 1 )); then
-            echo "    (( _opts['help'] || _argIndex >= 1 )) || fail \"missing required argument\""
-        elif (( _argsMinArgs > 1 )); then
-            echo "    (( _opts['help'] || _argIndex >= ${_argsMinArgs} )) || fail \"missing required arguments: expected at least ${_argsMinArgs}\""
+            # sliced by how many were actually supplied (argIndex_)
+            local reqNames_='' i
+            for (( i = 0; i < argsMinArgs_; i++ )); do reqNames_+="${reqNames_:+ }\"${posNames_[i]}\""; done
+            echo "    (( _opts['help'] || argIndex_ >= ${argsMinArgs_} )) || { local -a missingArgs_=(${reqNames_}); missingArgs_=(\"\${missingArgs_[@]:\${argIndex_}}\"); (( \${#missingArgs_[@]} == 1 )) && fail \"missing required argument: \${missingArgs_[0]}\" || fail \"missing required arguments: \${missingArgs_[*]}\"; }"
+        elif (( argsMinArgs_ == 1 )); then
+            echo "    (( _opts['help'] || argIndex_ >= 1 )) || fail \"missing required argument\""
+        elif (( argsMinArgs_ > 1 )); then
+            echo "    (( _opts['help'] || argIndex_ >= ${argsMinArgs_} )) || fail \"missing required arguments: expected at least ${argsMinArgs_}\""
         fi
 
         # Exclusion group checks
-        local _group _member
-        local -a _groupMembers
-        for _group in "${_argsGroups[@]}"; do
-            IFS='|' read -ra _groupMembers <<< "${_group}"
-            echo "    _mutex=0"
-            for _member in "${_groupMembers[@]}"; do
-                echo "    [[ -v _opts['${ _argsOptKey "${_member}"; }'] ]] && (( _mutex++ ))"
+        local group_ member_
+        local -a groupMembers_
+        for group_ in "${argsGroups_[@]}"; do
+            IFS='|' read -ra groupMembers_ <<< "${group_}"
+            echo "    mutex_=0"
+            for member_ in "${groupMembers_[@]}"; do
+                echo "    [[ -v _opts['${ _argsOptKey "${member_}"; }'] ]] && (( mutex_++ ))"
             done
-            echo "    (( _opts['help'] || _mutex <= 1 )) || fail \"at most one of ${_group//|/ | } may be specified\""
+            echo "    (( _opts['help'] || mutex_ <= 1 )) || fail \"at most one of ${group_//|/ | } may be specified\""
         done
-        echo "    declare -g _failHandler=\"\${_prevFailHandler}\"" # namespace-ok: generated text, not a real declaration here
+        echo "    declare -g _failHandler=\"\${prevFailHandler_}\"" # namespace-ok: generated text, not a real declaration here
         echo "}"
     }
 }
 
 _parseArgumentSpec() {
-    local -n _typeMapRef="${argsTypeMap}"
-    local -n _specRef="$1"
+    local -n typeMapRef_="${argsTypeMap}"
+    local -n specRef_="$1"
 
-    local _spec _type _optional _argIndex=0 _starArgIndex=1024 _lastRequiredIndex=-1
+    local spec_ type_ optional_ argIndex_=0 starArgIndex_=1024 lastRequiredIndex_=-1
 
-    _argsOptionNames=()
-    _argsOptionTypes=()
-    _argsOptionDefaults=()
-    _argsOptionVariadic=()
-    _argsOptionRepeatable=()
-    _argsArgumentTypes=()
-    _argsGroups=()
-    _argsMinArgs=0
-    _argsOptionEmptyOk=()
-    _argsDashWords=0
-    local -a _argsGroupSpecs=()
+    argsOptionNames_=()
+    argsOptionTypes_=()
+    argsOptionDefaults_=()
+    argsOptionVariadic_=()
+    argsOptionRepeatable_=()
+    argsArgumentTypes_=()
+    argsGroups_=()
+    argsMinArgs_=0
+    argsOptionEmptyOk_=()
+    argsDashWords_=0
+    local -a argsGroupSpecs_=()
 
-    for _spec in "${_specRef[@]}"; do
-        if [[ ${_spec} == \[*\] ]]; then
+    for spec_ in "${specRef_[@]}"; do
+        if [[ ${spec_} == \[*\] ]]; then
 
             # mutually exclusive option group; resolved after all declarations are parsed
 
-            _argsGroupSpecs+=("${_spec:1:${#_spec}-2}")
+            argsGroupSpecs_+=("${spec_:1:${#spec_}-2}")
 
-        elif [[ ${_spec} == '*' || ${_spec} == '-*' ]]; then
+        elif [[ ${spec_} == '*' || ${spec_} == '-*' ]]; then
 
             # any more arguments: with '-*', also those that start with a single '-'
 
-            _starArgIndex="${#_argsArgumentTypes[@]}"
-            _argsArgumentTypes+=("*")
-            [[ ${_spec} == '-*' ]] && _argsDashWords=1
-            (( _argIndex++ ))
+            starArgIndex_="${#argsArgumentTypes_[@]}"
+            argsArgumentTypes_+=("*")
+            [[ ${spec_} == '-*' ]] && argsDashWords_=1
+            (( argIndex_++ ))
 
-        elif [[ ${_spec} == -* ]]; then
+        elif [[ ${spec_} == -* ]]; then
 
             # option or flag: the first name is canonical and provides the _opts key
 
-            local options="${_spec%%:*}"
-            [[ ${options} == *=* ]] && invalidArgs "${_spec}: a default value requires a type (flags cannot have a default)"
-            local -a _aliases
-            IFS='|' read -ra _aliases <<< "${options}"
-            local option="${_aliases[0]}"
-            local _a; for _a in "${_aliases[@]}"; do
-                _argsOptionNames+=([${_a}]="${option}")
+            local options="${spec_%%:*}"
+            [[ ${options} == *=* ]] && invalidArgs "${spec_}: a default value requires a type (flags cannot have a default)"
+            local -a aliases_
+            IFS='|' read -ra aliases_ <<< "${options}"
+            local option="${aliases_[0]}"
+            local a_; for a_ in "${aliases_[@]}"; do
+                argsOptionNames_+=([${a_}]="${option}")
             done
-            if [[ ${_spec} == *:* ]]; then
-                _type="${_spec#*:}"
-                if [[ ${_type} == *=* ]]; then
-                    _argsOptionDefaults+=([${option}]="${_type#*=}")
-                    _type="${_type%%=*}"
+            if [[ ${spec_} == *:* ]]; then
+                type_="${spec_#*:}"
+                if [[ ${type_} == *=* ]]; then
+                    argsOptionDefaults_+=([${option}]="${type_#*=}")
+                    type_="${type_%%=*}"
                 fi
-                if [[ ${_type} == *'*' ]]; then
-                    [[ -n "${_argsOptionDefaults[${option}]+x}" ]] && \
-                        invalidArgs "${_spec}: a variadic option cannot have a default value"
-                    _argsOptionVariadic+=([${option}]=1)
-                    _type="${_type%\*}"
-                elif [[ ${_type} == ?*'+' ]]; then
-                    [[ -n "${_argsOptionDefaults[${option}]+x}" ]] && \
-                        invalidArgs "${_spec}: a repeatable option cannot have a default value"
-                    _argsOptionRepeatable+=([${option}]=1)
-                    _type="${_type%+}"
+                if [[ ${type_} == *'*' ]]; then
+                    [[ -n "${argsOptionDefaults_[${option}]+x}" ]] && \
+                        invalidArgs "${spec_}: a variadic option cannot have a default value"
+                    argsOptionVariadic_+=([${option}]=1)
+                    type_="${type_%\*}"
+                elif [[ ${type_} == ?*'+' ]]; then
+                    [[ -n "${argsOptionDefaults_[${option}]+x}" ]] && \
+                        invalidArgs "${spec_}: a repeatable option cannot have a default value"
+                    argsOptionRepeatable_+=([${option}]=1)
+                    type_="${type_%+}"
                 fi
-                if [[ ${_type} == ?*'?' ]]; then
-                    _type="${_type%\?}"
-                    _argsOptionEmptyOk+=([${option}]=1)
+                if [[ ${type_} == ?*'?' ]]; then
+                    type_="${type_%\?}"
+                    argsOptionEmptyOk_+=([${option}]=1)
                 fi
                 _isKnownType
-                [[ -v _argsOptionEmptyOk[${option}] ]] && _isCheckedType "${_type}" && \
-                    invalidArgs "${_spec}: only a type that is not checked, e.g. str, can have an empty value"
-                _argsOptionTypes+=([${option}]=${_type})
+                [[ -v argsOptionEmptyOk_[${option}] ]] && _isCheckedType "${type_}" && \
+                    invalidArgs "${spec_}: only a type that is not checked, e.g. str, can have an empty value"
+                argsOptionTypes_+=([${option}]=${type_})
             fi
 
         else
 
             # argument
 
-            _type="${_spec}"
-            if (( _argIndex < _starArgIndex )); then
-                _optional=0
-                [[ ${_type} == *'?' ]] && { _optional=1; _type="${_type%\?}"; }
+            type_="${spec_}"
+            if (( argIndex_ < starArgIndex_ )); then
+                optional_=0
+                [[ ${type_} == *'?' ]] && { optional_=1; type_="${type_%\?}"; }
                 _isKnownType
-                _argsArgumentTypes+=("${_type}")
-                (( _optional )) || _lastRequiredIndex=${_argIndex}
+                argsArgumentTypes_+=("${type_}")
+                (( optional_ )) || lastRequiredIndex_=${argIndex_}
             fi
-            (( _argIndex++ ))
+            (( argIndex_++ ))
         fi
     done
-    _argsMinArgs=$(( _lastRequiredIndex + 1 ))
+    argsMinArgs_=$(( lastRequiredIndex_ + 1 ))
 
     # Resolve exclusion groups: members reference declared options by any alias, or are
     # simple flag names which the group itself declares
 
-    local _group _member _canonical _resolved
-    local -a _members
-    for _group in "${_argsGroupSpecs[@]}"; do
-        _resolved=''
-        IFS='|' read -ra _members <<< "${_group}"
-        (( ${#_members[@]} >= 2 )) || invalidArgs "[${_group}] must name at least two options"
-        for _member in "${_members[@]}"; do
-            _canonical="${_argsOptionNames[${_member}]:-}"
-            if [[ -z "${_canonical}" ]]; then
-                [[ ${_member} =~ ^--?[a-zA-Z][a-zA-Z0-9-]*$ ]] || invalidArgs "[${_group}]: '${_member}' is not a declared option or a simple flag name"
-                _argsOptionNames+=([${_member}]="${_member}")
-                _canonical="${_member}"
+    local group_ member_ canonical_ resolved_
+    local -a members_
+    for group_ in "${argsGroupSpecs_[@]}"; do
+        resolved_=''
+        IFS='|' read -ra members_ <<< "${group_}"
+        (( ${#members_[@]} >= 2 )) || invalidArgs "[${group_}] must name at least two options"
+        for member_ in "${members_[@]}"; do
+            canonical_="${argsOptionNames_[${member_}]:-}"
+            if [[ -z "${canonical_}" ]]; then
+                [[ ${member_} =~ ^--?[a-zA-Z][a-zA-Z0-9-]*$ ]] || invalidArgs "[${group_}]: '${member_}' is not a declared option or a simple flag name"
+                argsOptionNames_+=([${member_}]="${member_}")
+                canonical_="${member_}"
             fi
-            [[ -n "${_argsOptionDefaults[${_canonical}]+x}" ]] && invalidArgs "[${_group}]: ${_canonical} has a default value and cannot be in an exclusion group"
-            _resolved+="${_resolved:+|}${_canonical}"
+            [[ -n "${argsOptionDefaults_[${canonical_}]+x}" ]] && invalidArgs "[${group_}]: ${canonical_} has a default value and cannot be in an exclusion group"
+            resolved_+="${resolved_:+|}${canonical_}"
         done
-        _argsGroups+=("${_resolved}")
+        argsGroups_+=("${resolved_}")
     done
 }
 
@@ -2154,13 +2154,13 @@ _argsListVarName() {
 # Whether values of a type are checked: not those of 'str', suggested values, or custom types mapped to '*'
 _isCheckedType() {
     [[ $1 == *'|...' ]] && return 1
-    [[ $1 == *'|'* || ${_typeMapRef[$1]} != '*' ]]
+    [[ $1 == *'|'* || ${typeMapRef_[$1]} != '*' ]]
 }
 
 _isKnownType() {
-    [[ ${_type} == *'|'* ]] && return 0    # inline enum type, e.g. audit|update
-    local typeChecker="${_typeMapRef[${_type}]}"
-    [[ -n ${typeChecker} ]] || invalidArgs "${_spec} has unknown type: ${_type}"
+    [[ ${type_} == *'|'* ]] && return 0    # inline enum type, e.g. audit|update
+    local typeChecker="${typeMapRef_[${type_}]}"
+    [[ -n ${typeChecker} ]] || invalidArgs "${spec_} has unknown type: ${type_}"
 }
 
 

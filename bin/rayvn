@@ -224,14 +224,14 @@ declare -gA cliSpec=(
 # default) when no projects are given. Args: projectsRef extraArgsRef [argOffset]
 
 resolveProjects() {
-    local -n _projectsRef=$1
-    local -n _extraArgsRef=$2
+    local -n resolvedRef_=$1
+    local -n extraArgsRef_=$2
     local offset=${3:-0}
     local arg
     for arg in "${_args[@]:${offset}}"; do
-        addIfRayvnProject "${arg}" _projectsRef || _extraArgsRef+=("${arg}")
+        addIfRayvnProject "${arg}" resolvedRef_ || extraArgsRef_+=("${arg}")
     done
-    (( ${#_projectsRef[@]} > 0 )) || detectCurrentProject _projectsRef
+    (( ${#resolvedRef_[@]} > 0 )) || detectCurrentProject resolvedRef_
 }
 
 # If a name is that of a rayvn project, registers the project and appends its name to the named array; else returns 1.
@@ -240,12 +240,12 @@ resolveProjects() {
 
 addIfRayvnProject() {
     local name="$1"
-    local -n projectsRef_=$2
-    addIfRayvnExecutable "${name}" projectsRef_ && return 0
+    local -n foundRef_=$2
+    addIfRayvnExecutable "${name}" foundRef_ && return 0
     loadListedProjects
     [[ -v _listedProjects[${name}] ]] || return 1
     _addRayvnProject "${name}" "${_listedProjects[${name}]}"
-    projectsRef_+=("${name}")
+    foundRef_+=("${name}")
 }
 
 # Resolves _args to targets: a project name; PROJECT/NAME, registering the project; or a bare NAME, which is not a
@@ -255,7 +255,7 @@ addIfRayvnProject() {
 
 resolveTargets() {
     local -n targetsRef_=$1
-    local -n projectsRef_=$2
+    local -n resolvedRef_=$2
     local arg project current=''
     local -a found=()
     for arg in "${_args[@]}"; do
@@ -276,12 +276,12 @@ resolveTargets() {
             project="${current}"
             arg="${current}/${arg}"
         fi
-        memberOf "${project}" projectsRef_ || projectsRef_+=("${project}")
+        memberOf "${project}" resolvedRef_ || resolvedRef_+=("${project}")
         targetsRef_+=("${arg}")
     done
     if (( ! ${#targetsRef_[@]} )); then
-        detectCurrentProject projectsRef_
-        targetsRef_=("${projectsRef_[@]}")
+        detectCurrentProject resolvedRef_
+        targetsRef_=("${resolvedRef_[@]}")
     fi
 }
 
@@ -294,7 +294,7 @@ loadListedProjects() {
 }
 
 detectCurrentProject() {
-    local -n _detectedProjectsRef=$1
+    local -n projectsRef_=$1
     local dir="${PWD}"
     while [[ -n "${dir}" && "${dir}" != '/' ]]; do
         if [[ -f "${dir}/rayvn.pkg" ]]; then
@@ -303,7 +303,7 @@ detectCurrentProject() {
                 if [[ "${projectName}" != rayvn ]]; then
                     _addRayvnProject "${projectName}" "${dir}"
                 fi
-                _detectedProjectsRef+=( "${projectName}" )
+                projectsRef_+=( "${projectName}" )
             fi
             return 0
         fi
@@ -311,7 +311,7 @@ detectCurrentProject() {
     done
     local defaultProject; configValue -p rayvn defaultProject defaultProject
     if [[ ${defaultProject} != none ]]; then
-        _detectedProjectsRef+=( "${defaultProject}" )
+        projectsRef_+=( "${defaultProject}" )
     else
         show warning "No project specified" "and the" bold "defaultProject" "setting is none."
         show "Specify project name, run from within a project directory or change it with" bold "rayvn config" glue "."
@@ -320,12 +320,12 @@ detectCurrentProject() {
 
 addIfRayvnExecutable() {
     local name="$1"
-    local -n _addProjectsRef=$2
+    local -n projectsRef_=$2
     local path root rayvnPkgFile
     path="${ type -P -- "${name}"; }"
     if [[ -n "${path}" ]]; then
         if [[ "${name}" == 'rayvn'  ]]; then
-            _addProjectsRef+=( "${name}" )
+            projectsRef_+=( "${name}" )
             return 0
         else
             # Get root directory
@@ -341,7 +341,7 @@ addIfRayvnExecutable() {
             [[ -f "${rayvnPkgFile}" ]] || rayvnPkgFile="${root}/share/${name}/rayvn.pkg"
             if [[ -f ${rayvnPkgFile} ]]; then
                 _addRayvnProject "${name}" "${root}"
-                _addProjectsRef+=( "${name}" )
+                projectsRef_+=( "${name}" )
                 return 0
             fi
         fi
@@ -350,15 +350,15 @@ addIfRayvnExecutable() {
 }
 
 assertSingleProject() {
-    local -n _projectsRef=$1
-    (( ${#_projectsRef[@]} > 1 )) && fail "only one project name is supported"
+    local -n projectsRef_=$1
+    (( ${#projectsRef_[@]} > 1 )) && fail "only one project name is supported"
 }
 
 assertProjectsSpecified() {
-    local -n _projectsRef=$1
-    local -n _extraArgsRef=$2
-    (( ${#_projectsRef[@]} > 0 )) && return 0
-    local candidate="${_extraArgsRef[0]:-}"
+    local -n projectsRef_=$1
+    local -n extraArgsRef_=$2
+    (( ${#projectsRef_[@]} > 0 )) && return 0
+    local candidate="${extraArgsRef_[0]:-}"
     if [[ -n "${candidate}" && "${candidate}" != -* ]]; then
         fail "Unknown project:" blue literal "${candidate}" "— is its bin directory in PATH?"
     else
@@ -783,15 +783,15 @@ printProject() {
 
 getLibraries() {
     local project="$1"
-    local -n _librariesRef=$2
+    local -n librariesRef_=$2
     local libraryRoot="${_rayvnProjects[${project}${_libraryRootSuffix}]}"
     [[ -n ${libraryRoot} ]] || fail "no libraries found for '${project}' project"
     local file fileName
-    _librariesRef=()
+    librariesRef_=()
     for file in "${libraryRoot}"/*.sh; do
         [[ -e ${file} ]] || fail "no libraries found for '${project}' at" path "${libraryRoot}"
         fileName="${file##*/}"
-        _librariesRef+=("${fileName%.sh}")
+        librariesRef_+=("${fileName%.sh}")
     done
 }
 
@@ -809,14 +809,14 @@ printLibraries() {
 
 listProjectLibraries() {
     local project="$1"
-    local -n _libFilterRef=$2
+    local -n libFilterRef_=$2
     local includePrivate=$3
     local libraryRoot="${_rayvnProjects[${project}${_libraryRootSuffix}]}"
     local -a libraries=()
     getLibraries "${project}" libraries
     local library
     for library in "${libraries[@]}"; do
-        (( ${#_libFilterRef[@]} > 0 )) && ! memberOf "${library}" _libFilterRef && continue
+        (( ${#libFilterRef_[@]} > 0 )) && ! memberOf "${library}" libFilterRef_ && continue
         listFunctions "${project}" "${library}" "${libraryRoot}/${library}.sh" "${includePrivate}"
     done
 }
@@ -847,11 +847,11 @@ listFunctions() {
 getFunctions() {
     local sourcePath="$1"
     local -n arrayRef="$2"
-    local _functions
+    local functions_
     assertFile "${sourcePath}"
-    _functions=${ bash --norc --noprofile -c "source '${sourcePath}' 2> /dev/null; compgen -A function;"; } || return 1
-    _functions=(${ printf '%s\n' "${_functions[@]}" | sort; })
-    arrayRef=("${_functions[@]}")
+    functions_=${ bash --norc --noprofile -c "source '${sourcePath}' 2> /dev/null; compgen -A function;"; } || return 1
+    functions_=(${ printf '%s\n' "${functions_[@]}" | sort; })
+    arrayRef=("${functions_[@]}")
 }
 
 printVersion() {
@@ -1107,9 +1107,9 @@ newFromDependency() {
 
 dependencyTemplates() {
     local projectRoot="$1" projectName="$2"
-    local -n _kindTemplatesRef=$3
-    local -n _kindProjectsRef=$4
-    local -n _notFoundRef=$5
+    local -n templatesRef_=$3
+    local -n projectsRef_=$4
+    local -n notFoundRef_=$5
     [[ ${projectName} == rayvn ]] || _addKindTemplates "${projectRoot}" "${projectName}" # rayvn's are the built-in types
     [[ -f ${projectRoot}/flake.nix ]] || return 0
     require 'rayvn/dependencies'
@@ -1119,7 +1119,7 @@ dependencyTemplates() {
     local dependency homeVar
     for dependency in "${dependencies[@]}"; do
         [[ ${dependency} == rayvn || ${dependency} == "${projectName}" ]] && continue # rayvn's are the built-in types
-        type -P -- "${dependency}" > /dev/null || { _notFoundRef+=("${dependency}"); continue; }
+        type -P -- "${dependency}" > /dev/null || { notFoundRef_+=("${dependency}"); continue; }
         addIfRayvnExecutable "${dependency}" found || continue # not a rayvn project, e.g. typst
         homeVar="${dependency//-/_}Home"
         _addKindTemplates "${!homeVar}" "${dependency}"
@@ -1138,10 +1138,10 @@ _addKindTemplates() {
         kind="${kind%-template.sh}"
         [[ "|project|script|library|test|" == *"|${kind}|"* ]] &&
             fail "${project} offers a kind with the name of one of rayvn's own: ${kind}"
-        [[ -v _kindTemplatesRef[${kind}] ]] &&
-            fail "two projects offer the kind '${kind}': ${_kindProjectsRef[${kind}]} and ${project}"
-        _kindTemplatesRef[${kind}]="${template}"
-        _kindProjectsRef[${kind}]="${project}"
+        [[ -v templatesRef_[${kind}] ]] &&
+            fail "two projects offer the kind '${kind}': ${projectsRef_[${kind}]} and ${project}"
+        templatesRef_[${kind}]="${template}"
+        projectsRef_[${kind}]="${project}"
     done
 }
 
@@ -1150,7 +1150,7 @@ _addKindTemplates() {
 
 templatePath() {
     local templateFile="$1"
-    local -n _pathRef=$2
+    local -n pathRef_=$2
     local directive; directive="${ grep -m1 '^# rayvn:new ' "${templateFile}"; }" ||
         fail "no '# rayvn:new PATH' line, saying where to create the file, in" path "${templateFile}"
     local path_="${directive#\# rayvn:new }" # not path, which a caller may name as pathRef
@@ -1159,7 +1159,7 @@ templatePath() {
         fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "must be within the project:" path "${path_}"
     [[ ${path_} != *'${'* ]] ||
         fail "the path in the '# rayvn:new' line of" path "${templateFile}" error "can only use \${newName}:" path "${path_}"
-    _pathRef="${path_}"
+    pathRef_="${path_}"
 }
 
 # Creates PATH in the project from a template from another project, leaving out its '# rayvn:new' line. The
@@ -1189,12 +1189,12 @@ getProjectRoot() {
     local -n projectNameRef="$2"
 
     [[ -n ${gitRoot} ]] || bye "${PWD} is not within a project/git repo"
-    local _projectRoot="${gitRoot}"
-    local packageFile="${_projectRoot}/rayvn.pkg"
-    [[ -f "${packageFile}" ]] || bye "${_projectRoot} does not appear to be a rayvn project: no rayvn.pkg file"
-    local _projectName; _projectName="${ baseName ${_projectRoot}; }"
-    projectRootRef="${_projectRoot}"
-    projectNameRef="${_projectName}"
+    local projectRoot_="${gitRoot}"
+    local packageFile="${projectRoot_}/rayvn.pkg"
+    [[ -f "${packageFile}" ]] || bye "${projectRoot_} does not appear to be a rayvn project: no rayvn.pkg file"
+    local projectName_; projectName_="${ baseName ${projectRoot_}; }"
+    projectRootRef="${projectRoot_}"
+    projectNameRef="${projectName_}"
 }
 
 copyFileAndSubstituteVars() {
@@ -1229,16 +1229,16 @@ parseCommand() {
         -v) projectVersion rayvn; exit 0 ;;
         --version) projectVersion rayvn true; exit 0 ;;
     esac
-    local -a _parseCommandArgs=() # not args: the command handlers run inside parseCommand
+    local -a parseCommandArgs_=() # not args: the command handlers run inside parseCommand
     while (( $# )); do # the debug options, anywhere before a '--'
         case "$1" in
-            --) _parseCommandArgs+=("$@"); break ;;
+            --) parseCommandArgs_+=("$@"); break ;;
             --debug-tty) (( $# > 1 )) || usage "missing value for --debug-tty"; setDebug "$1" "$2"; shift 2 ;;
             --debug*) setDebug "$1"; shift ;;
-            *) _parseCommandArgs+=("$1"); shift ;;
+            *) parseCommandArgs_+=("$1"); shift ;;
         esac
     done
-    set -- "${_parseCommandArgs[@]}"
+    set -- "${parseCommandArgs_[@]}"
     (( $# )) || usage
     case "$1 ${2:-}" in
         "docs audit") shift 2; parseDocsAuditArgs "$@"; (( _opts['help'] )) && docsAuditCmdUsage || docsAuditCmd ;;
@@ -1289,9 +1289,9 @@ docsCmdUsage() {
 }
 
 parseArgsArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=argsCmdUsage
-    local _argIndex=0
+    local argIndex_=0
     while (( $# > 0 )); do
         case "$1" in
             --check) _opts+=(['check']="1"); shift ;;
@@ -1300,15 +1300,15 @@ parseArgsArgs() {
             --help=*) fail "--help does not accept a value" ;;
             --) shift
                 while (( $# > 0 )); do
-                    (( _argIndex == 0 )) && assertExecutable "$1" || unknownArg "$1"
-                    _args+=("$1"); (( _argIndex++ )); shift
+                    (( argIndex_ == 0 )) && assertExecutable "$1" || unknownArg "$1"
+                    _args+=("$1"); (( argIndex_++ )); shift
                 done ;;
             -[!0-9]*) fail "unknown option: $1" ;;
-            *) (( _argIndex == 0 )) && assertExecutable "$1" || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
+            *) (( argIndex_ == 0 )) && assertExecutable "$1" || unknownArg "$1"; _args+=("$1"); (( argIndex_++ )); shift ;;
         esac
     done
-    (( _opts['help'] || _argIndex >= 1 )) || { local -a _missingArgs=("SCRIPT"); _missingArgs=("${_missingArgs[@]:${_argIndex}}"); (( ${#_missingArgs[@]} == 1 )) && fail "missing required argument: ${_missingArgs[0]}" || fail "missing required arguments: ${_missingArgs[*]}"; }
-    declare -g _failHandler="${_prevFailHandler}"
+    (( _opts['help'] || argIndex_ >= 1 )) || { local -a missingArgs_=("SCRIPT"); missingArgs_=("${missingArgs_[@]:${argIndex_}}"); (( ${#missingArgs_[@]} == 1 )) && fail "missing required argument: ${missingArgs_[0]}" || fail "missing required arguments: ${missingArgs_[*]}"; }
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 argsCmdUsage() {
@@ -1334,7 +1334,7 @@ argsCmdUsage() {
 }
 
 parseBuildArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=buildCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1345,7 +1345,7 @@ parseBuildArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 buildCmdUsage() {
@@ -1361,7 +1361,7 @@ buildCmdUsage() {
 }
 
 parseCollisionsArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=collisionsCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1372,7 +1372,7 @@ parseCollisionsArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 collisionsCmdUsage() {
@@ -1388,7 +1388,7 @@ collisionsCmdUsage() {
 }
 
 parseConfigArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=configCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1405,7 +1405,7 @@ parseConfigArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 configCmdUsage() {
@@ -1427,7 +1427,7 @@ configCmdUsage() {
 }
 
 parseDependenciesArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=dependenciesCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1440,7 +1440,7 @@ parseDependenciesArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 dependenciesCmdUsage() {
@@ -1460,7 +1460,7 @@ dependenciesCmdUsage() {
 }
 
 parseDocsAuditArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=docsAuditCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1473,7 +1473,7 @@ parseDocsAuditArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 docsAuditCmdUsage() {
@@ -1492,13 +1492,13 @@ docsAuditCmdUsage() {
 
 parseDocsUpdateArgs() {
     _opts+=(['delay']="5")
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=docsUpdateCmdUsage
-    local _value
+    local value_
     while (( $# > 0 )); do
         case "$1" in
             --delay) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--stale-only|--yes|--regen|-y|-h|--since|--dry-run|--missing-only|--help|--delay)$ ) ]] && fail "missing value for --delay"; assertPositiveInt "$2"; _opts+=(['delay']="$2"); shift 2 ;;
-            --delay=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --delay"; assertPositiveInt "${_value}"; _opts+=(['delay']="${_value}"); shift ;;
+            --delay=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --delay"; assertPositiveInt "${value_}"; _opts+=(['delay']="${value_}"); shift ;;
             --dry-run) _opts+=(['dry-run']="1"); shift ;;
             --dry-run=*) fail "--dry-run does not accept a value" ;;
             --help | -h) _opts+=(['help']="1"); shift ;;
@@ -1508,7 +1508,7 @@ parseDocsUpdateArgs() {
             --regen) _opts+=(['regen']="1"); shift ;;
             --regen=*) fail "--regen does not accept a value" ;;
             --since) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--stale-only|--yes|--regen|-y|-h|--since|--dry-run|--missing-only|--help|--delay)$ ) ]] && fail "missing value for --since"; _opts+=(['since']="$2"); shift 2 ;;
-            --since=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --since"; _opts+=(['since']="${_value}"); shift ;;
+            --since=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --since"; _opts+=(['since']="${value_}"); shift ;;
             --stale-only) _opts+=(['stale-only']="1"); shift ;;
             --stale-only=*) fail "--stale-only does not accept a value" ;;
             --yes | -y) _opts+=(['yes']="1"); shift ;;
@@ -1518,7 +1518,7 @@ parseDocsUpdateArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 docsUpdateCmdUsage() {
@@ -1545,7 +1545,7 @@ docsUpdateCmdUsage() {
 }
 
 parseFunctionsArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=functionsCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1558,7 +1558,7 @@ parseFunctionsArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 functionsCmdUsage() {
@@ -1576,17 +1576,17 @@ functionsCmdUsage() {
 }
 
 parseIndexArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=indexCmdUsage
-    local _value
+    local value_
     while (( $# > 0 )); do
         case "$1" in
             --claude) _opts+=(['claude']="1"); shift ;;
             --claude=*) fail "--claude does not accept a value" ;;
             --compact | -c) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--output|--hash-file|--compact|-c|-o|-h|--claude|--no-compact|--help|--no-hash)$ ) ]] && fail "missing value for --compact"; _opts+=(['compact']="$2"); shift 2 ;;
-            --compact=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --compact"; _opts+=(['compact']="${_value}"); shift ;;
+            --compact=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --compact"; _opts+=(['compact']="${value_}"); shift ;;
             --hash-file) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--output|--hash-file|--compact|-c|-o|-h|--claude|--no-compact|--help|--no-hash)$ ) ]] && fail "missing value for --hash-file"; _opts+=(['hash-file']="$2"); shift 2 ;;
-            --hash-file=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --hash-file"; _opts+=(['hash-file']="${_value}"); shift ;;
+            --hash-file=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --hash-file"; _opts+=(['hash-file']="${value_}"); shift ;;
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --no-compact) _opts+=(['no-compact']="1"); shift ;;
@@ -1594,13 +1594,13 @@ parseIndexArgs() {
             --no-hash) _opts+=(['no-hash']="1"); shift ;;
             --no-hash=*) fail "--no-hash does not accept a value" ;;
             --output | -o) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--output|--hash-file|--compact|-c|-o|-h|--claude|--no-compact|--help|--no-hash)$ ) ]] && fail "missing value for --output"; _opts+=(['output']="$2"); shift 2 ;;
-            --output=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --output"; _opts+=(['output']="${_value}"); shift ;;
+            --output=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --output"; _opts+=(['output']="${value_}"); shift ;;
             --) shift; _args+=("$@"); break ;;
             -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 indexCmdUsage() {
@@ -1627,7 +1627,7 @@ indexCmdUsage() {
 }
 
 parseLibrariesArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=librariesCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1638,7 +1638,7 @@ parseLibrariesArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 librariesCmdUsage() {
@@ -1654,9 +1654,9 @@ librariesCmdUsage() {
 }
 
 parseLintArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=lintCmdUsage
-    local _mutex
+    local mutex_
     while (( $# > 0 )); do
         case "$1" in
             --ask) _opts+=(['ask']="1"); shift ;;
@@ -1670,11 +1670,11 @@ parseLintArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    _mutex=0
-    [[ -v _opts['fix'] ]] && (( _mutex++ ))
-    [[ -v _opts['ask'] ]] && (( _mutex++ ))
-    (( _opts['help'] || _mutex <= 1 )) || fail "at most one of --fix | --ask may be specified"
-    declare -g _failHandler="${_prevFailHandler}"
+    mutex_=0
+    [[ -v _opts['fix'] ]] && (( mutex_++ ))
+    [[ -v _opts['ask'] ]] && (( mutex_++ ))
+    (( _opts['help'] || mutex_ <= 1 )) || fail "at most one of --fix | --ask may be specified"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 lintCmdUsage() {
@@ -1694,9 +1694,9 @@ lintCmdUsage() {
 }
 
 parseNewArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=newCmdUsage
-    local _argIndex=0
+    local argIndex_=0
     while (( $# > 0 )); do
         case "$1" in
             --help | -h) _opts+=(['help']="1"); shift ;;
@@ -1705,15 +1705,15 @@ parseNewArgs() {
             --local=*) fail "--local does not accept a value" ;;
             --) shift
                 while (( $# > 0 )); do
-                    (( _argIndex < 2 )) || unknownArg "$1"
-                    _args+=("$1"); (( _argIndex++ )); shift
+                    (( argIndex_ < 2 )) || unknownArg "$1"
+                    _args+=("$1"); (( argIndex_++ )); shift
                 done ;;
             -[!0-9]*) fail "unknown option: $1" ;;
-            *) (( _argIndex < 2 )) || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
+            *) (( argIndex_ < 2 )) || unknownArg "$1"; _args+=("$1"); (( argIndex_++ )); shift ;;
         esac
     done
-    (( _opts['help'] || _argIndex >= 2 )) || { local -a _missingArgs=("TYPE" "NAME"); _missingArgs=("${_missingArgs[@]:${_argIndex}}"); (( ${#_missingArgs[@]} == 1 )) && fail "missing required argument: ${_missingArgs[0]}" || fail "missing required arguments: ${_missingArgs[*]}"; }
-    declare -g _failHandler="${_prevFailHandler}"
+    (( _opts['help'] || argIndex_ >= 2 )) || { local -a missingArgs_=("TYPE" "NAME"); missingArgs_=("${missingArgs_[@]:${argIndex_}}"); (( ${#missingArgs_[@]} == 1 )) && fail "missing required argument: ${missingArgs_[0]}" || fail "missing required arguments: ${missingArgs_[*]}"; }
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 newCmdUsage() {
@@ -1735,17 +1735,17 @@ newCmdUsage() {
 
 parsePagesArgs() {
     declare -g _optListRecord=()
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=pagesCmdUsage
-    local _value _mutex
+    local value_ mutex_
     while (( $# > 0 )); do
         case "$1" in
             --dir) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--port|--dir|-h|--help|--setup)$ ) ]] && fail "missing value for --dir"; _opts+=(['dir']="$2"); shift 2 ;;
-            --dir=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --dir"; _opts+=(['dir']="${_value}"); shift ;;
+            --dir=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --dir"; _opts+=(['dir']="${value_}"); shift ;;
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --port) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--port|--dir|-h|--help|--setup)$ ) ]] && fail "missing value for --port"; assertPositiveInt "$2"; _opts+=(['port']="$2"); shift 2 ;;
-            --port=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --port"; assertPositiveInt "${_value}"; _opts+=(['port']="${_value}"); shift ;;
+            --port=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --port"; assertPositiveInt "${value_}"; _opts+=(['port']="${value_}"); shift ;;
             --publish) _opts+=(['publish']="1"); shift ;;
             --publish=*) fail "--publish does not accept a value" ;;
             --record) shift
@@ -1753,7 +1753,7 @@ parsePagesArgs() {
                     [[ -n "$1" ]] || fail "missing value for --record"; _optListRecord+=("$1"); shift
                 done
                 _opts+=(['record']="1") ;;
-            --record=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --record"; _optListRecord+=("${_value}"); _opts+=(['record']="1"); shift ;;
+            --record=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --record"; _optListRecord+=("${value_}"); _opts+=(['record']="1"); shift ;;
             --setup) _opts+=(['setup']="1"); shift ;;
             --setup=*) fail "--setup does not accept a value" ;;
             --view) _opts+=(['view']="1"); shift ;;
@@ -1763,13 +1763,13 @@ parsePagesArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    _mutex=0
-    [[ -v _opts['setup'] ]] && (( _mutex++ ))
-    [[ -v _opts['record'] ]] && (( _mutex++ ))
-    [[ -v _opts['publish'] ]] && (( _mutex++ ))
-    [[ -v _opts['view'] ]] && (( _mutex++ ))
-    (( _opts['help'] || _mutex <= 1 )) || fail "at most one of --setup | --record | --publish | --view may be specified"
-    declare -g _failHandler="${_prevFailHandler}"
+    mutex_=0
+    [[ -v _opts['setup'] ]] && (( mutex_++ ))
+    [[ -v _opts['record'] ]] && (( mutex_++ ))
+    [[ -v _opts['publish'] ]] && (( mutex_++ ))
+    [[ -v _opts['view'] ]] && (( mutex_++ ))
+    (( _opts['help'] || mutex_ <= 1 )) || fail "at most one of --setup | --record | --publish | --view may be specified"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 pagesCmdUsage() {
@@ -1821,7 +1821,7 @@ pagesCmdUsage() {
 }
 
 parseProjectsArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=projectsCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1832,7 +1832,7 @@ parseProjectsArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 projectsCmdUsage() {
@@ -1849,24 +1849,24 @@ projectsCmdUsage() {
 }
 
 parseRegisterArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=registerCmdUsage
-    local _argIndex=0
+    local argIndex_=0
     while (( $# > 0 )); do
         case "$1" in
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift
                 while (( $# > 0 )); do
-                    (( _argIndex == 0 )) || unknownArg "$1"
-                    _args+=("$1"); (( _argIndex++ )); shift
+                    (( argIndex_ == 0 )) || unknownArg "$1"
+                    _args+=("$1"); (( argIndex_++ )); shift
                 done ;;
             -[!0-9]*) fail "unknown option: $1" ;;
-            *) (( _argIndex == 0 )) || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
+            *) (( argIndex_ == 0 )) || unknownArg "$1"; _args+=("$1"); (( argIndex_++ )); shift ;;
         esac
     done
-    (( _opts['help'] || _argIndex >= 1 )) || { local -a _missingArgs=("NAME"); _missingArgs=("${_missingArgs[@]:${_argIndex}}"); (( ${#_missingArgs[@]} == 1 )) && fail "missing required argument: ${_missingArgs[0]}" || fail "missing required arguments: ${_missingArgs[*]}"; }
-    declare -g _failHandler="${_prevFailHandler}"
+    (( _opts['help'] || argIndex_ >= 1 )) || { local -a missingArgs_=("NAME"); missingArgs_=("${missingArgs_[@]:${argIndex_}}"); (( ${#missingArgs_[@]} == 1 )) && fail "missing required argument: ${missingArgs_[0]}" || fail "missing required arguments: ${missingArgs_[*]}"; }
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 registerCmdUsage() {
@@ -1882,9 +1882,9 @@ registerCmdUsage() {
 }
 
 parseReleaseArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=releaseCmdUsage
-    local _argIndex=0
+    local argIndex_=0
     while (( $# > 0 )); do
         case "$1" in
             --help | -h) _opts+=(['help']="1"); shift ;;
@@ -1893,15 +1893,15 @@ parseReleaseArgs() {
             --yes=*) fail "--yes does not accept a value" ;;
             --) shift
                 while (( $# > 0 )); do
-                    (( _argIndex == 0 )) && assertVersion "$1" || unknownArg "$1"
-                    _args+=("$1"); (( _argIndex++ )); shift
+                    (( argIndex_ == 0 )) && assertVersion "$1" || unknownArg "$1"
+                    _args+=("$1"); (( argIndex_++ )); shift
                 done ;;
             -[!0-9]*) fail "unknown option: $1" ;;
-            *) (( _argIndex == 0 )) && assertVersion "$1" || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
+            *) (( argIndex_ == 0 )) && assertVersion "$1" || unknownArg "$1"; _args+=("$1"); (( argIndex_++ )); shift ;;
         esac
     done
-    (( _opts['help'] || _argIndex >= 1 )) || { local -a _missingArgs=("VERSION"); _missingArgs=("${_missingArgs[@]:${_argIndex}}"); (( ${#_missingArgs[@]} == 1 )) && fail "missing required argument: ${_missingArgs[0]}" || fail "missing required arguments: ${_missingArgs[*]}"; }
-    declare -g _failHandler="${_prevFailHandler}"
+    (( _opts['help'] || argIndex_ >= 1 )) || { local -a missingArgs_=("VERSION"); missingArgs_=("${missingArgs_[@]:${argIndex_}}"); (( ${#missingArgs_[@]} == 1 )) && fail "missing required argument: ${missingArgs_[0]}" || fail "missing required arguments: ${missingArgs_[*]}"; }
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 releaseCmdUsage() {
@@ -1923,7 +1923,7 @@ releaseCmdUsage() {
 }
 
 parseScreenshotsArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=screenshotsCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1934,7 +1934,7 @@ parseScreenshotsArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 screenshotsCmdUsage() {
@@ -1953,7 +1953,7 @@ screenshotsCmdUsage() {
 }
 
 parseShellArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=shellCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -1970,7 +1970,7 @@ parseShellArgs() {
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 shellCmdUsage() {
@@ -1999,9 +1999,9 @@ shellCmdUsage() {
 
 parseTestArgs() {
     _opts+=(['timeout']="25")
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=testCmdUsage
-    local _value
+    local value_
     while (( $# > 0 )); do
         case "$1" in
             --all) _opts+=(['all']="1"); shift ;;
@@ -2011,13 +2011,13 @@ parseTestArgs() {
             --nix) _opts+=(['nix']="1"); shift ;;
             --nix=*) fail "--nix does not accept a value" ;;
             --timeout | -t) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(-t|-h|--nix|--timeout|--help|--all)$ ) ]] && fail "missing value for --timeout"; assertPositiveInt "$2"; _opts+=(['timeout']="$2"); shift 2 ;;
-            --timeout=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --timeout"; assertPositiveInt "${_value}"; _opts+=(['timeout']="${_value}"); shift ;;
+            --timeout=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --timeout"; assertPositiveInt "${value_}"; _opts+=(['timeout']="${value_}"); shift ;;
             --) shift; _args+=("$@"); break ;;
             --?*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 testCmdUsage() {
@@ -2038,7 +2038,7 @@ testCmdUsage() {
 }
 
 parseThemeArgs() {
-    local _prevFailHandler="${_failHandler}"
+    local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=themeCmdUsage
     while (( $# > 0 )); do
         case "$1" in
@@ -2051,7 +2051,7 @@ parseThemeArgs() {
             *) unknownArg "$1" ;;
         esac
     done
-    declare -g _failHandler="${_prevFailHandler}"
+    declare -g _failHandler="${prevFailHandler_}"
 }
 
 themeCmdUsage() {

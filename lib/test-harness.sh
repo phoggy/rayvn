@@ -169,12 +169,12 @@ _collectLocalTasks() {
 }
 
 _collectBuildTasks() {
-    local -n _buildTaskIdxRef="$1"
+    local -n buildTaskIdxRef_="$1"
     local project projectRoot
     for project in "${_testProjects[@]}"; do
         projectRoot="${_rayvnProjects[${project}::project]}"
         if [[ -f "${projectRoot}/flake.nix" ]]; then
-            _buildTaskIdxRef["${project}"]=${#_taskTypes[@]}
+            buildTaskIdxRef_["${project}"]=${#_taskTypes[@]}
             _taskTypes+=('build')
             _taskNames+=('')
             _taskFiles+=('')
@@ -191,7 +191,7 @@ _collectBuildTasks() {
 }
 
 _collectNixTasks() {
-    local -n _nixBuildTaskIdxRef="$1"
+    local -n nixBuildTaskIdxRef_="$1"
     local project projectRoot buildIdx
     for project in "${_testProjects[@]}"; do
         projectRoot="${_rayvnProjects[${project}::project]}"
@@ -199,7 +199,7 @@ _collectNixTasks() {
         [[ -f "${projectRoot}/flake.nix" ]] || continue
         [[ -d "${projectRoot}/test" ]] || continue
         buildIdx=-1
-        [[ -v _nixBuildTaskIdxRef["${project}"] ]] && buildIdx="${_nixBuildTaskIdxRef["${project}"]}"
+        [[ -v nixBuildTaskIdxRef_["${project}"] ]] && buildIdx="${nixBuildTaskIdxRef_["${project}"]}"
         _collectProjectTestTasks "${project}" "${projectRoot}" 'nix' "${buildIdx}"
     done
 }
@@ -684,10 +684,10 @@ _cancelAllTasks() {
 
 _readTaskResult() {
     local idx="$1"
-    local -n _resultRef="$2"
+    local -n resultRef_="$2"
     local resultFile="${_testResultDir}/result-${idx}.txt"
     if [[ -f "${resultFile}" ]]; then
-        read -r _resultRef < "${resultFile}"
+        read -r resultRef_ < "${resultFile}"
         return 0
     fi
     return 1

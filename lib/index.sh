@@ -79,13 +79,13 @@ runPages() {
     local setup=0
     local view=0
     local port=4000
-    local _userSpecifiedDir=0
+    local userSpecifiedDir=0
     local -a recordIds=()
     local pushed=0
 
     while (( $# )); do
         case $1 in
-            --dir)     shift; dir="$1"; _userSpecifiedDir=1 ;;
+            --dir)     shift; dir="$1"; userSpecifiedDir=1 ;;
             --publish) publish=1 ;;
             --record)
                 record=1
@@ -123,7 +123,7 @@ runPages() {
     fi
 
     if [[ ! -d "${dir}" ]]; then
-        if (( ! _userSpecifiedDir )); then
+        if (( ! userSpecifiedDir )); then
             fail "Pages not set up for ${projectName}." "Run:" blue "rayvn pages ${projectName} --setup" nl \
                  "   Default worktree:" path "${dir}" "— use --dir DIR for a different location."
         else
@@ -597,7 +597,7 @@ findDependencies() {
     # Extract candidate command words from source files (with file:line context)
     # Occurrences stored as "absFile:lineNum" for both display (stripped to rel) and fixing
     local -a candidates=() awkOccurrences=() sedOccurrences=()
-    local -A _seenWords=()
+    local -A seenWords=()
     local word file lineNum
     while IFS=$'\t' read -r word file lineNum; do
         [[ -n ${word} ]] || continue
@@ -605,8 +605,8 @@ findDependencies() {
             awk) awkOccurrences+=("${file}:${lineNum}") ;;
             sed) sedOccurrences+=("${file}:${lineNum}") ;;
             *)
-                [[ ${_seenWords[${word}]+defined} ]] && continue
-                _seenWords[${word}]=1
+                [[ ${seenWords[${word}]+defined} ]] && continue
+                seenWords[${word}]=1
                 candidates+=("${word}") ;;
         esac
     done < <( _findDepsExtractCommands "${sourceFiles[@]}" )
@@ -723,19 +723,19 @@ findDependencies() {
 
     # Filter out case-alternative labels (e.g. awk|sed) return 1;;) — the | split in the
     # gawk extractor produces bare 'awk' or 'sed' tokens from such lines; skip them here.
-    local -a _filtered=()
-    local _loc _f _ln
-    for _loc in "${awkOccurrences[@]}"; do
-        _f="${_loc%:*}"; _ln="${_loc##*:}"
-        [[ "${ gsed -n "${_ln}p" "${_f}"; }" =~ ^[[:space:]]*[A-Za-z_*?][A-Za-z0-9_.*?|]*\) ]] || _filtered+=("${_loc}")
+    local -a filtered=()
+    local loc file fileLine
+    for loc in "${awkOccurrences[@]}"; do
+        file="${loc%:*}"; fileLine="${loc##*:}"
+        [[ "${ gsed -n "${fileLine}p" "${file}"; }" =~ ^[[:space:]]*[A-Za-z_*?][A-Za-z0-9_.*?|]*\) ]] || filtered+=("${loc}")
     done
-    awkOccurrences=("${_filtered[@]}")
-    _filtered=()
-    for _loc in "${sedOccurrences[@]}"; do
-        _f="${_loc%:*}"; _ln="${_loc##*:}"
-        [[ "${ gsed -n "${_ln}p" "${_f}"; }" =~ ^[[:space:]]*[A-Za-z_*?][A-Za-z0-9_.*?|]*\) ]] || _filtered+=("${_loc}")
+    awkOccurrences=("${filtered[@]}")
+    filtered=()
+    for loc in "${sedOccurrences[@]}"; do
+        file="${loc%:*}"; fileLine="${loc##*:}"
+        [[ "${ gsed -n "${fileLine}p" "${file}"; }" =~ ^[[:space:]]*[A-Za-z_*?][A-Za-z0-9_.*?|]*\) ]] || filtered+=("${loc}")
     done
-    sedOccurrences=("${_filtered[@]}")
+    sedOccurrences=("${filtered[@]}")
 
     # Emit portability errors (or fix) for awk/sed occurrences
     local loc relLoc absFile
@@ -927,7 +927,7 @@ _initIndex() {
 #
 #   libFilesRef - nameref to an array that will receive the discovered library file paths
 _collectLibFiles() {
-    local -n _libFilesRef="$1"
+    local -n libFilesRef_="$1"
     local project projectRoot libraryRoot file
 
     for project in "${!_rayvnProjects[@]}"; do
@@ -940,7 +940,7 @@ _collectLibFiles() {
         show "Scanning" path "${libraryRoot}"
         for file in "${libraryRoot}"/*.sh; do
             [[ -e "${file}" ]] || continue
-            _libFilesRef+=("${file}")
+            libFilesRef_+=("${file}")
         done
     done
 }
@@ -1082,8 +1082,8 @@ _extractFunctions() {
             fi
             # Skip single-line stub functions (no-op body per spec)
             if [[ "${line}" =~ \}[[:space:]]*$ ]]; then
-                local _stubBody="${line#*\{}"; _stubBody="${_stubBody%\}*}"; _stubBody="${_stubBody//[[:space:]]/}"
-                if [[ "${_stubBody}" =~ ^(:;?|return[[:digit:]]*;?)?$ ]]; then
+                local stubBody="${line#*\{}"; stubBody="${stubBody%\}*}"; stubBody="${stubBody//[[:space:]]/}"
+                if [[ "${stubBody}" =~ ^(:;?|return[[:digit:]]*;?)?$ ]]; then
                     functionDoc=''
                     continue
                 fi
@@ -1093,12 +1093,12 @@ _extractFunctions() {
                 _outputFunction "${prevFunctionName}" "${prevFunctionDoc}" "${projectName}" "${libraryName}"
             fi
             if [[ -n "${pendingSection}" ]]; then
-                local -a _sectionWords; read -ra _sectionWords <<< "${pendingSection,,}"
-                local _sectionTitle='' _sectionWord
-                for _sectionWord in "${_sectionWords[@]}"; do
-                    _sectionTitle+="${_sectionTitle:+ }${_sectionWord^}"
+                local -a sectionWords; read -ra sectionWords <<< "${pendingSection,,}"
+                local sectionTitle='' sectionWord
+                for sectionWord in "${sectionWords[@]}"; do
+                    sectionTitle+="${sectionTitle:+ }${sectionWord^}"
                 done
-                printf '## %s\n\n' "${_sectionTitle}"
+                printf '## %s\n\n' "${sectionTitle}"
                 pendingSection=''
             fi
             prevFunctionName="${newFunctionName}"
@@ -1118,10 +1118,10 @@ _extractFunctions() {
             # preamble blank lines and section-separator comments between functions.
             if [[ "${functionDoc}" != *'◇'* ]]; then
                 # Extract ALL-CAPS section name from separator block if present
-                local _sepLine
-                while IFS= read -r _sepLine; do
-                    if [[ "${_sepLine}" =~ ^[A-Z][A-Z\&\ ]+$ ]]; then
-                        pendingSection="${_sepLine}"
+                local sepLine
+                while IFS= read -r sepLine; do
+                    if [[ "${sepLine}" =~ ^[A-Z][A-Z\&\ ]+$ ]]; then
+                        pendingSection="${sepLine}"
                         break
                     fi
                 done <<< "${functionDoc}"
@@ -1949,13 +1949,13 @@ _generateLibraryPage() {
         local audience; audience=${ _libraryAudienceNote "${libFile}" "${projectName}"; }
         [[ -n ${audience} ]] && printf '> %s\n\n' "${audience}"
 
-        local _hasCategories=0 _scanLine
-        while IFS= read -r _scanLine; do
-            [[ "${_scanLine}" == '# ◇'* ]] && break
-            [[ "${_scanLine}" =~ ^#[[:space:]]([A-Z][A-Z\&\ ]+)$ ]] && { _hasCategories=1; break; }
+        local hasCategories=0 scanLine
+        while IFS= read -r scanLine; do
+            [[ "${scanLine}" == '# ◇'* ]] && break
+            [[ "${scanLine}" =~ ^#[[:space:]]([A-Z][A-Z\&\ ]+)$ ]] && { hasCategories=1; break; }
         done < "${libFile}"
         local functions; functions=${ _extractFunctions "${libFile}" "${projectName}" "${libraryName}"; }
-        (( _hasCategories )) || functions=$'## Functions\n\n'"${functions}"
+        (( hasCategories )) || functions=$'## Functions\n\n'"${functions}"
         local -a tableArgs=()
         _libraryHeaderHas "${libFile}" sort && tableArgs+=(--sort)
         _addFunctionTables "${tableArgs[@]}" "${functions}"
@@ -2458,13 +2458,13 @@ _hashLibFile() {
             fi
 
             # Skip stub functions (no-op body; per spec, stubs must not be documented)
-            local _bl _isStub=1
-            while IFS= read -r _bl; do
-                local _s="${_bl//[[:space:]]/}"
-                [[ "${_bl}" == "${line}" || -z "${_s}" || "${_s}" == "}" ]] && continue
-                [[ "${_s}" =~ ^(:;?|return[0-9]*;?)$ ]] || { _isStub=0; break; }
+            local part isStub=1
+            while IFS= read -r part; do
+                local trimmed="${part//[[:space:]]/}"
+                [[ "${part}" == "${line}" || -z "${trimmed}" || "${trimmed}" == "}" ]] && continue
+                [[ "${trimmed}" =~ ^(:;?|return[0-9]*;?)$ ]] || { isStub=0; break; }
             done <<< "${body}"
-            (( _isStub )) && continue
+            (( isStub )) && continue
 
             # Extract doc comment block (scan backwards from function declaration)
             doc=''
@@ -2687,7 +2687,7 @@ _findDepsExtractCommands() {
 # Args: projectRoot knownFunctionsRef
 _findDepsLoadFunctions() {
     local projectRoot="$1"
-    local -n _fdFnRef="$2"
+    local -n functionsRef_="$2"
 
     # From rayvn compact function index
     local compactFile="${HOME}/.config/rayvn/rayvn-functions-compact.txt"
@@ -2696,7 +2696,7 @@ _findDepsLoadFunctions() {
         while IFS= read -r line; do
             [[ "${line}" =~ ^# ]] && continue
             fnName="${line%% *}"
-            [[ -n ${fnName} ]] && _fdFnRef["${fnName}"]=1
+            [[ -n ${fnName} ]] && functionsRef_["${fnName}"]=1
         done < "${compactFile}"
     fi
 
@@ -2706,7 +2706,7 @@ _findDepsLoadFunctions() {
         local line
         while IFS= read -r line; do
             if [[ "${line}" =~ ^([a-zA-Z_][a-zA-Z0-9_]*)[[:space:]]*\(\)[[:space:]]*\{ ]]; then
-                _fdFnRef["${BASH_REMATCH[1]}"]=1
+                functionsRef_["${BASH_REMATCH[1]}"]=1
             fi
         done < "${rayvnUp}"
     fi
@@ -2717,7 +2717,7 @@ _findDepsLoadFunctions() {
         [[ -f "${f}" ]] || continue
         while IFS= read -r line; do
             if [[ "${line}" =~ ^([a-zA-Z_][a-zA-Z0-9_]*)[[:space:]]*\(\)[[:space:]]*\{ ]]; then
-                _fdFnRef["${BASH_REMATCH[1]}"]=1
+                functionsRef_["${BASH_REMATCH[1]}"]=1
             fi
         done < "${f}"
     done
@@ -2727,7 +2727,7 @@ _findDepsLoadFunctions() {
 # Args: word knownFunctionsRef projectName
 _findDepsIsExternal() {
     local word="$1"
-    local -n _fdFnsRef="$2"
+    local -n functionsRef_="$2"
     local projectName="$3"
 
     # Skip non-command patterns (paths, flags, numbers, brackets, uppercase-initial tokens)
@@ -2736,7 +2736,7 @@ _findDepsIsExternal() {
     [[ "${word}" =~ ^[A-Z] ]] && return 1  # shell commands don't start with uppercase (filters Ruby class refs etc.)
 
     # Skip known rayvn/project functions
-    [[ ${_fdFnsRef["${word}"]+defined} ]] && return 1
+    [[ ${functionsRef_["${word}"]+defined} ]] && return 1
 
     # Skip the project binary itself (self-reference)
     [[ "${word}" == "${projectName}" ]] && return 1

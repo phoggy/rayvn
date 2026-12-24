@@ -649,7 +649,7 @@ testGenCliTwoWordCommands() {
         ['docs update']='docsUpdate(--dry-run --help|-h *)'
         ['new | create']='new(str str --help|-h)'
     )
-    declare -A _argsCliDocs=(
+    declare -A argsCliDocs_=(
         ['docs audit']=$'Report missing/stale docs.\n  PROJECT...  Projects to audit.\n  --release  Exit 1 if missing.'
         ['docs update']=$'Generate or fix docs.\n  PROJECT...  Projects to update.\n  --dry-run  Print without writing.'
     )
@@ -857,20 +857,20 @@ EOF
     unset -f lintCmdUsageExtra
 
     # Doc validation errors at generation time
-    declare -A _argsCliDocs
+    declare -A argsCliDocs_
     declare -A errSpec=(['list']='list(--verbose --help|-h)')
     local err
 
-    _argsCliDocs=(['list']=$'Summary.\n  --bogus  Nope.')
+    argsCliDocs_=(['list']=$'Summary.\n  --bogus  Nope.')
     err=${ ( generateParser rayvn errSpec ) 2>&1; }
     assertContains "unknown option '--bogus'" "${err}"
 
-    _argsCliDocs=(['list']=$'Summary.')
+    argsCliDocs_=(['list']=$'Summary.')
     err=${ ( generateParser rayvn errSpec ) 2>&1; }
     assertContains "is not documented" "${err}"
 
     declare -A posSpec=(['add']='add(str --help|-h)')
-    _argsCliDocs=(['add']=$'Summary.')
+    argsCliDocs_=(['add']=$'Summary.')
     err=${ ( generateParser rayvn posSpec ) 2>&1; }
     assertContains "must name all 1 positional" "${err}"
 }

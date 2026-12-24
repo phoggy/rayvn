@@ -443,9 +443,9 @@ fail() {
     # Delegate to a registered fail handler instead of the default error + exit
 
     if [[ -n "${_failHandler}" ]]; then
-        local _failHandlerFn="${_failHandler}"
+        local handler_="${_failHandler}"
         _failHandler=''
-        "${_failHandlerFn}" "$@"
+        "${handler_}" "$@"
         exit 1
     fi
 
@@ -561,7 +561,7 @@ errorStream() {
 parseCommonOptions() {
     local projectName=$1; shift
     (( $# )) || usage
-    local _argCount=$#
+    local argCount=$#
     while (( $# > 0 )); do
         case "$1" in
             -h | --help) usage ;;
@@ -572,7 +572,7 @@ parseCommonOptions() {
         esac
     done
     (( $# )) || usage
-    return $(( _argCount - $# ))
+    return $(( argCount - $# ))
 }
 
 # ◇ Check if an argument matches an expected value, setting a result var via nameref.
@@ -1167,7 +1167,7 @@ randomInteger() {
 #
 # · ARGS
 #
-#   _hexResultRef (stringRef)  Name of the variable to receive the result.
+#   resultRef (stringRef)  Name of the variable to receive the result.
 
 randomHexChar() {
     local -n randomHexCharRef=$1
@@ -1178,8 +1178,8 @@ randomHexChar() {
 #
 # · ARGS
 #
-#   count (int)             Number of hex characters to generate.
-#   _resultRef (stringRef)  Name of the variable to receive the result.
+#   count (int)            Number of hex characters to generate.
+#   resultRef (stringRef)  Name of the variable to receive the result.
 
 randomHexString() {
     local -n randomHexStringRef=$2
@@ -2033,15 +2033,15 @@ _init_rayvn_core() {
         declare -gr _secureTempStrategy='linux_shm'
         declare -gr _secureTempBase='/dev/shm'
     elif (( onMacOS )); then
-        local _tmpBase
-        _tmpBase="${RAYVN_TMP_PATH:-/private/var/rayvn-tmp}"
-        local _userTmpDir="${_tmpBase}/${UID}" _isTmpfs=0
-        [[ -d "${_tmpBase}" ]] && /sbin/mount | grep -q " on ${_tmpBase} (tmpfs" && _isTmpfs=1
-        if (( _isTmpfs )) && _usePrivateDir "${_userTmpDir}"; then
+        local tmpBase
+        tmpBase="${RAYVN_TMP_PATH:-/private/var/rayvn-tmp}"
+        local userTmpDir="${tmpBase}/${UID}" isTmpfs=0
+        [[ -d "${tmpBase}" ]] && /sbin/mount | grep -q " on ${tmpBase} (tmpfs" && isTmpfs=1
+        if (( isTmpfs )) && _usePrivateDir "${userTmpDir}"; then
             declare -gr _secureTempStrategy='macos_tmpfs'
-            declare -gr _secureTempBase="${_userTmpDir}"
+            declare -gr _secureTempBase="${userTmpDir}"
         else
-            (( _isTmpfs )) && printf 'Warning: not using %s for temp files, since it is not yours.\n' "${_userTmpDir}" >&2
+            (( isTmpfs )) && printf 'Warning: not using %s for temp files, since it is not yours.\n' "${userTmpDir}" >&2
             declare -gr _secureTempStrategy='secure_temp'
             declare -gr _secureTempBase=''
         fi
@@ -2052,8 +2052,8 @@ _init_rayvn_core() {
 
     # Where session temp directories go without RAM-backed storage
 
-    local _diskTmp="${TMPDIR:-/tmp}"
-    declare -gr _diskTempBase="${_diskTmp%/}/rayvn-${UID}"
+    local diskTmp="${TMPDIR:-/tmp}"
+    declare -gr _diskTempBase="${diskTmp%/}/rayvn-${UID}"
 
     # Clean up what processes that were SIGKILL'd or crashed left, then make this one's directory. If it cannot be made,
     # that only matters to a program that needs it, which will fail then.

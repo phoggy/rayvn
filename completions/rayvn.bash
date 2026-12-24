@@ -43,94 +43,94 @@ __rayvnComplete() {
     case "${words[1]} ${words[2]:-}" in
         "docs audit")
             [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --release -h" -- "${cur}")); return; }
-            local _relIdx=$(( cword - 3 ))
-            (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+            local relIdx_=$(( cword - 3 ))
+            (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
             ;;
         "docs update")
             [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--delay --dry-run --help --missing-only --regen --since --stale-only --yes -h -y" -- "${cur}")); return; }
-            local _relIdx=$(( cword - 3 ))
-            (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+            local relIdx_=$(( cword - 3 ))
+            (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
             ;;
         *)
             case "${words[1]}" in
                 args)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--check --help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx == 0 )) && { COMPREPLY=($(compgen -A file -A command -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ == 0 )) && { COMPREPLY=($(compgen -A file -A command -- "${cur}")); return; }
                     ;;
                 build)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 collisions)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 config)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--edit --help --path --unset -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
+                    local relIdx_=$(( cword - 2 ))
                     ;;
                 deps | dependencies)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--fix --help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 functions)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--all --help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
+                    local relIdx_=$(( cword - 2 ))
                     ;;
                 index)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--claude --compact --hash-file --help --no-compact --no-hash --output -c -h -o" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 libraries)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 lint)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--ask --fix --help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 new | create)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --local -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx == 0 )) && { COMPREPLY=($(compgen -W "project script library test" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ == 0 )) && { COMPREPLY=($(compgen -W "project script library test" -- "${cur}")); return; }
                     ;;
                 pages)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--dir --help --port --publish --record --setup --view -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 projects)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 register)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
+                    local relIdx_=$(( cword - 2 ))
                     ;;
                 release)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --yes -h -y" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
+                    local relIdx_=$(( cword - 2 ))
                     ;;
                 screenshots)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help -h" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
-                    (( _relIdx >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
+                    local relIdx_=$(( cword - 2 ))
+                    (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
                 shell)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --keep-home --temp-home --tty -h -k -t -T" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
+                    local relIdx_=$(( cword - 2 ))
                     ;;
                 test)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--all --help --nix --timeout -h -t" -- "${cur}")); return; }
-                    local _relIdx=$(( cword - 2 ))
+                    local relIdx_=$(( cword - 2 ))
                     ;;
                 theme)
                     [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --show -h" -- "${cur}")); return; }

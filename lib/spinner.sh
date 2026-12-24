@@ -342,13 +342,13 @@ _spinnerRequest() {
     # Send the request as a single atomic write (prevents framing corruption if a signal
     # is delivered between writes, since bash signals fire between commands)
 
-    local _req
-    printf -v _req '%d\n' $#
-    local _arg
-    for _arg in "$@"; do
-        _req+="${_arg}"$'\n'
+    local req_
+    printf -v req_ '%d\n' $#
+    local arg_
+    for arg_ in "$@"; do
+        req_+="${arg_}"$'\n'
     done
-    printf '%s' "${_req}" >&${_spinnerClientRequestFd}
+    printf '%s' "${req_}" >&${_spinnerClientRequestFd}
 
     # Read the response (save exit codes explicitly to avoid $? staleness from if/fi)
 

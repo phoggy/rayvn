@@ -13,9 +13,9 @@
 #   prefixFilter (string)  Optional variable name prefix to restrict which vars are sourced.
 
 sourceConfigFile() {
-    local _scfStatements
-    _scfStatements="${ _cfgSafeStatements "$1" "${2:-}" 1; }" || fail
-    eval "${_scfStatements}"
+    local statements_
+    statements_="${ _cfgSafeStatements "$1" "${2:-}" 1; }" || fail
+    eval "${statements_}"
     return 0 # a value that was ignored has been reported
 }
 
@@ -433,12 +433,12 @@ _cfgSafeStatements() {
 # evaluates an integer's value as arithmetic, which can run commands. Args: name number|text
 
 _cfgAssignable() {
-    local _cfgAssignableDeclaration
-    _cfgAssignableDeclaration="${ declare -p "$1" 2> /dev/null; }"
-    if [[ ${_cfgAssignableDeclaration} =~ ^declare\ -[a-zA-Z]*n ]]; then
+    local declaration_
+    declaration_="${ declare -p "$1" 2> /dev/null; }"
+    if [[ ${declaration_} =~ ^declare\ -[a-zA-Z]*n ]]; then
         echo "config value of $1 ignored: it is a reference to another variable" >&2
         return 1
-    elif [[ $2 == text && ${_cfgAssignableDeclaration} =~ ^declare\ -[a-zA-Z]*i ]]; then
+    elif [[ $2 == text && ${declaration_} =~ ^declare\ -[a-zA-Z]*i ]]; then
         echo "config value of $1 ignored: the value of an integer (declare -i) must be a number" >&2
         return 1
     fi
@@ -842,28 +842,28 @@ _cfgLoadConfig() {
 
 # Evaluates a statement, which the reader passed (so it only assigns a static value), as a local variable, then saves its
 # value (see _cfgLoadConfig). Each has its own call, so that what one makes of a variable cannot change what bash makes
-# of a later value. Its own variables start with '_', which the reader does not allow in names, so that no statement can
+# of a later value. Its own variables end in '_', which the reader does not allow in names, so that no statement can
 # change them. Args: project name statement
 
 _cfgCaptureValue() {
-    local _cfgCaptureProject="$1" _cfgCaptureName="$2"
-    eval "$3" && _cfgSaveValue "${_cfgCaptureProject}" "${_cfgCaptureName}"
+    local project_="$1" name_="$2"
+    eval "$3" && _cfgSaveValue "${project_}" "${name_}"
 }
 
 # Saves the value of the local variable a statement set (see _cfgCaptureValue). Args: project name
 
 _cfgSaveValue() {
-    local _cfgSaveDeclaration; _cfgSaveDeclaration="${ declare -p "$2" 2> /dev/null; }" || return 0
-    local -n _cfgSaveValueRef=$2
-    local _cfgSaveKey
-    if [[ ${_cfgSaveDeclaration} =~ ^declare\ -[a-zA-Z]*A ]]; then
-        for _cfgSaveKey in "${!_cfgSaveValueRef[@]}"; do
-            _configValues[$1/$2.${_cfgSaveKey}]="${_cfgSaveValueRef[${_cfgSaveKey}]}"
+    local declaration_; declaration_="${ declare -p "$2" 2> /dev/null; }" || return 0
+    local -n valueRef_=$2
+    local key_
+    if [[ ${declaration_} =~ ^declare\ -[a-zA-Z]*A ]]; then
+        for key_ in "${!valueRef_[@]}"; do
+            _configValues[$1/$2.${key_}]="${valueRef_[${key_}]}"
         done
-    elif [[ ${_cfgSaveDeclaration} =~ ^declare\ -[a-zA-Z]*a ]]; then
-        _configValues[$1/$2]="${ local IFS=$'\x1f'; echo "${_cfgSaveValueRef[*]}"; }"
+    elif [[ ${declaration_} =~ ^declare\ -[a-zA-Z]*a ]]; then
+        _configValues[$1/$2]="${ local IFS=$'\x1f'; echo "${valueRef_[*]}"; }"
     else
-        _configValues[$1/$2]="${_cfgSaveValueRef}"
+        _configValues[$1/$2]="${valueRef_}"
     fi
 }
 

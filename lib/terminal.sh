@@ -252,8 +252,8 @@ clearTerminal() {
 
 reserveRows() {
     local requiredRows="${1:-2}"
-    local terminalHeight _ignoredCols
-    terminalSize terminalHeight _ignoredCols
+    local terminalHeight ignoredCols
+    terminalSize terminalHeight ignoredCols
     local remainingRows
 
     cursorPosition _cursorRow _cursorCol

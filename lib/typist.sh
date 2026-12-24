@@ -80,22 +80,22 @@ _typistDelayMs() {
     local -n resultRef=$2
     local jitterPct=35 burstChance=10 pauseChance=5
     local roll=$(( RANDOM % 100 ))
-    local _delayMs
+    local ms_
     if (( roll < burstChance )); then
         local burstPct=$(( 40 + RANDOM % 31 ))
-        _delayMs=$(( baseMs * burstPct / 100 ))
+        ms_=$(( baseMs * burstPct / 100 ))
     elif (( roll < burstChance + pauseChance )); then
         local pausePct=$(( 200 + RANDOM % 301 ))
-        _delayMs=$(( baseMs * pausePct / 100 ))
+        ms_=$(( baseMs * pausePct / 100 ))
     else
         local sign=$(( RANDOM % 2 ))
         local jitter=$(( RANDOM % (baseMs * jitterPct / 100) ))
         if (( sign == 0 )); then
-            _delayMs=$(( baseMs - jitter ))
+            ms_=$(( baseMs - jitter ))
         else
-            _delayMs=$(( baseMs + jitter ))
+            ms_=$(( baseMs + jitter ))
         fi
-        (( _delayMs < 30 )) && _delayMs=30
+        (( ms_ < 30 )) && ms_=30
     fi
-    resultRef="${_delayMs}"
+    resultRef="${ms_}"
 }

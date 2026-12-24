@@ -331,9 +331,9 @@ traceUpInit() {
 # bashsupport disable=BP3002
 configure() {
     [[ -v _rayvnProjects ]] || declare -gA _rayvnProjects=()
-    local _scriptName="${0##*/}"
-    [[ ${_scriptName} == .*-wrapped ]] && { _scriptName=${_scriptName#.}; _scriptName=${_scriptName%-wrapped}; } # Nix wrapProgram renames scripts to .NAME-wrapped
-    declare -gr scriptName="${_scriptName}"
+    local runName="${0##*/}"
+    [[ ${runName} == .*-wrapped ]] && { runName=${runName#.}; runName=${runName%-wrapped}; } # Nix wrapProgram renames scripts to .NAME-wrapped
+    declare -gr scriptName="${runName}"
     declare -gAi _rayvnRequireCounts=()
     declare -gr _projectRootSuffix='::project'
     declare -gr _libraryRootSuffix='::library'

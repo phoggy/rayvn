@@ -397,14 +397,14 @@ _depsShowWhereToGet() {
 # Args: projectName projectRootRef
 _depsProjectRoot() {
     local projectName="$1"
-    local -n _rootRef="$2"
+    local -n rootRef_="$2"
 
     local homeVar="${projectName//-/_}Home"
     local candidateRoot="${!homeVar}"
     [[ -n ${candidateRoot} ]] || candidateRoot="${PWD}"
 
     if [[ -f "${candidateRoot}/flake.nix" ]]; then
-        _rootRef="${candidateRoot}"
+        rootRef_="${candidateRoot}"
         return 0
     fi
 

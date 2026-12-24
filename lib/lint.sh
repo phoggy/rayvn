@@ -299,20 +299,20 @@ _lintProject() {
 
 _collectLintFiles() {
     local projectRoot=$1
-    local -n _lintFilesRef=$2
+    local -n filesRef_=$2
     local file
 
     for file in "${projectRoot}/lib/"*.sh \
                 "${projectRoot}/test/"*.sh \
                 "${projectRoot}/tests/"*.sh \
                 "${projectRoot}/plugins/"*.sh; do
-        [[ -f "${file}" ]] && _lintFilesRef+=("${file}")
+        [[ -f "${file}" ]] && filesRef_+=("${file}")
     done
 
     for file in "${projectRoot}/bin/"*; do
         [[ -f "${file}" && -x "${file}" ]] && \
             [[ ! "${file}" =~ \.(rb|py|js|nix)$ ]] && \
-            _lintFilesRef+=("${file}")
+            filesRef_+=("${file}")
     done
 }
 
@@ -511,7 +511,7 @@ _lintStructureCheck() {
 # the name on to another function is not found. Args: lintFile findingsRef
 
 _lintNameClashes() {
-    local _clashScript='
+    local clashScript='
         # Fills names with what the local (or declare) statements of a line declare, and values with what each is set to
         function readLocals(line,    rest, c, i, n, depth, quote, name, value) {
             delete names; delete values; count = 0
@@ -586,7 +586,7 @@ _lintNameClashes() {
             }
         }
     '
-    _lintGawkCheck "${_clashScript}" "$1" "a caller's variable could have this local's name — end it with '_' (or split the function)" "$2"
+    _lintGawkCheck "${clashScript}" "$1" "a caller's variable could have this local's name — end it with '_' (or split the function)" "$2"
 }
 
 # Executable check: a function that a script defines before 'source rayvn.up' is replaced, silently, when rayvn.up loads
@@ -784,7 +784,7 @@ _lintRunChecks() {
     # Stateful gawk check: local/declare combined with command substitution assignment.
     # Prefer: local foo; foo=${ cmd; }  so that || fail can be used on the assignment.
     # Excludes declare -g* (global/readonly) because splitting would create a readonly-empty var.
-    local _localCmdSubScript='
+    local localCmdSubScript='
         NR == FNR { next }
         /^[[:space:]]*local([[:space:]]+-[a-zA-Z]+)*[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*=/ && /\$\{[[:space:]]/ {
             if (!match($0, /local([[:space:]]+-[a-zA-Z]+)*[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*=/)) next
@@ -799,7 +799,7 @@ _lintRunChecks() {
             if (found) print FNR ":" $0
         }
     '
-    _lintGawkCheck "${_localCmdSubScript}" "${file_}" \
+    _lintGawkCheck "${localCmdSubScript}" "${file_}" \
         'local+cmd-sub assign — prefer: local foo; foo=${ cmd; }' \
         allFindingsRef_ LOCAL_CMD_SUB allFixesRef_
 
@@ -807,7 +807,7 @@ _lintRunChecks() {
     # declared local/declare in that function. Requires local or declare -g (explicit global).
     # Two-pass: pass 1 collects all declare -g* names (file-level globals, e.g. from _init_*);
     # pass 2 flags bare assignments to variables not in either localVars or fileGlobals.
-    local _implicitGlobalsScript='
+    local implicitGlobalsScript='
         NR == FNR {
             if (match($0, /declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*-[a-zA-Z]*g[a-zA-Z]*[[:space:]]+(.*)/, m)) {
                 n = split(m[2], parts, " ")
@@ -891,7 +891,7 @@ _lintRunChecks() {
             }
         }
     '
-    _lintGawkCheck "${_implicitGlobalsScript}" "${file_}" \
+    _lintGawkCheck "${implicitGlobalsScript}" "${file_}" \
         'implicit global — use local or declare -g' allFindingsRef_
 }
 

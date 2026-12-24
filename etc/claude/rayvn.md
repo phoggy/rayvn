@@ -133,6 +133,9 @@ $ my-rayvn-app --debug-tty .
     - Otherwise (e.g. several results, or an array changed in place), end each local's name with `_`, namerefs too:
       `local -n namesRef_=$1`, `local count_=0`. Never pass one of those by name to a function that has a local of
       that name
+    - Private functions use ordinary names too, with a `_` at the end if they are given a variable's name, run a
+      caller's code (e.g. a trap) or share locals with their helpers. Only a global or a function starts with `_`, except
+      where a config file being read could set the local
   - Special parameters (no braces): $#, $@, $?, $!, $$, $*, $-
     - Always quote $@ and $* to preserve arguments: `"$@"` and `"$*"`
     - Correct: `main "$@"`, `function "$@"`

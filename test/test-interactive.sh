@@ -162,7 +162,7 @@ testPromptHonorsCallersTraps() {
 
     dir="${ makeTempDir; }"
     output="${ askOnTerminal "${dir}" "bash ask.sh noting-trap" '\003hunter2\r'; }"
-    assertEqual 'status 0 INT yes, answer <hunter2>' "${ cat "${dir}/answer"; }" "after one that does not, it goes on: ${output}"
+    assertEqual 'status 0 INT yes abcdefg, answer <hunter2>' "${ cat "${dir}/answer"; }" "after one that does not, it goes on: ${output}"
     [[ ${output} != *hunter2* ]] || fail "what is typed must stay hidden: ${output}"
     assertContains 'modes: echo icanon' "${output}" 'noting-trap'
 
@@ -442,8 +442,8 @@ main() {
             trap 'return 130' INT
             secureRequest "Passphrase" answer true 5; status=$? ;;
         noting-trap)
-            trap 'signal=INT ended=yes' INT # names our functions might use too
-            secureRequest "Passphrase" answer true 5; status="$? ${signal} ${ended}" ;;
+            trap 'signal=INT ended=yes signal_=a status_=b sent_=c ended_=d key_=e c=f code=g' INT # names our functions might use too
+            secureRequest "Passphrase" answer true 5; status="$? ${signal} ${ended} ${signal_}${status_}${sent_}${ended_}${key_}${c}${code}" ;;
         no-trap) # though another's names it
             trap - TERM
             trap 'kill -s SIGTERM 0' INT

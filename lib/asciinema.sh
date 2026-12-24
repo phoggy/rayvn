@@ -821,8 +821,8 @@ _asciinemaShiftTypingRows() {
 
 _asciinemaComputeDimensions() {
     local castFile=$1
-    local -n _colsRef=$2
-    local -n _rowsRef=$3
+    local -n colsRef_=$2
+    local -n rowsRef_=$3
 
     # Pass 1: max visible cols — use jq -r (per-event) so incremental emitters like
     # progress indicators (one symbol per event) are measured individually, not accumulated.
@@ -880,6 +880,6 @@ _asciinemaComputeDimensions() {
     (( computedCols < 106 )) && computedCols=106
     local computedRows=$(( (lastContentRow > maxRow ? lastContentRow : maxRow) + 1 ))
 
-    _colsRef=${computedCols}
-    _rowsRef=${computedRows}
+    colsRef_=${computedCols}
+    rowsRef_=${computedRows}
 }

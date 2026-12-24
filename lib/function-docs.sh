@@ -225,11 +225,11 @@ updateDocs() {
         (( callDelay > 0 )) && sleep "${callDelay}"
 
         # Keep only comment lines — Claude sometimes appends the function declaration
-        local _filteredDoc='' _line
-        while IFS= read -r _line; do
-            [[ "${_line}" =~ ^# ]] && _filteredDoc+="${_line}"$'\n'
+        local filteredDoc='' line
+        while IFS= read -r line; do
+            [[ "${line}" =~ ^# ]] && filteredDoc+="${line}"$'\n'
         done <<< "${proposedDoc}"
-        proposedDoc="${_filteredDoc%$'\n'}"
+        proposedDoc="${filteredDoc%$'\n'}"
 
         # Strip trailing bare # lines (section separators added unnecessarily at end)
         while [[ "${proposedDoc}" == *$'\n#' || "${proposedDoc}" == '#' ]]; do

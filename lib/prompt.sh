@@ -374,8 +374,8 @@ _choose() {
 
         # Calculate based on terminal height and item count
 
-        local availableRows _ignoredCols
-        terminalSize availableRows _ignoredCols
+        local availableRows ignoredCols
+        terminalSize availableRows ignoredCols
         local visibleRows=$(( availableRows - 6 ))
         totalVisibleItems=$(( visibleRows / rowsPerItem ))
         (( totalVisibleItems > itemCount )) && totalVisibleItems=${itemCount}
@@ -574,8 +574,8 @@ _preparePrompt() {
 # take no columns.
 
 _setPromptPosition() {
-    local _ignoredRows promptWidth textWidth
-    terminalSize _ignoredRows _promptColumns
+    local ignoredRows promptWidth textWidth
+    terminalSize ignoredRows _promptColumns
     (( _promptColumns > 0 )) || _promptColumns=10000 # not known, so assume that nothing wraps
     _setVisibleWidth promptWidth "${_promptPlain}"
     _setVisibleWidth textWidth "${_promptText}"
@@ -664,17 +664,17 @@ _preparePromptChoices() {
 }
 
 _executePrompt() {
-    local key_ gotKey_ # a function given to waitFor sees these, so not plain names
+    local promptKey_ promptGotKey_ # a trap, or a function given to waitFor, sees these
     _promptStopped= # see _readPromptKey
     SECONDS=0 # Reset seconds counter
 
     while true; do
-        _readPromptKey key_ 0.1 && gotKey_=1 || gotKey_=0
+        _readPromptKey promptKey_ 0.1 && promptGotKey_=1 || promptGotKey_=0
         [[ -n ${_promptStopped} ]] && return ${_promptStopped}
-        if (( gotKey_ )); then
+        if (( promptGotKey_ )); then
             (( _promptClearHint )) && _clearHint
 
-            case "${key_}" in
+            case "${promptKey_}" in
                 '' | $'\n' | $'\r') # Enter
                     if (( _promptIgnoreEnter )); then
                         :
@@ -689,8 +689,8 @@ _executePrompt() {
 
             $'\e') # Escape, maybe a sequence
 
-                if _readPromptEscapeSequence key_; then
-                    case "${key_}" in
+                if _readPromptEscapeSequence promptKey_; then
+                    case "${promptKey_}" in
                         'u') [[ -v _promptUpKeyFunction ]] && ${_promptUpKeyFunction} ;;       # up arrow
                         'd') [[ -v _promptDownKeyFunction ]] && ${_promptDownKeyFunction} ;;   # down arrow
                         'l') [[ -v _promptLeftKeyFunction ]] && ${_promptLeftKeyFunction} ;;   # left arrow
@@ -715,9 +715,9 @@ _executePrompt() {
                 ;;
 
             *)
-                if (( _promptCollectInput )) && [[ "${key_}" =~ [[:print:]] ]]; then
-                    _promptInput+="${key_}"
-                    (( _promptEcho )) && echo -n "${key_}" >&${ttyFd}
+                if (( _promptCollectInput )) && [[ "${promptKey_}" =~ [[:print:]] ]]; then
+                    _promptInput+="${promptKey_}"
+                    (( _promptEcho )) && echo -n "${promptKey_}" >&${ttyFd}
                     SECONDS=0 # Reset timer
                 fi
                 ;;
@@ -740,45 +740,46 @@ _executePrompt() {
 # callback, or a trap, may change them). Leave ignored ones ignored. In a subshell, traps are not inherited.
 
 _readPromptKey() {
-    local -n _rpkKeyRef=$1
-    local _rpkStatus _rpkRestore='' _rpkSignal
-    local -A _rpkTraps=()
+    local -n promptKeyRef_=$1
+    local promptReadStatus_ promptRestoreTraps_='' promptSignal_
+    local -A promptTraps_=()
     if (( BASHPID != $$ )); then
-        IFS= read -r -u ${_promptKeysFd} -n1 -t $2 _rpkKeyRef 2> /dev/null
+        IFS= read -r -u ${_promptKeysFd} -n1 -t $2 promptKeyRef_ 2> /dev/null
         return
     fi
     _promptSignals=
-    for _rpkSignal in INT TERM HUP; do
-        _rpkTraps[${_rpkSignal}]="${ trap -p ${_rpkSignal}; }"
-        [[ ${_rpkTraps[${_rpkSignal}]} == "trap -- '' "* ]] && continue
-        _rpkRestore="${_rpkTraps[${_rpkSignal}]:-trap - ${_rpkSignal}}"$'\n'"${_rpkRestore}" # INT last, as it may end us
-        trap "_promptSignals+=' ${_rpkSignal}'" ${_rpkSignal}
+    for promptSignal_ in INT TERM HUP; do
+        promptTraps_[${promptSignal_}]="${ trap -p ${promptSignal_}; }"
+        [[ ${promptTraps_[${promptSignal_}]} == "trap -- '' "* ]] && continue
+        # INT last, as it may end us
+        promptRestoreTraps_="${promptTraps_[${promptSignal_}]:-trap - ${promptSignal_}}"$'\n'"${promptRestoreTraps_}"
+        trap "_promptSignals+=' ${promptSignal_}'" ${promptSignal_}
     done
-    IFS= read -r -u ${_promptKeysFd} -n1 -t $2 _rpkKeyRef 2> /dev/null
-    _rpkStatus=$?
-    eval "${_rpkRestore}"
+    IFS= read -r -u ${_promptKeysFd} -n1 -t $2 promptKeyRef_ 2> /dev/null
+    promptReadStatus_=$?
+    eval "${promptRestoreTraps_}"
     [[ -n ${_promptSignals} ]] && _resendPromptSignals
-    [[ -z ${_promptStopped} ]] && return ${_rpkStatus}
+    [[ -z ${_promptStopped} ]] && return ${promptReadStatus_}
     return 1
 }
 
 # Sends the signals noted by _readPromptKey again, now that the caller's own traps are back. If one has no trap, the
 # terminal is put back first, since nothing may do so afterwards (e.g. at a prompt run directly in an interactive shell).
 # Otherwise it is not, unless the trap stops the prompt, since what is typed meanwhile must stay hidden. The traps run in
-# these functions, so the names of their local variables must not be ones that a trap may use.
+# these functions, so the names of their local variables must not be ones that a trap may use: they start with prompt.
 
 _resendPromptSignals() {
-    local _rpkSent=' ' _rpkRestored=0
-    for _rpkSignal in ${_promptSignals}; do
-        [[ ${_rpkSent} == *" ${_rpkSignal} "* ]] && continue
-        _rpkSent+="${_rpkSignal} "
-        [[ -n ${_rpkTraps[${_rpkSignal}]} ]] || { _restoreTerminalModes; cursorShow; _rpkRestored=1; }
-        _resendPromptSignal ${_rpkSignal}
+    local promptSignalsSent_=' ' promptTerminalRestored_=0
+    for promptSignal_ in ${_promptSignals}; do
+        [[ ${promptSignalsSent_} == *" ${promptSignal_} "* ]] && continue
+        promptSignalsSent_+="${promptSignal_} "
+        [[ -n ${promptTraps_[${promptSignal_}]} ]] || { _restoreTerminalModes; cursorShow; promptTerminalRestored_=1; }
+        _resendPromptSignal ${promptSignal_}
     done
     if [[ -n ${_promptStopped} ]]; then
         _restoreTerminalModes
         cursorShow
-    elif (( _rpkRestored )); then # e.g. TERM, which an interactive shell ignores
+    elif (( promptTerminalRestored_ )); then # e.g. TERM, which an interactive shell ignores
         (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
         (( _promptEcho && _promptMaxChoicesIndex == 0 )) || cursorHide
     fi
@@ -788,57 +789,57 @@ _resendPromptSignals() {
 # prompt, with its status, as it would if it had run in the prompt itself.
 
 _resendPromptSignal() {
-    local _rpkEnded=1 _rpkSendStatus
+    local promptTrapReturned_=1 promptTrapStatus_
     _sendPromptSignal $1
-    _rpkSendStatus=$?
-    (( _rpkEnded )) && _promptStopped=${_rpkSendStatus}
+    promptTrapStatus_=$?
+    (( promptTrapReturned_ )) && _promptStopped=${promptTrapStatus_}
 }
 
 _sendPromptSignal() {
     kill -s $1 ${BASHPID}
-    _rpkEnded=0 # our caller's
+    promptTrapReturned_=0 # our caller's
 }
 
 _readPromptEscapeSequence() {
-    local -n resultVarRef="$1"
-    local c
+    local -n promptSequenceRef_="$1"
+    local promptChar_
 
     # Is there more input?
 
-    if _readPromptKey c 0.1; then
+    if _readPromptKey promptChar_ 0.1; then
 
         # Yes, it is an escape sequence
 
-        case "${c}" in
+        case "${promptChar_}" in
 
             '[') # CSI sequence: parameters (e.g. the 3 that Delete sends), ignored, then a final character. All of it
                  # must be read, or the rest would be taken as typed. The pause allowed is longer, since more must come.
 
-                local code
-                resultVarRef='?'
-                while _readPromptKey c 1; do
-                    printf -v code '%d' "'${c}"
-                    (( code >= 0x20 && code <= 0x3F )) || break # not a parameter, so the final one
+                local promptCharCode_
+                promptSequenceRef_='?'
+                while _readPromptKey promptChar_ 1; do
+                    printf -v promptCharCode_ '%d' "'${promptChar_}"
+                    (( promptCharCode_ >= 0x20 && promptCharCode_ <= 0x3F )) || break # not a parameter, so the final one
                 done
-                case "${c}" in
-                    'A') resultVarRef='u' ;;  # Up
-                    'B') resultVarRef='d' ;;  # Down
-                    'C') resultVarRef='r' ;;  # Right
-                    'D') resultVarRef='l' ;;  # Left
-                    '[') _readPromptKey c 1 ;; # F1 to F5 on the Linux console send one more
+                case "${promptChar_}" in
+                    'A') promptSequenceRef_='u' ;;  # Up
+                    'B') promptSequenceRef_='d' ;;  # Down
+                    'C') promptSequenceRef_='r' ;;  # Right
+                    'D') promptSequenceRef_='l' ;;  # Left
+                    '[') _readPromptKey promptChar_ 1 ;; # F1 to F5 on the Linux console send one more
                 esac
                 ;;
 
             'O') # SS3 sequence: arrow keys when the terminal is in application cursor mode (e.g. left on by a shell or
                  # editor), which sends ESC O A rather than ESC [ A
 
-                resultVarRef='?'
-                if _readPromptKey c 0.1; then
-                    case "${c}" in
-                        'A') resultVarRef='u' ;;  # Up
-                        'B') resultVarRef='d' ;;  # Down
-                        'C') resultVarRef='r' ;;  # Right
-                        'D') resultVarRef='l' ;;  # Left
+                promptSequenceRef_='?'
+                if _readPromptKey promptChar_ 0.1; then
+                    case "${promptChar_}" in
+                        'A') promptSequenceRef_='u' ;;  # Up
+                        'B') promptSequenceRef_='d' ;;  # Down
+                        'C') promptSequenceRef_='r' ;;  # Right
+                        'D') promptSequenceRef_='l' ;;  # Left
                     esac
                 fi
                 ;;
@@ -849,12 +850,12 @@ _readPromptEscapeSequence() {
                     # break subsequent input, but ctrl-c is always available. Could simply
                     # fail here if it becomes an issue.
 
-                local debugBuffer="${c}"
-                while _readPromptKey c 0.05; do
-                    debugBuffer+="${c}"
+                local debugBuffer="${promptChar_}"
+                while _readPromptKey promptChar_ 0.05; do
+                    debugBuffer+="${promptChar_}"
                 done
                 debugBinary "Unknown keyboard ESC sequence: " "${debugBuffer}"
-                resultVarRef='?'
+                promptSequenceRef_='?'
                 ;;
             esac
         return 0
