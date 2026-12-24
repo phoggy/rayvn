@@ -59,7 +59,8 @@ getOAuthService() {
     copyMap _oAuthServiceMap "${resultMapVarName}"
 }
 
-# ◇ Run the full OAuth authorization code flow and store tokens in the keychain. If it fails, what was stored is kept.
+# ◇ Run the full OAuth authorization code flow and store tokens in the keychain. What was
+#   stored before is replaced only once authorization has succeeded.
 #
 # · ARGS
 #

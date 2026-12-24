@@ -50,7 +50,8 @@ secretRetrieve() {
     elif (( onLinux )); then
         _secretRetrieveLinux "${service}" "${account}"
     else
-        fail "Unsupported platform for secret retrieval"
+        error "Unsupported platform for secret retrieval"
+        return 2
     fi
 }
 
@@ -232,7 +233,7 @@ _secretRetrieveLinux() {
     # Its status is 1 both when there is no such secret and when it cannot look, but only then does it say anything
 
     local secret status errorFile message
-    errorFile="${ makeTempFile; }" || fail
+    errorFile="$(makeTempFile)" || return 2 # lint-ok (with ${ } its fail would exit, with status 1)
     captureSecret secret secret-tool lookup \
         service "${service}" \
         account "${account}" 2> "${errorFile}"

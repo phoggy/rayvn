@@ -245,9 +245,16 @@ testUnreadableKeyringFails() {
     assertEqual 2 $? "it must be told from a missing secret"
     assertContains "could not read the Linux keyring" "${output}"
     assertContains "Cannot autolaunch" "${output}"
+    (
+        secret-tool() { return 1; }
+        makeTempFile() { fail "no temp file"; }
+        captureSecret output _secretRetrieveLinux "${testService}" x; exit $?
+    ) 2> /dev/null
+    assertEqual 2 $? "without a temp file, the keyring cannot be read"
     ( secret-tool() { return 1; }; _secretRetrieveLinux "${testService}" x > /dev/null )
     assertEqual 1 $? "a missing secret must return 1"
 }
 
+rayvnTest_ModifiableFunctions=1 # to replace makeTempFile
 source rayvn.up 'rayvn/secrets' 'rayvn/test'
 main "$@"
