@@ -888,7 +888,7 @@ newProject() {
         cd "${projectRoot}" || fail
         git init --initial-branch=main || fail
     else
-        require 'rayvn/prompt' 'rayvn/central'
+        require 'rayvn/prompt'
         confirm "Create new GitHub repo for project '${projectName}'?" yes no choiceIndex || bye
         if (( choiceIndex == 0 )); then
             if ! gh auth status --active &> /dev/null; then
@@ -903,7 +903,6 @@ newProject() {
             gh repo create "${projectName}" --add-readme --private --clone || fail
             cd "${projectRoot}" || fail
             repoUrl="${ git remote get-url origin; }"
-            registerProjectOnRayvnCentral "${projectName}" || fail
             createdRepo=1
         else
             echo
@@ -927,7 +926,7 @@ newProject() {
     local libraryNameInitialCap="Example"
     local projectNameClass="${projectName^}"
 
-    copyFileAndSubstituteVars "${packageTemplate}" './rayvn.pkg' quotedName || fail
+    copyFileAndSubstituteVars "${packageTemplate}" './rayvn.pkg' projectName quotedName || fail
     copyFileAndSubstituteVars "${libraryTemplate}" './lib/example.sh' projectName quotedName qualifiedName libraryName libraryNameInitialCap || fail
     copyFileAndSubstituteVars "${scriptTemplate}" "./bin/${projectName}" quotedName qualifiedName libraryCall || fail
     chmod +x "./bin/${projectName}" || fail
@@ -964,7 +963,8 @@ newProject() {
         echo
     fi
 
-    show "Please update the" primary "projectDescription" "property in the" path "rayvn.pkg" "file."
+    show "Please update the" primary "projectDescription" "property in the" path "rayvn.pkg" "file. Once it is" \
+         "on GitHub, you can then claim the project's name with" blue "rayvn register ${projectName}" glue "."
     [[ ${githubOwner} == "${githubOwnerPlaceholder}" ]] &&
         show "Replace" primary "${githubOwnerPlaceholder}" "with your GitHub account in" path "README.md" glue "," \
              path "flake.nix" "and" path "formula/${projectName}.rb" glue "."
@@ -1192,7 +1192,14 @@ getProjectRoot() {
     local projectRoot_="${gitRoot}"
     local packageFile="${projectRoot_}/rayvn.pkg"
     [[ -f "${packageFile}" ]] || bye "${projectRoot_} does not appear to be a rayvn project: no rayvn.pkg file"
-    local projectName_; projectName_="${ baseName ${projectRoot_}; }"
+
+    # Not the directory's name, which can differ in e.g. a second checkout
+
+    local projectName_ line_
+    while IFS= read -r line_; do
+        [[ ${line_} =~ ^projectName=[\'\"]?([a-zA-Z0-9_-]+) ]] && { projectName_="${BASH_REMATCH[1]}"; break; }
+    done < "${packageFile}"
+    [[ -n ${projectName_} ]] || projectName_="${ baseName "${projectRoot_}"; }"
     projectRootRef="${projectRoot_}"
     projectNameRef="${projectName_}"
 }

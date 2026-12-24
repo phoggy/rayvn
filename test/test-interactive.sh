@@ -22,6 +22,7 @@ main() {
     testBackgroundExitIsNotStopped
     testCtrlCInRayvnShell
     testSpinnerIds
+    testNewProjectOnGitHub
 
     return 0
 }
@@ -511,6 +512,40 @@ EOF
     output="${ stripAnsi "${output}"; }"
     assertContains 'ids=xxxxxxxxxxxx' "${output}" "every spinner must have an id"
     assertContains 'exit=0' "${output}" "the script must succeed"
+}
+
+# With a new GitHub repo, the project's files are created in its clone and pushed
+
+testNewProjectOnGitHub() {
+    (
+        local workDir fakeBin; workDir="${ makeTempDir; }"; fakeBin="${ makeTempDir; }"
+        local remote="${workDir}/onhub.git"
+        cd "${workDir}" || fail
+        export GIT_AUTHOR_NAME=Alex GIT_AUTHOR_EMAIL=alex@example.com GIT_COMMITTER_NAME=Alex GIT_COMMITTER_EMAIL=alex@example.com
+        git init -q --bare --initial-branch=main "${remote}" || fail
+        cat > "${fakeBin}/gh" <<- EOF
+			#!/usr/bin/env bash
+			case "\$1 \$2" in
+			    'repo create') git clone -q "${remote}" "\$3" && git -C "\$3" switch -q -c main ;;
+			    'api user') echo alex ;;
+			    'auth status') ;;
+			    *) echo "unexpected: gh \$*" >&2; exit 1 ;;
+			esac
+		EOF
+        chmod +x "${fakeBin}/gh"
+        local output; output="${ PATH="${fakeBin}:${PATH}" expect -c '
+            set timeout 40
+            spawn env -u rayvnTest_NonInteractive rayvn new project onhub
+            expect "\033\\\[6n"
+            send "\033\[1;1R"
+            sleep 1
+            send "\r"
+            expect eof
+            exit [lindex [wait] 3]' 2>&1; }" || fail "rayvn new project failed: ${output}"
+        assertInFile "projectName='onhub'" "${workDir}/onhub/rayvn.pkg"
+        git -C "${remote}" show main:bin/onhub > /dev/null || fail "the files must be pushed"
+        assertContains 'rayvn register onhub' "${ stripAnsi "${output}"; }"
+    ) || fail
 }
 
 source rayvn.up 'rayvn/test'

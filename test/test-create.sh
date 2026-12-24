@@ -11,6 +11,7 @@ main() {
     testNewProjectUnknownOwner
     testNewScript
     testNewLibrary
+    testNewLibraryInRenamedCheckout
     testNewTest
     testNewFromDependency
     testNewFromOwnTemplate
@@ -87,6 +88,8 @@ testNewProject() {
 
         assertInFile "projectName='testproj'" "${projectDir}/rayvn.pkg"
         assertInFile "projectVersion=" "${projectDir}/rayvn.pkg"
+        assertInFile "docsWorktree='../testproj-pages'" "${projectDir}/rayvn.pkg"
+        ! grep -q '\${' "${projectDir}/rayvn.pkg" || fail "a variable is not filled in"
 
         # Verify bin script content
 
@@ -220,6 +223,23 @@ testNewLibrary() {
         [[ -n "${tracked}" ]] || fail "mylib.sh should be git tracked"
 
     ) || exit 1
+}
+
+# The project's name is that in rayvn.pkg, not the checkout's directory
+
+testNewLibraryInRenamedCheckout() {
+    (
+        cd "${workDir}" || exit 1
+        useFakeGh 'alex'
+        rayvn new project renamed --local > /dev/null 2>&1 || fail
+        mv renamed renamed-main && cd renamed-main || fail
+        rayvn new library util > /dev/null 2>&1 || fail
+        assertInFile '_init_renamed_util()' lib/util.sh
+        assertInFile "'renamed/util'" lib/util.sh
+        gsed -i 's/^projectName=.*/projectName=renamed/' rayvn.pkg || fail
+        rayvn new library plain > /dev/null 2>&1 || fail "an unquoted projectName must work"
+        assertInFile '_init_renamed_plain()' lib/plain.sh
+    ) || fail
 }
 
 testNewTest() {

@@ -41,7 +41,7 @@ registerProjectOnRayvnCentral() {
 
     assertGitRepo
     projectUrl="${ git remote get-url origin 2> /dev/null; }" || fail "repo must have a remote origin URL"
-    projectUrl="${projectUrl%.git}"
+    _setPublicGitHubUrl projectUrl || fail "the repo's origin must be on github.com"
 
     # Make sure the project name in the rayvn.pkg matches the one specified
 
@@ -103,6 +103,18 @@ getProjectRegistryPath() {
 }
 
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/central' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
+
+# Changes the GitHub remote URL (HTTPS or SSH) in a variable to its repo's https URL, which has no user, password or
+# token. Returns 1 if it is not one. Args: urlVar
+
+_setPublicGitHubUrl() {
+    local -n urlRef_=$1
+    local host_='(www\.|ssh\.)?[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]'
+    [[ ${urlRef_} =~ ^((https?|ssh|git)://)?([^/@]*@)?${host_}(:[0-9]+/|[:/])/?([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/?$ ]] || return 1
+    local owner_="${BASH_REMATCH[6]}" repo_="${BASH_REMATCH[7]%.git}"
+    [[ -n ${repo_} ]] || return 1
+    urlRef_="https://github.com/${owner_}/${repo_}"
+}
 
 _init_rayvn_central() {
     require 'rayvn/prompt'
