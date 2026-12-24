@@ -25,7 +25,7 @@ sourceConfigFile() {
 #   statement (a function, a command, a value with $ or `, anything after a value but a comment, ...) is left out, and
 #   reported on stderr with its line number. Comments are left out too. So are variables that can change what
 #   programs do: a name with only capitals, as those of the environment have, or that starts with _, GIT_, LD_, DYLD_
-#   or rayvnTest_, or ends with _proxy; and, after declare, a value in parentheses that is not an array's.
+#   or rayvnTest_, or ends with _ or _proxy; and, after declare, a value in parentheses that is not an array's.
 #
 # · ARGS
 #
@@ -374,7 +374,7 @@ _init_rayvn_config() {
     declare -gr _cfgDeclare="^${_cfgBlank}*declare(${_cfgBlank}+-[a-zA-Z]+)*${_cfgBlank}+"
 
     # Variables that would change how the program or the commands it runs behave: those of the environment, all of which
-    # have only capitals but for a few, and rayvn's test flags and private variables
+    # have only capitals but for a few, and rayvn's test flags, private variables and functions' locals (whose names end in _)
     declare -gr _cfgSettingName='^[a-z][a-zA-Z0-9]*(\.([A-Za-z0-9_./@:-]+|\*))?$'
 
     # Settings (see defineSetting), each by PROJECT/NAME, and the values loaded from config files
@@ -384,7 +384,7 @@ _init_rayvn_config() {
     declare -gA _settingSection=()   # PROJECT/SECTION → its heading (see defineSetting --section)
     declare -gA _configValues=() _configLoaded=()
 
-    declare -gr _cfgReservedNames='^([A-Z][A-Z0-9_]*|BASH.*|LD_.*|DYLD_.*|GIT_.*|histchars|auto_resume|[a-z]+_proxy|rayvnTest_.*|_.*)$'
+    declare -gr _cfgReservedNames='^([A-Z][A-Z0-9_]*|BASH.*|LD_.*|DYLD_.*|GIT_.*|histchars|auto_resume|[a-z]+_proxy|rayvnTest_.*|_.*|.*_)$'
 }
 
 # Outputs the statements of a config file or string that only assign static values, each as written (without a trailing

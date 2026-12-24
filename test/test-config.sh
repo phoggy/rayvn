@@ -332,8 +332,8 @@ testIgnoredValues() {
         assertContains "other ignored" "${output}"
         sourceConfigFile $'declare -ai nums=(1 2)\ndeclare -ai nums=(3 4)' || fail; assertArrayEquals nums 3 4
         sourceConfigFile 'nums=(5 "6")' || fail; assertArrayEquals nums 5 6
-        output="${ sourceConfigFile $'rayvnTest_TraceFail=1\ndeclare -x GIT_PAGER=x\ndeclare -x EDITOR=x\nhttps_proxy=x' 2>&1; }"
-        for name in rayvnTest_TraceFail GIT_PAGER EDITOR https_proxy; do
+        output="${ sourceConfigFile $'rayvnTest_TraceFail=1\ndeclare -x GIT_PAGER=x\ndeclare -x EDITOR=x\nhttps_proxy=x\nresult_=x' 2>&1; }"
+        for name in rayvnTest_TraceFail GIT_PAGER EDITOR https_proxy result_; do
             assertContains "${name} cannot be set by a config file" "${output}"
         done
         declare -gn aRef=target; declare -g target=1
