@@ -41,6 +41,13 @@ main() {
     testLintDetectsUnquotedReplacement
     testLintDetectsNameClashes
     testLintAllowsClashFreeNames
+    testLintFollowsQuoting
+    testLintIgnoresText
+    testLintEmptyFile
+    testLintDetectsAfterBlock
+    testLintDetectsUnclosedSkip
+    testLintFixesOnlyCode
+    testLintKeepsWhatIsNotSafeToFix
 }
 
 init() {
@@ -467,6 +474,122 @@ testLintAllowsClashFreeNames() {
     assertContains "line 3  a caller's variable" "${output}" "a space before () must not matter"
     assertContains "line 6  a caller's variable" "${output}" "a continued line must be read"
 }
+
+# Sets the numbers of the lines that lint finds something in. Args: text resultVar
+
+_findingLines() {
+    local text_="$1" line_
+    local -n linesRef_=$2
+    linesRef_=''
+    rm -f "${lintTestRoot}"/lib/*.sh
+    _writeLintFixture "scan.sh" "${text_}" > /dev/null
+    while read -r line_; do linesRef_+="${line_} "; done < <(runLint "${lintTestProject}" 2>&1 | gsed -nE 's/^ +line ([0-9]+) .*/\1/p' | sort -nu)
+}
+
+# What follows any of these must still be checked
+
+# lint-skip-start (fixtures)
+testLintFollowsQuoting() {
+    local text lines
+    for text in $'cat << EOF\nDon\'t panic\nEOF' $'cat << \'E F\'\nDon\'t "$(\nE F' $'cat <<- EOF\n\tDon\'t\n\tEOF' \
+                $'cat << A << \\B\nDon\'t\nA\nIt\'s ${\nB' $'local s=$\'it\\\'s\'\n:\n:' $'echo "# lint-skip-start"\n:\n:' \
+                $'echo "${1//\'"\'/x}"\n:\n:' $'echo "${1:-\'}\'}"\n:\n:' $'echo "a\nit\'s\nb"' $'echo $(( 1 << 2 ))\n:\n:' \
+                $'echo "${ case x in x) echo "it\'s" ;; esac; }"\n:\n:' $'[[ $1 =~ (\'|\\") ]]\n:\n:' $'echo "`echo "it\'s"`" # lint-ok\n:\n:' \
+                $'a[n<<1]=5\n:\n:' $'if((x<<2)); then # lint-ok\n:\nfi' $'x=$[1<<2]\n:\n:' \
+                $'cat <<EOF | gawk \'{\n  print "it" }\'\nDon\'t }\nEOF' $'cat <<EOF \\\n    > x\nDon\'t\nEOF' \
+                $'echo "`echo \\"it\'s\\"`" # lint-ok\n:\n:' $'x=${ git log --grep case; }\n:\n:' \
+                $'x="$(git log --grep case)" # lint-ok\n:\n:' $'x="$(cat <<EOF # lint-ok\nDon\'t\nEOF\n)"'; do
+        text=$'myFunc() {\n'"${text}"$'\n}\nnext() {\n    [ -f x ]\n}'
+        [[ ${text} == *$'=~ (\'|'* ]] && text="${text/"('|"/"('|'|"}"
+        bash -n <<< "${text}" || fail "not valid: ${text}"
+        _findingLines "${text}" lines
+        assertEqual "${ grep -nF '[ -f x ]' <<< "${text}" | cut -d: -f1 | { read -r n; echo "$(( n + 1 )) "; }; }" "${lines}" "for: ${text}"
+    done
+}
+
+# Whatever is in an empty file, it is not what is in the one before
+
+testLintEmptyFile() {
+    rm -f "${lintTestRoot}"/lib/*.sh
+    _writeLintFixture "a.sh" 'myFunc() { [ -f x ]; }' > /dev/null
+    : > "${lintTestRoot}/lib/b.sh"
+    assertContains '1 issue found' "${ stripAnsi "${ runLint "${lintTestProject}" 2>&1; }"; }"
+    rm -f "${lintTestRoot}"/lib/*.sh
+    echo 'set -e' > "${lintTestRoot}/lib/a.sh"
+    runLint --fix "${lintTestProject}" > /dev/null 2>&1 || fail "a file may be empty once fixed"
+    assertEqual 'a.sh' "${ ls "${lintTestRoot}/lib"; }"
+}
+
+testLintIgnoresText() {
+    local text lines
+    for text in $'cat << \'EOF\'\n<p>Total: $total (see [ 1 ]) `x` >y</p>\n    count=5\n}\nEOF\n' '[[ $1 =~ ^(a|(b))$ ]]' \
+                '(( (1+(2)) > 1 ))' '(( $# < 3 && 1<2 )) # was: [ $foo ] >x' 'echo "a >b [ c ] ((d))"' '[[ $1 == [[:blank:]] ]]' \
+                'echo ${1//>/<} ${#1}' 'echo $$ && ls >& /dev/null && ls >| /dev/null' '[[ ${map[a[0]]} == b ]]'; do
+        _findingLines $'myFunc() {\n    '"${text}"$'\n}' lines
+        assertEqual '' "${lines}" "for: ${text}"
+    done
+}
+
+testLintDetectsAfterBlock() {
+    local lines
+    _findingLines $'myFunc() {\n    [[ -n $1 ]] && {\n        echo set\n    }\n    leaked=5\n}' lines
+    assertEqual '6 ' "${lines}"
+    _findingLines $'myFunc() {\n    local x\n    x="${ echo "\n    }"; }"\n    leaked=5\n}' lines
+    assertEqual '6 ' "${lines}"
+}
+
+testLintDetectsUnclosedSkip() {
+    local lines
+    _findingLines $'one() { :; }\n# lint-skip-start\nmyFunc() { [ -f x ]; }' lines
+    assertEqual '3 ' "${lines}"
+}
+
+# Only the code may change, not text on the same line
+
+testLintFixesOnlyCode() {
+    local file before after i
+    local cases=(
+        'for((i=0;i<3;i++)); do if((i)); then ls; fi; done'                'for(( i=0;i<3;i++ )); do if(( i )); then ls; fi; done'
+        $'echo $line | gawk \'{ print $NF }\''                            $'echo ${line} | gawk \'{ print $NF }\''
+        'ls >/dev/null || fail "expected <name>=<value>, e.g. a->b"'       'ls > /dev/null || fail "expected <name>=<value>, e.g. a->b"'
+        '((1>0)) && [[ $1 =~ ^(a|(b))$ ]]'                                 '(( 1>0 )) && [[ $1 =~ ^(a|(b))$ ]]'
+        '[[ ${x} ]] && echo "[[ ${x} ]] ${2}"'                             '[[ -n ${x} ]] && echo "[[ ${x} ]] $2"'
+        'readarray -t x < <(echo "readarray")'                             'mapfile -t x < <(echo "readarray")'
+        $'echo "$(ls "$1")" \'$(ls)\' `ls`'                               $'echo "${ ls "$1"; }" \'$(ls)\' ${ ls; }'
+        'ls &>>x 2>>"${y}" <<<z'                                           'ls &>> x 2>> "${y}" <<< z'
+        'local foo="${ ls "a b"; }" # local foo="${ ls; }"'                'local foo; foo=${ ls "a b"; } # local foo="${ ls; }"'
+        'local foo="${ ls; } ${ ls; }" || fail'                            'local foo; foo="${ ls; } ${ ls; }" || fail'
+        $'cat << EOF\n$(ls) ${1} $foo \\$foo it\'s >x\nEOF'                $'cat << EOF\n${ ls; } $1 ${foo} \\$foo it\'s >x\nEOF'
+    )
+    for (( i = 0; i < ${#cases[@]}; i += 2 )); do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        file="${ _writeLintFixture "fix.sh" $'myFunc() {\n'"${cases[i]}"$'\n}'; }"
+        chmod 700 "${file}"
+        runLint --fix "${lintTestProject}" > /dev/null 2>&1
+        readFile "${file}" after
+        assertEqual $'#!/usr/bin/env bash\nmyFunc() {\n'"${cases[i + 1]}"$'\n}' "${after}" "fixing: ${cases[i]}"
+        [[ -x ${file} ]] || fail "the file's permissions must be kept"
+    done
+}
+
+testLintKeepsWhatIsNotSafeToFix() {
+    local text file after output
+    for text in 'local -r host="${ echo x; }"' 'local first="${ echo 1; }" second=2' 'local -n fooRef=${ echo x; }' \
+                'local name="${ echo "${name}"; }"' $'true &&\n    local x=${ ls; }' $'local x=${ ls\n}' 'set -e; echo hi' \
+                $'false &&\n    set -e' 'local x; x="$(cd /; ls)"' $'local x; x=$(\nls)' 'local x; x="$(for f in 1 2; do ls; done)"'; do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        text=$'#!/usr/bin/env bash\nmyFunc() {\n'"${text}"$'\n}'
+        file="${ _writeLintFixture "keep.sh" ''; }"
+        echo "${text}" > "${file}"
+        output="${ stripAnsi "${ runLint "${lintTestProject}" 2>&1; }"; }"
+        assertContains '1 issue found' "${output}" "must be found: ${text}"
+        assertContains 'hand editing' "${output}" "must not be offered: ${text}"
+        runLint --fix "${lintTestProject}" > /dev/null 2>&1
+        readFile "${file}" after
+        assertEqual "${text}" "${after}" "must be left as it is"
+    done
+}
+# lint-skip-end
 
 source rayvn.up 'rayvn/core' 'rayvn/lint' 'rayvn/test'
 main "$@"

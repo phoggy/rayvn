@@ -67,22 +67,22 @@ assertEnvPreconditions() {
 
 _assertFunctionIsNotDefined() {
     local name="$1"
-    [[ ${ declare -f "${name}" 2> /dev/null; } ]] && _failed "${name} is set: ${ declare -f ${name}; }"
+    [[ -n ${ declare -f "${name}" 2> /dev/null; } ]] && _failed "${name} is set: ${ declare -f ${name}; }"
 }
 
 _assertFunctionIsDefined() {
     local name="$1"
-    [[ ! ${ declare -f "${name}" 2> /dev/null; } ]] && _failed "${name} not set"
+    [[ -z ${ declare -f "${name}" 2> /dev/null; } ]] && _failed "${name} not set"
 }
 
 _assertVarIsDefined() {
     local name="$1"
-    [[ ! ${ declare -p "${name}" 2> /dev/null; } ]] && _failed "${name} not set"
+    [[ -z ${ declare -p "${name}" 2> /dev/null; } ]] && _failed "${name} not set"
 }
 
 _assertVarIsNotDefined() {
     local name="$1"
-    [[ ${ declare -p "${name}" 2> /dev/null; } ]] && _failed "${name} is set"
+    [[ -n ${ declare -p "${name}" 2> /dev/null; } ]] && _failed "${name} is set"
 }
 
 _assertFileDoesNotExist() {

@@ -167,7 +167,7 @@ getBrewDependencies() {
                 local varName="${name}"        # e.g. "mrldPkg"
                 local projName="${varName%Pkg}" # e.g. "mrld"
                 local formula
-                if [[ ${nixPkgTapOverrides[${varName}]+defined} ]]; then
+                if [[ -n ${nixPkgTapOverrides[${varName}]+defined} ]]; then
                     formula="${nixPkgTapOverrides[${varName}]}"
                 else
                     formula="${rayvnBrewTap}/${projName}"

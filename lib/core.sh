@@ -1979,7 +1979,7 @@ _init_rayvn_core() {
 
     # Open a pre-allocated fd for terminal I/O to avoid per-write open/close overhead
 
-    exec {ttyFd}<>"${terminal}"
+    exec {ttyFd}<> "${terminal}"
     declare -gr ttyFd
 
     # The terminal itself, for prompts (see withTerminal in 'rayvn/terminal') and its modes, which are needed even when
@@ -2356,7 +2356,7 @@ _existingPath() {
     else
         [[ -f ${file} ]] || fail "not a file:" path "${file}"
     fi
-    REPLY="${ realpath "${file}" 2>/dev/null || fail; }"
+    REPLY="${ realpath "${file}" 2> /dev/null || fail; }"
 }
 
 # Sets REPLY to a number of random hex digits. Args: count

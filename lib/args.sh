@@ -1233,7 +1233,7 @@ _genZshCompletionArm() {
     for (( i = 0; i < nTyped; i++ )); do
         type="${argsArgumentTypes_[i]}"
         local values="${type%|...}"; values="${values//|/ }" # an enum's words; for suggested values, without the ...
-        posName="${docPosNames_[i]:-arg$((i+1))}"
+        posName="${docPosNames_[i]:-arg$(( i+1 ))}"
         action=''
         case "${type}" in
             *'|'*) action="(${values})" ;;
@@ -1248,7 +1248,7 @@ _genZshCompletionArm() {
                 fi
                 ;;
         esac
-        specLines_+=("${armIndent}'$((i+1)):${posName}:${action}'")
+        specLines_+=("${armIndent}'$(( i+1 )):${posName}:${action}'")
     done
 
     if (( hasWildcard )); then
