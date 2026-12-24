@@ -97,8 +97,10 @@ cursorPosition() {
 
     # Parse ESC[row;colR
 
-    [[ ${response} =~ ${_cursorParsePattern} ]] ||
+    if ! [[ ${response} =~ ${_cursorParsePattern} ]]; then
+        _restoreTerminalModes # a prompt's, since fail may end only a subshell
         fail "this terminal did not say where its cursor is, which is needed to ask for input"
+    fi
     rowVarRef=${BASH_REMATCH[1]}
     colVarRef=${BASH_REMATCH[2]}
 }

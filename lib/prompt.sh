@@ -496,6 +496,10 @@ _prompt() {
 
 _runPrompt() {
     {
+        # Hide what is typed from before the prompt is shown. Changing the modes later leaves a moment when it is not, and
+        # a long one if the terminal is slow to take output, since GNU's stty waits for that
+
+        (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
         _preparePrompt
         _executePrompt
     } >&${ttyFd}
@@ -645,7 +649,6 @@ _executePrompt() {
     local key gotKey # local, or a caller's own key would be overwritten
     _promptStopped= # see _readPromptKey
     SECONDS=0 # Reset seconds counter
-    (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
 
     while true; do
         _readPromptKey key 0.1 && gotKey=1 || gotKey=0

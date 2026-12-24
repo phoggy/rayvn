@@ -14,6 +14,7 @@ main() {
     testInterruptedPromptRestoresTerminal
     testPromptHonorsCallersTraps
     testOnlyOurSubshellIsEnded
+    testTypingIsHiddenFromTheStart
     testPromptOnSilentTerminal
     testPromptWithoutTerminal
     testPromptWithoutSessionDir
@@ -240,6 +241,41 @@ testBackgroundExitIsNotStopped() {
         "set -m; bash ask.sh quiet < /dev/null & wait %1; jobs -s; kill -9 %1 2> /dev/null; set +m" ''; }"
     assertFile "${dir}/exited"
     [[ ${output} != *Stopped* ]] || fail "stopped: ${output}"
+}
+
+# What is typed as a prompt for a secret appears must be hidden: a key every few milliseconds, from when the prompt asks
+# where the cursor is, which it does once its text is shown
+
+testTypingIsHiddenFromTheStart() {
+    local dir; dir="${ makeTempDir; }"
+    writeAskScript "${dir}"
+    # lint-skip-start (an expect script)
+    cat > "${dir}/early.exp" <<'EOF'
+cd [lindex $argv 0]
+set timeout 20
+spawn -noecho env -u rayvnTest_NonInteractive bash ask.sh secret
+expect {
+    -ex "\033\[6n" {}
+    timeout { puts "no prompt"; exit 1 }
+}
+send "\033\[10;1R"
+set timeout 0
+for {set i 0} {$i < 40} {incr i} {
+    after 3
+    send "Z"
+    expect {
+        -re {.+} {}
+        timeout {}
+    }
+}
+set timeout 20
+send "\r"
+expect eof
+EOF
+    # lint-skip-end
+    local output; output="${ expect "${dir}/early.exp" "${dir}" 2>&1; }"
+    assertInFile 'ZZZZ' "${dir}/answer"
+    [[ ${output} != *Z* ]] || fail "what is typed must be hidden: ${output}"
 }
 
 # Ctrl-c must stop a program run from a rayvn shell, and leave the shell, and rayvn, running. The marks are written in
