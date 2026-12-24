@@ -8,6 +8,9 @@ main() {
     testRunsLimitedAtOnce
     testSlotCount
     testExcludedByName
+    testNameWithoutTests
+    testResultsShown
+    testAssertionsFail
 
     return 0
 }
@@ -74,6 +77,90 @@ testExcludedByName() {
     assertNotEqual 0 $? "${output}"
     assertContains "unknown option: --two" "${output}"
     [[ ! -e "${dir}/ran" ]] || fail "no test must run: ${output}"
+}
+
+# A mistyped name must not seem to pass, by running nothing, nor may others then run
+
+testNameWithoutTests() {
+    local dir args output; dir="${ makeTempDir; }"
+    _writeDemoProject "${dir}" one "echo ran > '${dir}/ran'" two "echo ran > '${dir}/ran'"
+    for args in 'demo three' 'demo one three' 'three demo'; do
+        output="${ _runDemoTests "${dir}" ${args}; }"
+        assertNotEqual 0 $? "${args}: ${output}"
+        assertContains "matches three" "${ stripAnsi "${output}"; }" "${args}"
+        [[ ! -e ${dir}/ran ]] || fail "no test must run: ${args}"
+    done
+    output="${ _runDemoTests "${dir}" demo one tw; }"
+    assertEqual 0 $? "${output}"
+}
+
+# A test that skips itself is shown as skipped, one that cannot run says why, and only one that was stopped as timed out
+
+testResultsShown() {
+    local dir output; dir="${ makeTempDir; }"
+    _writeDemoProject "${dir}" skips 'echo "Skipping: no tool"; exit ${rayvnTest_SkipStatus:-0}'
+    output="${ _runDemoTests "${dir}" demo; }"
+    assertEqual 0 $? "${output}"
+    assertContains 'skipped, no tool' "${output}"
+    [[ ${output} != *"${ stripAnsi "${successCheckMark}"; }"* ]] || fail "must not seem to pass: ${output}"
+
+    _writeDemoProject "${dir}" exits124 'exit 124' exits77 'exit 77' notrun 'exit 0' passes 'exit 0'
+    chmod -x "${dir}/demo/test/test-notrun.sh"
+    output="${ _runDemoTests "${dir}" demo; }"
+    assertNotEqual 0 $? "${output}"
+    [[ ${output} != *'timed out'* ]] || fail "none timed out: ${output}"
+    assertEqual 3 "${ grep -c "${ stripAnsi "${errorCrossMark}"; }" <<< "${ stripAnsi "${output}"; }"; }" "${output}"
+    assertInFile 'is not executable' "${dir}/home/.config/rayvn/tests/demo-notrun.log"
+
+    _writeDemoProject "${dir}" hangs 'sleep 60'
+    output="${ HOME="${dir}/home" bash -c '
+        source rayvn.up "rayvn/test-harness"
+        _addRayvnProject demo "$1"
+        projects=(demo) matches=(hangs)
+        executeTests projects matches 0 0 0' run-demo "${dir}/demo" 2>&1; }"
+    assertNotEqual 0 $? "${output}"
+    assertContains 'timed out' "${output}"
+}
+
+# These once passed for a file that is not there, a value that is not a number, and one that differs in its spaces
+
+testAssertionsFail() {
+    local file args; file="${ makeTempFile; }"
+    echo abc > "${file}"
+    local -A map=([key]='a  *')
+    assertNotInFile z "${file}"
+    assertInRange -1 -2 0
+    assertHashValue map key 'a  *'
+    ( assertNotInFile b "${file}" ) &> /dev/null && fail "it is in the file"
+    ( assertNotInFile z "${file}.none" ) &> /dev/null && fail "there is no such file"
+    ( assertNotInFile '\(' "${file}" ) &> /dev/null && fail "the pattern is not valid"
+    ( assertHashValue map key 'a *' ) &> /dev/null && fail "the value differs"
+    for args in '' x 11 -1; do
+        ( assertInRange "${args}" 0 10 ) &> /dev/null && fail "not in the range: '${args}'"
+    done
+    return 0
+}
+
+# Args: dir [testName command]...
+
+_writeDemoProject() {
+    local dir="$1/demo"; shift
+    mkdir -p "${dir}/test" "${dir}/bin" "${dir%/*}/home"
+    printf "projectName='demo'\n" > "${dir}/rayvn.pkg"
+    printf '#!/usr/bin/env bash\n' > "${dir}/bin/demo"
+    chmod +x "${dir}/bin/demo"
+    while (( $# )); do
+        printf '%s\n' '#!/usr/bin/env bash' "$2" > "${dir}/test/test-$1.sh"
+        chmod +x "${dir}/test/test-$1.sh"
+        shift 2
+    done
+}
+
+# Args: dir [arg...]
+
+_runDemoTests() {
+    local dir="$1"; shift
+    HOME="${dir}/home" PATH="${dir}/demo/bin:${PATH}" rayvn test "$@" 2>&1
 }
 
 source rayvn.up 'rayvn/test' 'rayvn/test-harness'

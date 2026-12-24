@@ -43,6 +43,7 @@ runIndex() {
     # Check for changed functions and update hashes
     if (( _idxDoHash )); then
         _checkAndUpdateHashes "${libFiles[@]}"
+        _keepStoredHashes "${_idxStaleDocs[@]}"
         _saveHashes
     fi
 }
@@ -605,7 +606,7 @@ findDependencies() {
             awk) awkOccurrences+=("${file}:${lineNum}") ;;
             sed) sedOccurrences+=("${file}:${lineNum}") ;;
             *)
-                [[ ${seenWords[${word}]+defined} ]] && continue
+                [[ -n ${seenWords[${word}]+defined} ]] && continue
                 seenWords[${word}]=1
                 candidates+=("${word}") ;;
         esac
@@ -691,8 +692,8 @@ findDependencies() {
         local -A missingFor=()
         for binN in "${confirmedBins[@]}"; do
             nixN="${binToNixPkg[${binN}]}"
-            [[ ${existingPkgs[${nixN}]+defined} ]] && continue
-            [[ ${missingFor[${nixN}]+defined} ]] || missingPkgs+=("${nixN}")
+            [[ -n ${existingPkgs[${nixN}]+defined} ]] && continue
+            [[ -n ${missingFor[${nixN}]+defined} ]] || missingPkgs+=("${nixN}")
             missingFor["${nixN}"]+="${missingFor[${nixN}]:+, }${binN}"
         done
 
@@ -1081,13 +1082,7 @@ _extractFunctions() {
                 continue
             fi
             # Skip single-line stub functions (no-op body per spec)
-            if [[ "${line}" =~ \}[[:space:]]*$ ]]; then
-                local stubBody="${line#*\{}"; stubBody="${stubBody%\}*}"; stubBody="${stubBody//[[:space:]]/}"
-                if [[ "${stubBody}" =~ ^(:;?|return[[:digit:]]*;?)?$ ]]; then
-                    functionDoc=''
-                    continue
-                fi
-            fi
+            _isOneLineStub "${line}" && { functionDoc=''; continue; }
             inPreamble=0
             if [[ -n "${prevFunctionName}" ]]; then
                 _outputFunction "${prevFunctionName}" "${prevFunctionDoc}" "${projectName}" "${libraryName}"
@@ -1139,6 +1134,15 @@ _extractFunctions() {
     fi
 }
 
+# Returns 0 if a line is a whole function that does nothing, e.g. name() { :; }. Args: line
+
+_isOneLineStub() {
+    [[ $1 =~ \}[[:space:]]*$ ]] || return 1
+    local body="${1#*\{}"
+    body="${body%\}*}"
+    [[ ${body//[[:space:]]/} =~ ^(:;?|return[[:digit:]]*;?)?$ ]]
+}
+
 # Extract functions in compact format (one line per function)
 _extractFunctionsCompact() {
     local libFile="$1"
@@ -1157,6 +1161,7 @@ _extractFunctionsCompact() {
                 functionDoc=''
                 continue
             fi
+            _isOneLineStub "${line}" && { functionDoc=''; continue; }
             if [[ -n "${prevFunctionName}" ]]; then
                 local briefDesc; briefDesc=${ _extractMeaningfulDescription "${prevFunctionDoc}" "${prevFunctionName}"; }
                 echo "${prevFunctionName} - ${qualifiedName} - ${briefDesc}"
@@ -2422,6 +2427,29 @@ _saveHashes() {
     } | sort > "${_idxHashFile}"
 }
 
+# Keeps the stored hashes of functions, so that they are still reported, e.g. as having stale docs, until their docs are
+# changed or updated. Args: key...
+
+_keepStoredHashes() {
+    local key
+    for key in "$@"; do
+        if [[ -v _idxStoredHashes["${key}:body"] ]]; then
+            _idxCurrentHashes["${key}:body"]="${_idxStoredHashes[${key}:body]}"
+            _idxCurrentHashes["${key}:doc"]="${_idxStoredHashes[${key}:doc]}"
+        fi
+    done
+}
+
+# Sets an array to the indexes of the lines of a file, as mapfile reads it, that can end a function: those that are only
+# a }, but not in a heredoc or a string. Args: file resultRef
+
+_findFunctionEnds() {
+    local -n functionEndsRef_=$2
+    require 'rayvn/lint'
+    mapfile -t functionEndsRef_ < <(gawk "${_lintScanner}${_lintFunctionEndsScript}" "$1")
+    functionEndsRef_=("${functionEndsRef_[@]/%/-1}") # line numbers start at 1
+}
+
 # Extract public function bodies and doc blocks from a library file. Populates
 # _idxCurrentHashes with :body and :doc hashes, and appends to _idxChangedFunctions,
 # _idxMissingDocs, and _idxStaleDocs as appropriate.
@@ -2438,7 +2466,9 @@ _hashLibFile() {
     # Collect each public function's key, body, doc and whether it is documented, then hash them all at once
 
     local -a keys=() hasDocs=() strings=() hashes=()
-    local i j k m functionName body doc key bodyHash docHash hasDoc
+    local -a functionEnds=()
+    _findFunctionEnds "${libFile}" functionEnds
+    local i j k m end functionName body doc key bodyHash docHash hasDoc
     for (( i=0; i < ${#fileLines[@]}; i++ )); do
         local line="${fileLines[${i}]}"
         if [[ "${line}" =~ ^([a-zA-Z_][a-zA-Z0-9_]*)[[:space:]]*\(\)[[:space:]]*\{ ]]; then
@@ -2450,10 +2480,11 @@ _hashLibFile() {
             if [[ "${line}" =~ \}[[:space:]]*$ ]]; then
                 : # single-line function — body is just the declaration line
             else
-                for (( j=i+1; j < ${#fileLines[@]}; j++ )); do
-                    local bodyLine="${fileLines[${j}]}"
-                    body+="${bodyLine}"$'\n'
-                    [[ "${bodyLine}" == "}" ]] && break
+                for end in "${functionEnds[@]}" ${#fileLines[@]}-1; do
+                    (( end > i )) && break
+                done
+                for (( j=i+1; j <= end; j++ )); do
+                    body+="${fileLines[${j}]}"$'\n'
                 done
             fi
 
@@ -2736,7 +2767,7 @@ _findDepsIsExternal() {
     [[ "${word}" =~ ^[A-Z] ]] && return 1  # shell commands don't start with uppercase (filters Ruby class refs etc.)
 
     # Skip known rayvn/project functions
-    [[ ${functionsRef_["${word}"]+defined} ]] && return 1
+    [[ -n ${functionsRef_["${word}"]+defined} ]] && return 1
 
     # Skip the project binary itself (self-reference)
     [[ "${word}" == "${projectName}" ]] && return 1

@@ -19,7 +19,11 @@
 assertNotInFile() {
     local match="$1"
     local file="$2"
-    ! grep -qe "${match}" "${file}" || fail "'${match}' found in file" path "${file}"
+    local status=0
+    assertFile "${file}"
+    grep -qe "${match}" "${file}" || status=$?
+    (( status == 0 )) && fail "'${match}' found in file" path "${file}"
+    (( status == 1 )) || fail "could not search for '${match}' in file" path "${file}"
 }
 
 # ◇ Fail if a grep pattern is not found in a file.
@@ -151,6 +155,7 @@ assertInRange() {
     local min="$2"
     local max="$3"
     local msg="${4:-"assertInRange: ${value} not in ${min}..${max}"}"
+    [[ ${value} =~ ^[-+]?[0-9]+$ ]] || fail "${msg}"
     (( value >= min && value <= max )) || fail "${msg}"
 }
 
@@ -203,7 +208,7 @@ assertInPath() {
 
 assertFunctionIsNotDefined() {
     local name="$1"
-    [[ ${ declare -f "${name}" 2> /dev/null; } ]] && fail "${name} is defined: ${ declare -f ${name}; }" || true
+    [[ -n ${ declare -f "${name}" 2> /dev/null; } ]] && fail "${name} is defined: ${ declare -f ${name}; }" || true
 }
 
 # ◇ Fail if a variable with the given name is currently defined.
@@ -224,7 +229,7 @@ assertVarIsNotDefined() {
 
 assertFunctionIsDefined() {
     local name="$1"
-    [[ ${ declare -f "${name}" 2> /dev/null; } ]] || fail "${name} is not defined"
+    [[ -n ${ declare -f "${name}" 2> /dev/null; } ]] || fail "${name} is not defined"
 }
 
 # ◇ Fail if a variable with the given name is not currently defined.
@@ -385,7 +390,8 @@ assertHashValue() {
     local expectedValue_="$3"
     assertHashKeyIsDefined "${varName_}" "${keyName_}"
 
-    local actualValue_; actualValue_=${ eval echo \$"{${varName_}[${keyName_}]}"; } # complexity required to use variables for var and key
+    local -n mapRef_=${varName_}
+    local actualValue_="${mapRef_[${keyName_}]}"
     [[ ${actualValue_} == "${expectedValue_}" ]] || fail "${varName_}[${keyName_}]=${actualValue_}, expected '${expectedValue_}"
 }
 

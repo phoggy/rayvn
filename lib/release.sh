@@ -262,8 +262,8 @@ _linuxTestFailure() {
     return 0
 }
 
-# Shows a warning if the local Linux test skipped itself (as it may when the tests workflow covers Linux), since it
-# still shows as passed.
+# Shows a warning if the local Linux test skipped itself (as it may when the tests workflow covers Linux), since a
+# release goes on without it.
 
 _noteSkippedLinuxTest() {
     local log="${_testLogDir}/rayvn-linux.log"

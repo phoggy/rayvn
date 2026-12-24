@@ -14,20 +14,24 @@ skipLinuxTest() {
         echo "Failed: the Linux tests must run for a release: $1"
         exit 1
     fi
+    skipHere "$1"
+}
+
+# Exits with the status that tells 'rayvn test' (if it is what runs this) that the test was skipped, not passed
+
+skipHere() {
     echo "Skipping: $1"
-    exit 0
+    exit ${rayvnTest_SkipStatus:-0}
 }
 
 # Skip if already running inside a container
 if [[ -f /.dockerenv ]]; then
-    echo "Skipping: already running inside a container"
-    exit 0
+    skipHere "already running inside a container"
 fi
 
 # Skip if running under nix (Docker can't mount nix store paths on macOS); a release has run it outside nix first
 if [[ -n ${IN_NIX_SHELL} ]]; then
-    echo "Skipping: Docker cannot mount nix store paths"
-    exit 0
+    skipHere "Docker cannot mount nix store paths"
 fi
 
 # Use the real Docker settings: rayvn test gives us an empty HOME, in which docker finds neither Docker Desktop's daemon

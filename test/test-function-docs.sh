@@ -8,6 +8,7 @@ main() {
     testExtractFunctionDocNone
     testExtractFunctionBody
     testExtractFunctionBodyMultiArg
+    testExtractFunctionBodyWithHeredoc
     testExtractReferencedConstants
     testBuildDocPrompt
     testBuildDocPromptEditsCurrentDoc
@@ -114,6 +115,13 @@ testExtractFunctionBodyMultiArg() {
     assertContains 'local a' "${body}" "extracts local vars"
     assertContains 'local b' "${body}" "extracts second local"
 
+    rm -f "${file}"
+}
+
+testExtractFunctionBodyWithHeredoc() {
+    local file; file=${ _writeFunctionDocsFixture $'aFunc() {\n    cat << EOF\n{\n}\nEOF\n    echo tail\n}\n\none() { :; }\n\ntwo() {\n    :\n}'; }
+    assertContains 'echo tail' "${ _extractFunctionBody "${file}" aFunc; }" "the body goes on after a } in a heredoc"
+    assertEqual 'one() { :; }' "${ _extractFunctionBody "${file}" one; }"
     rm -f "${file}"
 }
 

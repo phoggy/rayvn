@@ -55,7 +55,14 @@ PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/test-harness'
 _init_rayvn_test-harness() {
     require 'rayvn/terminal'
 
-    declare -gri _testTimedOutStatus=124 # see _withTestTimeLimit
+
+    # Results of a test that are not exit statuses, so above any of those, and the status a test exits with to say that it
+    # skipped itself (see _writeTestResult)
+
+    declare -gri _testTimedOut=1000
+    declare -gri _testSkippedItself=1001
+    declare -gri _testSkipStatus=77
+    declare -g _testWasStopped=0 # see _withTestTimeLimit
     declare -g _testPadding
     declare -g _maxProjectNameLength
     declare -g _testDisplayEndRow
@@ -112,11 +119,9 @@ _executeTests() {
     local -A buildTaskIdx=()
 
     if (( _testNix )); then
-        if ! command -v nix > /dev/null 2>&1; then
-            show warning "nix is not installed"
-            return 0
-        fi
+        command -v nix > /dev/null 2>&1 || fail "nix is not installed, so no test was run"
         _collectBuildTasks buildTaskIdx
+        (( ${#_taskTypes[@]} )) || fail "No flake.nix in ${_testProjects[*]}, so no test was run"
         _collectNixTasks buildTaskIdx
     elif (( _testAll )); then
         if [[ -z ${IN_NIX_SHELL} ]]; then
@@ -134,6 +139,8 @@ _executeTests() {
         _collectLocalTasks
     fi
 
+    _assertNamesMatchTests
+
     _computeResultColumn
     local taskCount=${#_taskTypes[@]}
     (( taskCount == 0 )) && return 0
@@ -142,6 +149,19 @@ _executeTests() {
     _promptFailedLogs "${taskCount}" || return 1
     _promptMissingTools "${taskCount}"
     return 0
+}
+
+# Fails if a name to include matches no test, e.g. a mistyped one, since a run of no tests would seem to pass
+
+_assertNamesMatchTests() {
+    local arg name
+    for arg in "${_testMatchArgs[@]}"; do
+        [[ ${arg} == -* ]] && continue
+        for name in "${_taskNames[@]}"; do
+            [[ -n ${name} && ${name} =~ ${arg} ]] && continue 2
+        done
+        fail "No project, or test in ${_testProjects[*]}, matches" bold literal "${arg}"
+    done
 }
 
 _collectLocalTasks() {
@@ -395,7 +415,7 @@ _runAllTasksParallel() {
                         [[ -v startedTasks[${j}] ]] && continue
                         (( _taskBlocker[j] == i )) || continue
                         if [[ ${_taskTypes[${i}]} == 'build' ]] && (( result != 0 )); then
-                            echo "1" > "${_testResultDir}/result-${j}.txt"
+                            _writeResult 1 "${_testResultDir}/result-${j}.txt"
                             completedTasks[${j}]=1
                         else
                             _startTask ${j}
@@ -465,6 +485,8 @@ _runAllTasksParallel() {
                 spinnerId="${taskSpinnerIds[${i}]}"
                 if (( result == 0 )); then
                     removeSpinner spinnerId "${successCheckMark}" false 0
+                elif (( result == _testSkippedItself )); then
+                    removeSpinner spinnerId "${ show warning '⨯'; }" false 0
                 else
                     removeSpinner spinnerId "${errorCrossMark}" false 0
                 fi
@@ -481,7 +503,7 @@ _runAllTasksParallel() {
                         unset "taskBlockedSpinnerIds[${j}]"
                     fi
                     if [[ ${_taskTypes[${i}]} == 'build' ]] && (( result != 0 )); then
-                        echo "1" > "${_testResultDir}/result-${j}.txt"
+                        _writeResult 1 "${_testResultDir}/result-${j}.txt"
                         completedTasks[${j}]=1
                         addSpinner spinnerId star "${taskSpinnerRows[${j}]}" "$(( _testResultColumn + 2 ))"
                         removeSpinner spinnerId "${errorCrossMark}" false 0
@@ -505,6 +527,11 @@ _runAllTasksParallel() {
 
     cursorTo "${endRow}" 1
     _testDisplayEndRow=
+
+    for (( i=0; i < taskCount; i++ )); do # the lines above have no room to say why
+        _readTaskResult ${i} result && (( result == _testSkippedItself )) || continue
+        show nl bold literal "${_taskProjects[${i}]}" "test" primary literal "${_taskNames[${i}]}" dim "${ _testSkipReason ${i}; }"
+    done
 }
 
 _startTask() {
@@ -537,11 +564,12 @@ _startLocalTask() {
         (
             _spinnerCloseInheritedFds
             _withTestSlot _withTestTimeLimit _executeTestFile "${testFile}" "${exports[@]}" &> "${logFile}"
-            echo $? > "${resultFile}"
+            _writeTestResult $? "${resultFile}" "${logFile}"
         ) &
         _taskPids+=($!)
     else
-        echo "1" > "${resultFile}"
+        echo "🔺 Not run: ${testFile} is not executable (chmod +x)." > "${logFile}"
+        _writeResult 1 "${resultFile}"
     fi
 }
 
@@ -550,7 +578,7 @@ _promptFailedLogs() {
     local failedLogNames=() result i
     for (( i=0; i < taskCount; i++ )); do
         [[ -z ${_taskLogFileNames[${i}]} ]] && continue
-        if _readTaskResult "${i}" result && [[ ${result} != "0" ]]; then
+        if _readTaskResult "${i}" result && (( result != 0 && result != _testSkippedItself )); then
             failedLogNames+=("${_taskLogFileNames[${i}]}")
         fi
     done
@@ -609,7 +637,7 @@ _startBuildTask() {
     (
         _spinnerCloseInheritedFds
         nix build --no-warn-dirty --no-link "${projectRoot}" &> "${logFile}"
-        echo $? > "${resultFile}"
+        _writeResult $? "${resultFile}"
     ) &
     _taskPids+=($!)
 }
@@ -656,15 +684,16 @@ _startNixTask() {
         _testHomeEnv homeEnv
         (
             _spinnerCloseInheritedFds
-            _withTestSlot _withTestTimeLimit executeClean rayvnTest_NonInteractive=1 \
+            _withTestSlot _withTestTimeLimit executeClean rayvnTest_NonInteractive=1 rayvnTest_SkipStatus=${_testSkipStatus} \
                 nix develop --no-warn-dirty "${projectRoot}" \
                 --command env "${homeEnv[@]}" "${BASH}" --noprofile --norc "${nixTestFile}" "${debugArgs[@]}" \
                 &> "${logFile}"
-            echo $? > "${resultFile}"
+            _writeTestResult $? "${resultFile}" "${logFile}"
         ) &
         _taskPids+=($!)
     else
-        echo "1" > "${resultFile}"
+        echo "🔺 Not run: ${testFile} is not executable (chmod +x)." > "${logFile}"
+        _writeResult 1 "${resultFile}"
     fi
 }
 
@@ -680,6 +709,25 @@ _cancelAllTasks() {
     [[ -n ${_testDisplayEndRow} ]] && cursorTo "${_testDisplayEndRow}" 1
     printf '\n' >&${ttyFd}
     cursorShow
+}
+
+# Writes the result of a test: its exit status, or _testTimedOut, or _testSkippedItself if it exited with the status in
+# rayvnTest_SkipStatus and said why on a line that starts with "Skipping: ". Args: status resultFile logFile
+
+_writeTestResult() {
+    local result=$1
+    if (( _testWasStopped )); then
+        result=${_testTimedOut}
+    elif (( result == _testSkipStatus )) && grep -q '^Skipping: ' "$3"; then
+        result=${_testSkippedItself}
+    fi
+    _writeResult ${result} "$2"
+}
+
+# Writes a result file in one step, so that it is never read while still empty. Args: result resultFile
+
+_writeResult() {
+    echo "$1" > "$2.new" && mv "$2.new" "$2"
 }
 
 _readTaskResult() {
@@ -751,6 +799,10 @@ _displayTaskResult() {
     local project="${_taskProjects[${i}]}"
     local result mark
     _readTaskResult ${i} result || result=1
+    if (( result == _testSkippedItself )); then
+        _displaySkippedTask ${i} "${ _testSkipReason ${i}; }"
+        return
+    fi
     (( result == 0 )) && mark="${successCheckMark}" || mark="${errorCrossMark}"
     case ${taskType} in
         local)
@@ -759,7 +811,7 @@ _displayTaskResult() {
             local displayLogFile; displayLogFile=${ tildePath "${logFile}"; }
             if (( result == 0 )); then
                 show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" " ${mark}" dim "log at ${displayLogFile}"
-            elif (( result == _testTimedOutStatus )); then
+            elif (( result == _testTimedOut )); then
                 show bold literal "${project}" "test" primary literal "${taskName}" "${_testPadding}" " ${mark}" \
                      error "timed out" "log at ${displayLogFile}"
             else
@@ -772,7 +824,7 @@ _displayTaskResult() {
             local displayLogFile; displayLogFile=${ tildePath "${logFile}"; }
             if (( result == 0 )); then
                 show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" " ${mark}" dim "log at ${displayLogFile}"
-            elif (( result == _testTimedOutStatus )); then
+            elif (( result == _testTimedOut )); then
                 show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" " ${mark}" \
                      error "timed out" "log at ${displayLogFile}"
             else
@@ -800,7 +852,7 @@ _displaySkippedTask() {
     local taskType="${_taskTypes[${i}]}"
     local taskName="${_taskNames[${i}]}"
     local project="${_taskProjects[${i}]}"
-    local message="${_taskSkipMsgs[${i}]}"
+    local message="${2:-${_taskSkipMsgs[${i}]}}"
     case ${taskType} in
         local)
             _setPadding _testResultColumn $(( -${#taskName} - 6 ))
@@ -811,6 +863,13 @@ _displaySkippedTask() {
             show bold literal "${project}" "test" primary literal "${taskName}" muted "nix" "${_testPadding}" dim warning '⨯' dim "${message}"
             ;;
     esac
+}
+
+# Prints why a test skipped itself. Args: taskIndex
+
+_testSkipReason() {
+    local reason; reason="${ grep -m 1 '^Skipping: ' "${_testLogDir}/${_taskLogFileNames[$1]}"; }"
+    echo "skipped, ${reason#Skipping: }"
 }
 
 _displayNoTestsTask() {
@@ -858,7 +917,7 @@ _withTestSlot() {
 # Runs a test's command, stopping it, with every process it started, if it runs longer than _testTimeoutMinutes, so
 # that a test that hangs (e.g. waiting on a prompt no one sees) fails by name rather than holding up the whole run until
 # something else (e.g. a CI step's own time limit) stops it with no word of which test it was. Says so on stdout (the
-# test's log) and returns _testTimedOutStatus when it stops one; otherwise returns the command's status.
+# test's log), sets _testWasStopped and returns 1 when it stops one; otherwise returns the command's status.
 # Args: command [arg...]
 _withTestTimeLimit() {
     local deadline=$(( EPOCHSECONDS + _testTimeoutMinutes * 60 )) pid status=0
@@ -874,7 +933,8 @@ _withTestTimeLimit() {
             wait "${pid}" 2> /dev/null
             echo
             echo "🔺 Timed out after ${ plural ${_testTimeoutMinutes} minute; }, so it was stopped (see rayvn test --timeout)."
-            return ${_testTimedOutStatus}
+            _testWasStopped=1
+            return 1
         fi
         sleep 1
     done
@@ -929,7 +989,7 @@ _testHomeEnv() {
 _executeTestFile() {
     local testFile="$1"
     shift
-    executeClean rayvnTest_NonInteractive=1 "$@" "${BASH}" --noprofile --norc "${testFile}" "${debugArgs[@]}"
+    executeClean rayvnTest_NonInteractive=1 rayvnTest_SkipStatus=${_testSkipStatus} "$@" "${BASH}" --noprofile --norc "${testFile}" "${debugArgs[@]}"
     testResult=$?
     return ${testResult}
 }

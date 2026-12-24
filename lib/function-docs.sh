@@ -355,20 +355,21 @@ _extractFunctionDoc() {
 _extractFunctionBody() {
     local libFile="$1"
     local funcName="$2"
+    require 'rayvn/index'
 
     local -a fileLines=()
-    while IFS= read -r line; do
-        fileLines+=("${line}")
-    done < "${libFile}"
+    mapfile -t fileLines < "${libFile}"
 
-    local i j
+    local -a functionEnds=()
+    _findFunctionEnds "${libFile}" functionEnds
+    local i end
     for (( i=0; i < ${#fileLines[@]}; i++ )); do
         if [[ "${fileLines[${i}]}" =~ ^${funcName}[[:space:]]*\(\)[[:space:]]*\{ ]]; then
-            echo "${fileLines[${i}]}"
-            for (( j=i+1; j < ${#fileLines[@]}; j++ )); do
-                echo "${fileLines[${j}]}"
-                [[ "${fileLines[${j}]}" == "}" ]] && return 0
+            for end in "${functionEnds[@]}" ${#fileLines[@]}-1; do
+                (( end > i )) && break
             done
+            [[ ${fileLines[${i}]} =~ \}[[:space:]]*$ ]] && end=${i} # on one line
+            printf '%s\n' "${fileLines[@]:${i}:$(( end - i + 1 ))}"
             return 0
         fi
     done
@@ -671,12 +672,7 @@ _saveDocHashes() {
         read -r project library <<< "${updatedFilesRef_[${file}]}"
         _hashLibFile "${file}" "${project}" "${library}"
     done
-    for key in "${unresolved[@]}"; do
-        if [[ -v _idxStoredHashes["${key}:body"] ]]; then
-            _idxCurrentHashes["${key}:body"]="${_idxStoredHashes[${key}:body]}"
-            _idxCurrentHashes["${key}:doc"]="${_idxStoredHashes[${key}:doc]}"
-        fi
-    done
+    _keepStoredHashes "${unresolved[@]}"
     _saveHashes
 }
 

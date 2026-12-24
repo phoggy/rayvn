@@ -300,6 +300,8 @@ All test flags that modify default rayvn behavior use the `rayvnTest_` prefix:
 - `rayvnTest_LinuxCovered` - set by `rayvn release` for a project with a tests workflow
   (`.github/workflows/tests.yml`), whose run the release requires: the local Linux test (in Docker) may then skip itself,
   with a note
+- `rayvnTest_SkipStatus` - set by `rayvn test` to the status with which a test can say that it skipped itself, so that it is
+  not shown as passed: `echo "Skipping: REASON"; exit ${rayvnTest_SkipStatus:-0}`
 - `rayvnTest_NoDisplay` - makes `canOpenUrls` fail, as in an SSH session, so that code for when there is no display
   (and `openUrl` failing) can be tried and tested
 - `rayvnTest_NoRamTemp` - makes `makeSecureTempDir` use a temp directory on disk, as when no RAM-backed storage is

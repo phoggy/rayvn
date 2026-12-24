@@ -32,6 +32,8 @@ main() {
     testSitesIndex
     testLibraryDescriptionStopsAtNotes
     testRunPagesHook
+    testIndexKeepsStaleDocs
+    testCompactIndexSkipsStubs
 }
 
 init() {
@@ -485,5 +487,80 @@ testRunPagesHook() {
     return 0
 }
 
+# Indexing after the body of a documented function changed must not make its doc seem current, also when the change is
+# after a } in a heredoc; only a change of the doc does
+
+testIndexKeepsStaleDocs() {
+    local lib; lib="${ makeTempDir; }/demo/lib/sample.sh"
+    ensureDir "${lib%/*}"
+    _writeSampleLibrary "${lib}"
+    _initIndex --hash-file "${ makeTempFile; }" -o "${ makeTempFile; }" -c "${ makeTempFile; }"
+    _indexSample "${lib}"
+    assertEqual '' "${_idxStaleDocs[*]}"
+
+    gsed -i 's/beta tail/BETA tail/' "${lib}"
+    local i
+    for i in 1 2 3; do
+        _indexSample "${lib}"
+        assertEqual 'demo/sample:beta' "${_idxStaleDocs[*]}" "run ${i}"
+    done
+    gsed -i 's/Writes a config/Writes the config/' "${lib}"
+    _indexSample "${lib}"
+    assertEqual '' "${_idxStaleDocs[*]}" "a changed doc"
+    _indexSample "${lib}"
+    assertEqual '' "${_idxStaleDocs[*]}${_idxChangedFunctions[*]}" "then nothing changed"
+}
+
+# As runIndex does, for one library
+
+_indexSample() {
+    local sampleLib="$1"
+    _initIndex() { :; }
+    _collectLibFiles() { local -n libFilesRef=$1; libFilesRef=("${sampleLib}"); }
+    runIndex > /dev/null
+}
+
+testCompactIndexSkipsStubs() {
+    local lib; lib="${ makeTempDir; }/demo/lib/sample.sh"
+    ensureDir "${lib%/*}"
+    _writeSampleLibrary "${lib}"
+    assertEqual 'alpha beta gamma ' "${ _extractFunctionsCompact "${lib}" demo sample | cut -d' ' -f1 | tr '\n' ' '; }"
+}
+
+_writeSampleLibrary() {
+    cat > "$1" << 'SAMPLE'
+#!/usr/bin/env bash
+
+# Sample library.
+
+# ◇ Prints alpha.
+
+alpha() {
+    echo "$(( 1 << alpha ))" # as with: cat << EOF
+}
+
+# ◇ Writes a config block.
+
+beta() {
+    cat << EOF
+{
+}
+EOF
+    cat <<- 'END-TEXT'
+	{
+}
+	END-TEXT
+    echo "beta tail"
+}
+
+stub() { :; }
+
+# ◇ Prints gamma.
+
+gamma() { echo gamma; }
+SAMPLE
+}
+
+rayvnTest_ModifiableFunctions=1 # see _indexSample
 source rayvn.up 'rayvn/core' 'rayvn/index' 'rayvn/test'
 main "$@"
