@@ -7,6 +7,7 @@ main() {
 
     testRunsLimitedAtOnce
     testSlotCount
+    testExcludedByName
 
     return 0
 }
@@ -52,6 +53,27 @@ testRunsLimitedAtOnce() {
 testSlotCount() {
     local count; count="${ _testSlotCount; }"
     [[ ${count} =~ ^[1-9][0-9]*$ ]] || fail "not a number of tests: ${count}"
+}
+
+# 'rayvn test PROJECT -NAME' runs all but NAME, while a mistyped option is not taken for a name
+
+testExcludedByName() {
+    local dir name output; dir="${ makeTempDir; }"
+    mkdir -p "${dir}/demo/test" "${dir}/demo/bin" "${dir}/home"
+    printf "projectName='demo'\n" > "${dir}/demo/rayvn.pkg"
+    for name in bin/demo test/test-one.sh test/test-two.sh; do
+        printf '%s\n' '#!/usr/bin/env bash' "echo '${name}' >> '${dir}/ran'" > "${dir}/demo/${name}"
+        chmod +x "${dir}/demo/${name}"
+    done
+    output="${ HOME="${dir}/home" PATH="${dir}/demo/bin:${PATH}" rayvn test demo -two 2>&1; }"
+    assertEqual 0 $? "${output}"
+    assertEqual 'test/test-one.sh' "${ cat "${dir}/ran"; }" "${output}"
+
+    rm "${dir}/ran"
+    output="${ HOME="${dir}/home" PATH="${dir}/demo/bin:${PATH}" rayvn test demo --two 2>&1; }"
+    assertNotEqual 0 $? "${output}"
+    assertContains "unknown option: --two" "${output}"
+    [[ ! -e "${dir}/ran" ]] || fail "no test must run: ${output}"
 }
 
 source rayvn.up 'rayvn/test' 'rayvn/test-harness'

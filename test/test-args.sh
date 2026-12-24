@@ -17,6 +17,9 @@ main() {
     testGenParserCustomTypeMap
     testGenParserEndOfOptions
     testGenParserEqualsValue
+    testGenParserEmptyValue
+    testGenParserUnknownOption
+    testGenParserDashWords
     testGenParserShortOnlyOption
     testGenParserDefaults
     testGenParserMultipleAliases
@@ -121,7 +124,7 @@ testGenParserTypeRejection() {
     spec=("--name:str")
     evalGeneratedParser spec
     assertGenParseFailsWith "missing value for --name" --name
-    assertGenParseFailsWith "unknown argument: --bad" --name foo --bad
+    assertGenParseFailsWith "unknown option: --bad" --name foo --bad
 
     spec=("str")
     evalGeneratedParser spec
@@ -185,6 +188,21 @@ testGenParserEnum() {
     parseArgs --mode slow
     assertExpectedParse expectedOptions expectedArgs
     assertGenParseFailsWith "must be one of: fast|slow" --mode medium
+
+    # Several of the words, as the spec has them, are not one of them: not for an option, a positional, a list or a default
+
+    assertGenParseFailsWith "must be one of: fast|slow" --mode 'fast|slow'
+    assertGenParseFailsWith "must be one of: fast|slow" --mode='fast|slow'
+    spec=("a|b|c")
+    evalGeneratedParser spec
+    assertGenParseFailsWith "must be one of: a|b|c" 'a|b'
+    assertGenParseFailsWith "must be one of: a|b|c" -- 'b|c'
+    spec=("--var:a|b|c*")
+    evalGeneratedParser spec
+    assertGenParseFailsWith "must be one of: a|b|c" --var a 'b|c'
+    spec=("--mode:a|b|c=a|b")
+    local err; err="${ ( generateParser rayvn spec ) 2>&1; }" && fail "a default of several words must be refused"
+    assertContains "must be one of: a|b|c" "${err}"
 }
 
 # Suggested values (a|b|...) allow any value, for positionals, options and defaults
@@ -282,6 +300,92 @@ testGenParserEqualsValue() {
     assertGenParseFailsWith "must be one of: fast|slow" --mode=medium
     assertGenParseFailsWith "missing value for --name" --name=
     assertGenParseFailsWith "does not accept a value" --force=1
+}
+
+# An option takes an empty value only if its type has a '?' suffix
+
+testGenParserEmptyValue() {
+    local spec=("--sep|-s:str?" "--name:str" "--tag|-t:str?+" "--kind:lib|bin|...?=lib" "--force|-f")
+    evalGeneratedParser spec
+    declare -A expectedOptions=(['sep']="" ['kind']="lib")
+    declare -a expectedArgs=()
+    local form
+    for form in '--sep=' '--sep ' '-s '; do
+        if [[ ${form} == *' ' ]]; then parseArgs "${form% }" ''; else parseArgs "${form}"; fi
+        assertExpectedParse expectedOptions expectedArgs
+        [[ -v _opts['sep'] ]] || fail "an empty --sep must be set"
+    done
+    expectedOptions=(['sep']="x" ['kind']="")
+    parseArgs --sep x --kind=
+    assertExpectedParse expectedOptions expectedArgs
+    parseArgs -t a -t '' --tag=
+    assertEqual "3:a::" "${#_optListTag[@]}:${_optListTag[0]}:${_optListTag[1]}:${_optListTag[2]}"
+
+    # No value at all is still a missing one, as is an empty one for any other option
+
+    assertGenParseFailsWith "missing value for --sep" --sep
+    assertGenParseFailsWith "missing value for --sep" --sep --force
+    assertGenParseFailsWith "missing value for --name" --name ''
+    assertGenParseFailsWith "missing value for --name" --name=
+
+    # Not for types that are checked
+
+    local type err
+    for type in +int file 'a|b'; do
+        spec=("--opt:${type}?")
+        err="${ ( generateParser rayvn spec ) 2>&1; }" && fail "${type} must not take a '?'"
+        assertContains "only a type that is not checked" "${err}"
+    done
+}
+
+# A mistyped option is never taken as a positional
+
+testGenParserUnknownOption() {
+    declare -A expectedOptions=()
+    declare -a expectedArgs
+    local spec specs=("*" "str *" "str str?" "")
+    local words
+    for words in "${specs[@]}"; do
+        IFS=' ' read -ra spec <<< "--force|-f ${words}"
+        evalGeneratedParser spec
+        assertGenParseFailsWith "unknown option: --forse" --forse in.txt
+        assertGenParseFailsWith "unknown option: --forse=1" --forse=1
+        assertGenParseFailsWith "unknown option: -x" -x in.txt
+        assertGenParseFailsWith "unknown option: -fx" -fx in.txt
+        [[ -n ${words} ]] || continue
+        assertGenParseFailsWith "unknown option: --forse" in.txt --forse
+        for expectedArgs in '-' '-5' ''; do
+            parseArgs "${expectedArgs[0]}"
+            assertExpectedParse expectedOptions expectedArgs
+        done
+        expectedArgs=('--forse')
+        parseArgs -- --forse
+        assertExpectedParse expectedOptions expectedArgs
+    done
+    spec=("int")
+    evalGeneratedParser spec
+    expectedArgs=('-42')
+    parseArgs -42
+    assertExpectedParse expectedOptions expectedArgs
+}
+
+# A spec that ends in '-*' lets words with a single '-' through, but still not a mistyped long option
+
+testGenParserDashWords() {
+    local spec=("--force|-f" "str" "-*")
+    evalGeneratedParser spec
+    declare -A expectedOptions=(['force']="1")
+    declare -a expectedArgs=("a" "-C" "dir" "-linux" "-")
+    parseArgs a -C dir -f -linux -
+    assertExpectedParse expectedOptions expectedArgs
+    assertGenParseFailsWith "unknown option: --forse" a --forse
+    assertGenParseFailsWith "unknown option: --forse=1" --forse=1
+
+    # Not for the next spec parsed
+
+    spec=("*")
+    evalGeneratedParser spec
+    assertGenParseFailsWith "unknown option: -linux" -linux
 }
 
 testGenParserShortOnlyOption() {
@@ -407,6 +511,14 @@ testGenParserVariadicOption() {
     # left over from a previous call)
     parseArgs --force
     assertEqual "${#_optListRecord[@]}" "0" "_optListRecord reset when --record absent"
+
+    # An empty value is a missing one, unless the type has a '?' suffix
+    assertGenParseFailsWith "missing value for --record" --record id1 ''
+    assertGenParseFailsWith "missing value for --record" --record=
+    spec=("--record:str?*")
+    evalGeneratedParser spec
+    parseArgs --record a '' b
+    assertEqual "3:a::b" "${#_optListRecord[@]}:${_optListRecord[0]}:${_optListRecord[1]}:${_optListRecord[2]}"
 
     # Each value is type-checked, same as a scalar option
     spec=("--nums:int*")

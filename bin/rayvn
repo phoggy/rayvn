@@ -83,7 +83,7 @@ declare -gA cliSpec=(
 
     # Show rayvn's settings, kept in ~/.config/rayvn/rayvn.conf, or change one. An environment variable named for a
     # setting overrides it.
-    #   ARGS...  A setting's NAME, to output its value, or NAME VALUE... to save it (several, for a list).
+    #   ARGS...  A setting's NAME, to output its value, or NAME VALUE... to save it (several, for a list). Put '--' first if a VALUE starts with '-'.
     #   --unset  Remove the value of the setting NAME, so that its default applies.
     #   --path   Output the config file's path.
     #   --edit   Open the config file in your editor ($VISUAL, else $EDITOR, else vi), adding a comment describing each setting that has none.
@@ -94,7 +94,7 @@ declare -gA cliSpec=(
     #   --nix    Run tests inside a nix develop shell.
     #   --all    Run tests locally and then again inside nix.
     #   --timeout  Minutes each test file may run before it is stopped and fails as timed out, e.g. if it waits on a prompt.
-    ['test']='test(--nix --all --timeout|-t:+int=25 --help|-h *)'
+    ['test']='test(--nix --all --timeout|-t:+int=25 --help|-h -*)'
 
     # Run nix build for one or more projects.
     #   PROJECT...  Project names (default: current project).
@@ -1303,6 +1303,7 @@ parseArgsArgs() {
                     (( _argIndex == 0 )) && assertExecutable "$1" || unknownArg "$1"
                     _args+=("$1"); (( _argIndex++ )); shift
                 done ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) (( _argIndex == 0 )) && assertExecutable "$1" || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
         esac
     done
@@ -1340,6 +1341,7 @@ parseBuildArgs() {
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1366,6 +1368,7 @@ parseCollisionsArgs() {
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1398,6 +1401,7 @@ parseConfigArgs() {
             --unset) _opts+=(['unset']="1"); shift ;;
             --unset=*) fail "--unset does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1412,7 +1416,7 @@ configCmdUsage() {
     show "Usage:" bold blue "rayvn config" "[ARGS...] [--edit] [--path] [--unset]"
     echo
     showOption "ARGS..." "A setting's NAME, to output its value, or NAME VALUE... to save it (several, for a" 16
-    showOption "" "list)." 16
+    showOption "" "list). Put '--' first if a VALUE starts with '-'." 16
     showOption "--unset" "Remove the value of the setting NAME, so that its default applies." 16
     showOption "--path" "Output the config file's path." 16
     showOption "--edit" "Open the config file in your editor (\$VISUAL, else \$EDITOR, else vi), adding a" 16
@@ -1432,6 +1436,7 @@ parseDependenciesArgs() {
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1464,6 +1469,7 @@ parseDocsAuditArgs() {
             --release) _opts+=(['release']="1"); shift ;;
             --release=*) fail "--release does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1508,6 +1514,7 @@ parseDocsUpdateArgs() {
             --yes | -y) _opts+=(['yes']="1"); shift ;;
             --yes=*) fail "--yes does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1547,6 +1554,7 @@ parseFunctionsArgs() {
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1588,6 +1596,7 @@ parseIndexArgs() {
             --output | -o) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--output|--hash-file|--compact|-c|-o|-h|--claude|--no-compact|--help|--no-hash)$ ) ]] && fail "missing value for --output"; _opts+=(['output']="$2"); shift 2 ;;
             --output=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --output"; _opts+=(['output']="${_value}"); shift ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1625,6 +1634,7 @@ parseLibrariesArgs() {
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1656,6 +1666,7 @@ parseLintArgs() {
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1697,6 +1708,7 @@ parseNewArgs() {
                     (( _argIndex < 2 )) || unknownArg "$1"
                     _args+=("$1"); (( _argIndex++ )); shift
                 done ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) (( _argIndex < 2 )) || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
         esac
     done
@@ -1738,7 +1750,7 @@ parsePagesArgs() {
             --publish=*) fail "--publish does not accept a value" ;;
             --record) shift
                 while (( $# > 0 )) && [[ "$1" != -* ]]; do
-                    _optListRecord+=("$1"); shift
+                    [[ -n "$1" ]] || fail "missing value for --record"; _optListRecord+=("$1"); shift
                 done
                 _opts+=(['record']="1") ;;
             --record=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --record"; _optListRecord+=("${_value}"); _opts+=(['record']="1"); shift ;;
@@ -1747,6 +1759,7 @@ parsePagesArgs() {
             --view) _opts+=(['view']="1"); shift ;;
             --view=*) fail "--view does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1815,6 +1828,7 @@ parseProjectsArgs() {
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1847,6 +1861,7 @@ parseRegisterArgs() {
                     (( _argIndex == 0 )) || unknownArg "$1"
                     _args+=("$1"); (( _argIndex++ )); shift
                 done ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) (( _argIndex == 0 )) || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
         esac
     done
@@ -1881,6 +1896,7 @@ parseReleaseArgs() {
                     (( _argIndex == 0 )) && assertVersion "$1" || unknownArg "$1"
                     _args+=("$1"); (( _argIndex++ )); shift
                 done ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) (( _argIndex == 0 )) && assertVersion "$1" || unknownArg "$1"; _args+=("$1"); (( _argIndex++ )); shift ;;
         esac
     done
@@ -1914,6 +1930,7 @@ parseScreenshotsArgs() {
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1949,6 +1966,7 @@ parseShellArgs() {
             --tty | -t) _opts+=(['tty']="1"); shift ;;
             --tty=*) fail "--tty does not accept a value" ;;
             --) shift; _args+=("$@"); break ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -1995,6 +2013,7 @@ parseTestArgs() {
             --timeout | -t) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(-t|-h|--nix|--timeout|--help|--all)$ ) ]] && fail "missing value for --timeout"; assertPositiveInt "$2"; _opts+=(['timeout']="$2"); shift 2 ;;
             --timeout=*) _value="${1#*=}"; [[ -n "${_value}" ]] || fail "missing value for --timeout"; assertPositiveInt "${_value}"; _opts+=(['timeout']="${_value}"); shift ;;
             --) shift; _args+=("$@"); break ;;
+            --?*) fail "unknown option: $1" ;;
             *) _args+=("$1"); shift ;;
         esac
     done
@@ -2028,6 +2047,7 @@ parseThemeArgs() {
             --show) _opts+=(['show']="1"); shift ;;
             --show=*) fail "--show does not accept a value" ;;
             --) shift; (( $# == 0 )) || unknownArg "$1" ;;
+            -[!0-9]*) fail "unknown option: $1" ;;
             *) unknownArg "$1" ;;
         esac
     done

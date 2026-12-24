@@ -14,8 +14,8 @@
 #
 #     local argSpec=( "--name|-n:str" "--force|-f"  "--count:+int"  "bool" '*' )
 #
-# The `*` wildcard positional argument allows any number of untyped values to follow. This is intended to support cases like
-# that of `tar` args with `-C dir` interspersed and requires the caller to validate them.
+# The `*` wildcard positional argument allows any number of untyped values to follow. Use `-*` instead to also let words
+# that start with a single `-` through, e.g. for `tar` args with `-C dir` interspersed: the caller must then validate them.
 #
 # ```
 #      type: str | int | +int | bool | file | dir | exe | version | a|b|c (inline enum: value must be one of the alternatives)
@@ -23,14 +23,19 @@
 #    option: --name[|alias...]:type[=default]       e.g. --count|-c:+int=5
 #  variadic: --name[|alias...]:type*                e.g. --record:str* — see below
 #  repeated: --name[|alias...]:type+                e.g. --recipient|-r:str+ — see below
+#     empty: --name[|alias...]:type?[=default]      e.g. --separator|-s:str? — the value may be empty; see below
 #      flag: --name[|alias...]
 #     group: [--a|--b|...]                          mutually exclusive: at most one may be supplied
 #  argument: type[?]                                positional; required unless the '?' suffix is present (e.g. str?)
-#      spec: [option | flag | argument | group]... [*]
+#      spec: [option | flag | argument | group]... [* | -*]
 # ```
 #
 # Typed positional arguments are REQUIRED by default: the parser fails if fewer arguments are supplied than the
 # number of positionals without a `?` suffix. The `*` wildcard is always optional.
+#
+# A word that starts with `-` and is not a declared option fails the parse as an unknown option, so that a mistyped one
+# is never taken as a positional, except for `-` alone and a negative integer, e.g. `-5`. Use `--` before a positional
+# that starts with `-`. A spec ending in `-*` lets words with a single `-` through, but still not those with `--`.
 #
 # Options and flags may declare any number of aliases; the FIRST name is canonical and provides the `_opts` key.
 # An option with a `=default` pre-populates `_opts` with that value, so it is always set even when the option is
@@ -63,12 +68,14 @@
 #
 # Options and flags accept an optional name as alias and each must be prefixed with one or more `-`.
 #
-# An empty spec means no arguments are allowed. A `*` in a spec must be the last item and means that all remaining
-# arguments are allowed and are untyped.
+# An empty spec means no arguments are allowed. A `*` (or `-*`) in a spec must be the last item and means that all
+# remaining arguments are allowed and are untyped.
 #
 # Parsers accept both `--opt value` and `--opt=value` forms for long options. In the space form, a value that names
 # another option is rejected as a missing value; use the `=` form when a value could look like an option (e.g.
-# `--name=--weird`). Flags reject an `=` value. A bare `--` ends option processing: everything after it is treated
+# `--name=--weird`). An empty value (`--name ''` or `--name=`, e.g. from a variable that is not set) is rejected as a
+# missing one too, unless the option's type has a `?` suffix. That is only for types that are not checked: `str`,
+# suggested values, and custom types mapped to `*`. Flags reject an `=` value. A bare `--` ends option processing: everything after it is treated
 # as positional (type and arity checks still apply).
 #
 # Specs are turned into parser code by `generateParser` (usually regenerated in-place via `rayvn args SCRIPT`
@@ -160,6 +167,8 @@ parseArgsWithSpec() {
     declare -a _argsGroups
     declare -a _argsArgumentTypes
     declare -i _argsMinArgs=0
+    declare -A _argsOptionEmptyOk
+    declare -i _argsDashWords=0
     local specType; specType=${ _getSpecType; }
     [[ ${specType} == argument ]] || fail "CLI specification not supported"
     eval "${ _genParseFunction "${specVar}"; }"
@@ -512,6 +521,8 @@ _genArgumentParser() {
     declare -a _argsGroups
     declare -a _argsArgumentTypes
     declare -i _argsMinArgs=0
+    declare -A _argsOptionEmptyOk
+    declare -i _argsDashWords=0
     _genParseFunction "$2" "$3"
 }
 
@@ -557,6 +568,8 @@ _genCommandParser() {
     declare -a _argsGroups
     declare -a _argsArgumentTypes
     declare -i _argsMinArgs=0
+    declare -A _argsOptionEmptyOk
+    declare -i _argsDashWords=0
     local command handler cmdName fnSpec tmpSpec prefix
     local -a argsSpec
 
@@ -711,6 +724,8 @@ _genCompletionScript() {
     declare -a _argsGroups
     declare -a _argsArgumentTypes
     declare -i _argsMinArgs=0
+    declare -A _argsOptionEmptyOk
+    declare -i _argsDashWords=0
     declare -p _argsCliDocs &> /dev/null || local -A _argsCliDocs=()
 
     local -a _commands=() _twoWordCommands=() _oneWordCommands=() _sortedPrefixes=()
@@ -966,6 +981,8 @@ _genZshCompletionScript() {
     declare -a _argsGroups
     declare -a _argsArgumentTypes
     declare -i _argsMinArgs=0
+    declare -A _argsOptionEmptyOk
+    declare -i _argsDashWords=0
     declare -p _argsCliDocs &> /dev/null || local -A _argsCliDocs=()
 
     local -a _commands=() _twoWordCommands=() _oneWordCommands=() _sortedPrefixes=()
@@ -1689,6 +1706,11 @@ _genGroupUsageFunction() {
     echo "}"
 }
 
+# Output the check that a word, e.g. '$1', is one of an enum's: a word with a '|' in it, e.g. 'a|b', never is
+_genEnumCheck() {
+    echo "[[ \"$2\" != *'|'* && \"|$1|\" == *\"|$2|\"* ]] || fail \"$2 must be one of: $1\""
+}
+
 _genParseFunction() {
     [[ -n $1 ]] || invalidArgs "arguments specification required"
     local specVar="$1"
@@ -1740,7 +1762,7 @@ _genParseFunction() {
         _defType="${_argsOptionTypes[${canonical}]}"
         case "${_defType}" in
             *'|...') ;; # suggested values: any value is allowed
-            *'|'*) [[ "|${_defType}|" == *"|${_defVal}|"* ]] || invalidArgs "${canonical} default '${_defVal}' must be one of: ${_defType}" ;;
+            *'|'*) [[ "${_defVal}" != *'|'* && "|${_defType}|" == *"|${_defVal}|"* ]] || invalidArgs "${canonical} default '${_defVal}' must be one of: ${_defType}" ;;
             bool)  assertBool "${_defVal}"; booleanAsInteger "${_defVal}" _defVal ;;
             int)   assertInt "${_defVal}" ;;
             +int)  assertPositiveInt "${_defVal}" ;;
@@ -1782,7 +1804,7 @@ _genParseFunction() {
             if [[ ${argType} == *'|...' ]]; then
                 : # suggested values: any value is allowed
             elif [[ ${argType} == *'|'* ]]; then
-                argCheck="[[ \"|${argType}|\" == *\"|\$1|\"* ]] || fail \"\$1 must be one of: ${argType}\""
+                argCheck="${ _genEnumCheck "${argType}" '$1'; }"
             elif [[ ${argType} == 'bool' ]]; then
                 argCheck="assertBool \"\${_value}\"; booleanAsInteger \"\${_value}\" _value"
             else
@@ -1869,9 +1891,9 @@ _genParseFunction() {
                 if [[ ${type} == *'|...' ]]; then
                     : # suggested values: any value is allowed
                 elif [[ ${type} == *'|'* ]]; then
-                    check="[[ \"|${type}|\" == *\"|\$2|\"* ]] || fail \"\$2 must be one of: ${type}\"; "
-                    eqCheck="[[ \"|${type}|\" == *\"|\${_value}|\"* ]] || fail \"\${_value} must be one of: ${type}\"; "
-                    listCheck="[[ \"|${type}|\" == *\"|\$1|\"* ]] || fail \"\$1 must be one of: ${type}\"; "
+                    check="${ _genEnumCheck "${type}" '$2'; }; "
+                    eqCheck="${ _genEnumCheck "${type}" '${_value}'; }; "
+                    listCheck="${ _genEnumCheck "${type}" '$1'; }; "
                 else
                     local typeChecker="${_genTypeMapRef[${type}]:-}"
                     if [[ -n "${typeChecker}" && "${typeChecker}" != '*' ]]; then
@@ -1881,29 +1903,34 @@ _genParseFunction() {
                     fi
                 fi
                 local missingCheck="[[ -z \"\$2\" || ( \"\$2\" == -* && \"\$2\" =~ ^(${allOptions})\$ ) ]] && fail \"missing value for ${canonical}\""
-                local eqMissing="[[ -n \"\${_value}\" ]] || fail \"missing value for ${canonical}\""
+                local eqMissing="[[ -n \"\${_value}\" ]] || fail \"missing value for ${canonical}\"; "
+                local listEmpty="${eqMissing//'${_value}'/'$1'}"
+                if [[ -v _argsOptionEmptyOk[${canonical}] ]]; then
+                    missingCheck="${missingCheck/'-z "$2"'/'$# == 1'}"
+                    eqMissing='' listEmpty=''
+                fi
                 if [[ -n "${_argsOptionVariadic[${canonical}]+x}" ]]; then
                     local listVar; listVar="${ _argsListVarName "${canonical}"; }"
                     echo "            ${pattern}) shift"
                     echo "                while (( \$# > 0 )) && [[ \"\$1\" != -* ]]; do"
-                    echo "                    ${listCheck}${listVar}+=(\"\$1\"); shift"
+                    echo "                    ${listEmpty}${listCheck}${listVar}+=(\"\$1\"); shift"
                     echo "                done"
                     echo "                _opts+=(['${shortName}']=\"1\") ;;"
                     [[ -n "${eqPattern}" ]] && \
-                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}; ${eqCheck}${listVar}+=(\"\${_value}\"); _opts+=(['${shortName}']=\"1\"); shift ;;"
+                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}${eqCheck}${listVar}+=(\"\${_value}\"); _opts+=(['${shortName}']=\"1\"); shift ;;"
                 elif [[ -n "${_argsOptionRepeatable[${canonical}]+x}" ]]; then
                     local listVar; listVar="${ _argsListVarName "${canonical}"; }"
                     echo "            ${pattern}) ${missingCheck}; ${check}${listVar}+=(\"\$2\"); _opts+=(['${shortName}']=\"1\"); shift 2 ;;"
                     [[ -n "${eqPattern}" ]] && \
-                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}; ${eqCheck}${listVar}+=(\"\${_value}\"); _opts+=(['${shortName}']=\"1\"); shift ;;"
+                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}${eqCheck}${listVar}+=(\"\${_value}\"); _opts+=(['${shortName}']=\"1\"); shift ;;"
                 elif [[ "${type}" == 'bool' ]]; then
                     echo "            ${pattern}) ${missingCheck}; ${check}_value=\"\$2\"; booleanAsInteger \"\${_value}\" _value; _opts+=(['${shortName}']=\"\${_value}\"); shift 2 ;;"
                     [[ -n "${eqPattern}" ]] && \
-                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}; ${eqCheck}booleanAsInteger \"\${_value}\" _value; _opts+=(['${shortName}']=\"\${_value}\"); shift ;;"
+                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}${eqCheck}booleanAsInteger \"\${_value}\" _value; _opts+=(['${shortName}']=\"\${_value}\"); shift ;;"
                 else
                     echo "            ${pattern}) ${missingCheck}; ${check}_opts+=(['${shortName}']=\"\$2\"); shift 2 ;;"
                     [[ -n "${eqPattern}" ]] && \
-                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}; ${eqCheck}_opts+=(['${shortName}']=\"\${_value}\"); shift ;;"
+                        echo "            ${eqPattern}) _value=\"\${1#*=}\"; ${eqMissing}${eqCheck}_opts+=(['${shortName}']=\"\${_value}\"); shift ;;"
                 fi
             else
                 echo "            ${pattern}) _opts+=(['${shortName}']=\"1\"); shift ;;"
@@ -1924,6 +1951,11 @@ _genParseFunction() {
         else
             echo "            --) shift; (( \$# == 0 )) || unknownArg \"\$1\" ;;"
         fi
+
+        # An unknown option: any other word that starts with '-', but for '-' alone and negative integers, or with '--' if
+        # the spec lets words with a single '-' through. Not unknownArg, so as to say what it was taken for.
+        local unknownPattern='-[!0-9]*'; (( _argsDashWords )) && unknownPattern='--?*'
+        echo "            ${unknownPattern}) fail \"unknown option: \$1\" ;;"
 
         # Positional arg case
         if (( pureWildcard )); then
@@ -1986,6 +2018,8 @@ _parseArgumentSpec() {
     _argsArgumentTypes=()
     _argsGroups=()
     _argsMinArgs=0
+    _argsOptionEmptyOk=()
+    _argsDashWords=0
     local -a _argsGroupSpecs=()
 
     for _spec in "${_specRef[@]}"; do
@@ -1994,6 +2028,15 @@ _parseArgumentSpec() {
             # mutually exclusive option group; resolved after all declarations are parsed
 
             _argsGroupSpecs+=("${_spec:1:${#_spec}-2}")
+
+        elif [[ ${_spec} == '*' || ${_spec} == '-*' ]]; then
+
+            # any more arguments: with '-*', also those that start with a single '-'
+
+            _starArgIndex="${#_argsArgumentTypes[@]}"
+            _argsArgumentTypes+=("*")
+            [[ ${_spec} == '-*' ]] && _argsDashWords=1
+            (( _argIndex++ ))
 
         elif [[ ${_spec} == -* ]]; then
 
@@ -2024,7 +2067,13 @@ _parseArgumentSpec() {
                     _argsOptionRepeatable+=([${option}]=1)
                     _type="${_type%+}"
                 fi
+                if [[ ${_type} == ?*'?' ]]; then
+                    _type="${_type%\?}"
+                    _argsOptionEmptyOk+=([${option}]=1)
+                fi
                 _isKnownType
+                [[ -v _argsOptionEmptyOk[${option}] ]] && _isCheckedType "${_type}" && \
+                    invalidArgs "${_spec}: only a type that is not checked, e.g. str, can have an empty value"
                 _argsOptionTypes+=([${option}]=${_type})
             fi
 
@@ -2033,10 +2082,7 @@ _parseArgumentSpec() {
             # argument
 
             _type="${_spec}"
-            if [[ ${_type} == '*' ]]; then
-                _starArgIndex="${#_argsArgumentTypes[@]}"
-                _argsArgumentTypes+=("*")
-            elif (( _argIndex < _starArgIndex )); then
+            if (( _argIndex < _starArgIndex )); then
                 _optional=0
                 [[ ${_type} == *'?' ]] && { _optional=1; _type="${_type%\?}"; }
                 _isKnownType
@@ -2103,6 +2149,12 @@ _argsListVarName() {
     local name='_optList' word
     for word in "${words[@]}"; do name+="${word^}"; done
     printf '%s' "${name}"
+}
+
+# Whether values of a type are checked: not those of 'str', suggested values, or custom types mapped to '*'
+_isCheckedType() {
+    [[ $1 == *'|...' ]] && return 1
+    [[ $1 == *'|'* || ${_typeMapRef[$1]} != '*' ]]
 }
 
 _isKnownType() {
