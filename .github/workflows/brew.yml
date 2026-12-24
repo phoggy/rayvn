@@ -11,6 +11,9 @@ on:
     - cron: '17 9 * * 1'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   brew:
     name: ${{ matrix.runner }}

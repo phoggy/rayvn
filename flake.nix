@@ -18,6 +18,7 @@
           pkgs.gnused
           pkgs.gnugrep
           pkgs.gh
+          pkgs.git
           pkgs.curl
           pkgs.jq
           pkgs.asciinema
@@ -43,6 +44,7 @@
             install -Dm755 bin/rayvn "$out/bin/rayvn"
             install -Dm755 bin/rayvn.up "$out/bin/rayvn.up"
             install -Dm755 bin/rayvn-bash "$out/bin/rayvn-bash"
+            ${pkgs.lib.optionalString pkgs.stdenv.isDarwin ''install -Dm755 bin/rayvn-tmp "$out/bin/rayvn-tmp"''}
 
             # Install lib/
             mkdir -p "$out/share/rayvn/lib"
@@ -69,12 +71,14 @@ projectBuildRev='${self.shortRev or "dev"}'
 projectNixpkgsRev='${nixpkgs.shortRev}'
 EOF
 
-            # Wrap rayvn with runtime dependencies on PATH.
+            # Wrap the commands with runtime dependencies on PATH.
             # Include $out/bin so that 'source rayvn.up' (PATH lookup) finds
             # rayvn.up in the same store path, and rayvn.up can resolve the
             # project root via BASH_SOURCE.
-            wrapProgram "$out/bin/rayvn" \
-              --prefix PATH : "$out/bin:${pkgs.lib.makeBinPath runtimeDeps}"
+            for command in rayvn ${pkgs.lib.optionalString pkgs.stdenv.isDarwin "rayvn-tmp"}; do
+              wrapProgram "$out/bin/$command" \
+                --prefix PATH : "$out/bin:${pkgs.lib.makeBinPath runtimeDeps}"
+            done
 
             # Wrap rayvn.up — it's sourced not executed, so we create a
             # wrapper script that sets up the environment then sources the real file.

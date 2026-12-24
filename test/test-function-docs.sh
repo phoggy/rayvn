@@ -26,6 +26,7 @@ main() {
     testSortTargetsByFileOrder
     testLoadApiKey
     testApiKeyIsNotAnArgument
+    testApiFailures
 }
 
 init() {
@@ -468,18 +469,46 @@ testLoadApiKey() {
     ) || fail
 }
 
+# Defines a curl that saves its arguments, the header it is given in a file, and its input, and replies with the given text
+
+_useFakeCurl() {
+    curlDir="${ makeTempDir; }" curlReply="$1"
+    curl() {
+        printf '%s\n' "$@" > "${curlDir}/args"; cat > "${curlDir}/stdin"
+        local arg
+        for arg in "$@"; do [[ ${arg} == @/* ]] && cat "${arg#@}" > "${curlDir}/header"; done
+        printf '%s\n200' "${curlReply}"
+    }
+}
+
 # Other processes can see the arguments of a command
 testApiKeyIsNotAnArgument() {
     (
-        local dir; dir="${ makeTempDir; }"
-        curl() {
-            printf '%s\n' "$@" > "${dir}/args"; cat > "${dir}/stdin"
-            echo '{"stop_reason":"end_turn","content":[{"type":"thinking"},{"type":"text","text":"# ◇ Doc."}]}'
-        }
+        local curlDir curlReply
+        _useFakeCurl '{"stop_reason":"end_turn","content":[{"type":"thinking"},{"type":"text","text":"# ◇ Doc."}]}'
         assertEqual '# ◇ Doc.' "${ _callClaudeApi 'the prompt' 'the spec' 'theKey'; }"
-        assertEqual 'x-api-key: theKey' "${ cat "${dir}/stdin"; }"
-        assertContains '@-' "${ cat "${dir}/args"; }"
-        ! grep -q theKey "${dir}/args" || fail "the key is an argument"
+        assertEqual 'x-api-key: theKey' "${ cat "${curlDir}/header"; }"
+        assertEqual 'the prompt' "${ jq -r '.messages[0].content' "${curlDir}/stdin"; }"
+        ! grep -qE 'theKey|the prompt|the spec' "${curlDir}/args" || fail "the key or the source is an argument"
+    ) || fail
+}
+
+testApiFailures() {
+    (
+        local curlDir curlReply output
+        _useFakeCurl '<html>Bad gateway</html>'
+        output="${ _callClaudeApi p s k 2>&1; }" && fail "a reply that is not JSON must fail"
+        assertContains 'not JSON (HTTP status 200)' "${output}"
+        _useFakeCurl '{"error":{"message":"overloaded"}}'
+        output="${ _callClaudeApi p s k 2>&1; }" && fail "an API error must fail"
+        assertContains 'API error: overloaded' "${output}"
+        _useFakeCurl '{"type":"x"}'
+        output="${ _callClaudeApi p s k 2>&1; }" && fail "a reply without content must fail"
+        assertContains 'without content (HTTP status 200)' "${output}"
+        curl() { cat > /dev/null; echo 'curl: (6) Could not resolve host' >&2; return 6; }
+        output="${ _callClaudeApi p s k 2>&1; }" && fail "a failing curl must fail"
+        assertContains 'Could not resolve host' "${output}"
+        assertContains 'could not get a reply' "${output}"
     ) || fail
 }
 

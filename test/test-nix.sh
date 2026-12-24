@@ -43,6 +43,15 @@ testNixBuild() {
     assertDirectory "${storePath}/share/rayvn/etc/templates"
     assertDirectory "${storePath}/share/rayvn/etc"
     assertFileExists "${storePath}/share/rayvn/rayvn.pkg"
+
+    # git, which 'rayvn new', 'release' and others run, comes with it, as does rayvn-tmp, for macOS only
+
+    grep -q -- '-git-[0-9]' "${storePath}/bin/rayvn" || fail "git must be on the PATH of the installed rayvn"
+    if (( onMacOS )); then
+        assertContains 'rayvn' "${ "${storePath}/bin/rayvn-tmp" --version 2>&1; }"
+    else
+        assertFileDoesNotExist "${storePath}/bin/rayvn-tmp"
+    fi
     echo "nix build layout verified"
 }
 

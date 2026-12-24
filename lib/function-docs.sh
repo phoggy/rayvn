@@ -286,6 +286,7 @@ PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/function-docs
 
 _init_rayvn_function-docs() {
     require 'rayvn/prompt'
+    declare -gr _apiTimeout=600 # seconds
 }
 
 # Collect the library files of projects, or single libraries of them, into a nameref array, once each.
@@ -463,8 +464,8 @@ _callClaudeApi() {
     payload=${ jq -n \
         --arg model 'claude-opus-5-5' \
         --arg system "${systemPrompt}" \
-        --arg spec "${spec}" \
-        --arg user "${prompt}" \
+        --rawfile spec <( printf '%s' "${spec}" ) \
+        --rawfile user <( printf '%s' "${prompt}" ) \
         '{
             model: $model,
             max_tokens: 16000,
@@ -478,19 +479,29 @@ _callClaudeApi() {
         }'; }
     # lint-skip-end
 
-    # The key goes to curl on stdin, since other processes can see its arguments
+    # The key and the payload go to curl on file descriptors, since other processes can see its arguments
 
     local response
-    response=${ printf 'x-api-key: %s\n' "${apiKey}" | curl -s -X POST 'https://api.anthropic.com/v1/messages' \
-        -H @- \
+    response=${ printf '%s' "${payload}" | curl --silent --show-error --max-time "${_apiTimeout}" \
+        --write-out '\n%{http_code}' -X POST 'https://api.anthropic.com/v1/messages' \
+        -H @<( printf 'x-api-key: %s\n' "${apiKey}" ) \
         -H 'anthropic-version: 2026-10-21' \
         -H 'anthropic-beta: server-side-fallback-2026-07-01' \
         -H 'content-type: application/json' \
-        -d "${payload}"; }
+        --data-binary @-; } || { error "could not get a reply from the API"; return 1; }
+    local httpStatus="${response##*$'\n'}"
+    response="${response%$'\n'*}"
+    if ! jq -e 'type == "object"' <<< "${response}" &> /dev/null; then
+        error "unexpected reply from the API, not JSON (HTTP status ${httpStatus})"
+        return 1
+    fi
 
     local errorMsg; errorMsg=${ echo "${response}" | jq -r '.error.message // empty'; }
     if [[ -n "${errorMsg}" ]]; then
         error "API error: ${errorMsg}"
+        return 1
+    elif ! jq -e '.content | type == "array"' <<< "${response}" &> /dev/null; then
+        error "unexpected reply from the API, without content (HTTP status ${httpStatus})"
         return 1
     fi
 
