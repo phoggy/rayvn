@@ -298,6 +298,42 @@ expect {
     -re {mode=-?echo} {}
     timeout { puts "no modes" }
 }
+
+# The same when it comes between two reads of a key, here while the function that waitFor calls runs: bash then drops
+# the prompt without running any of its code
+
+send "slow() { echo che\"\"cking; sleep 5; return 1; }; waitFor Waiting 30 done slow\r"
+expect {
+    -ex "\033\[6n" { send "\033\[10;1R"; exp_continue }
+    "checking" {}
+    timeout { puts "no check"; exit 1 }
+}
+set timeout 1
+expect {
+    NEVER {}
+    timeout {}
+}
+send "\003"
+expect {
+    NEVER {}
+    timeout {}
+}
+set timeout 20
+send "stty -a | tr ' ;' '\\n\\n' | grep -xE -- '-?echo' | sed 's/^/between=/'\r"
+expect {
+    -re {between=-?echo} {}
+    timeout { puts "no modes" }
+}
+
+# What runs at each of the shell's prompts must not count as a failed command, which would end it here
+
+send "set -e\r"
+send "echo sti''ll-here\r"
+expect {
+    "still-here" {}
+    timeout { puts "ended" }
+    eof { puts "ended"; exit 1 }
+}
 send "exit\r"
 expect eof
 EOF
@@ -306,6 +342,8 @@ EOF
     output="${ stripAnsi "${output}"; }"
     assertContains 'status=130' "${output}" "ctrl-c must stop a program run from a rayvn shell"
     assertContains 'mode=echo' "${output}" "ctrl-c at a prompt run by the shell must leave echo on"
+    assertContains 'still-here' "${output}" "set -e must not end the rayvn shell at its next prompt"
+    assertContains 'between=echo' "${output}" "ctrl-c between two reads of a key must leave echo on"
     assertContains 'Left the rayvn shell' "${output}" "ctrl-c must not end the rayvn shell, or rayvn"
 }
 

@@ -689,6 +689,9 @@ shellCmd() {
     # The exit handler records the functions that were running, if any: in FUNCNAME, after the handler itself and the
     # exit trap that runs it, e.g. fail and the command that called it; none for exit (or ctrl-d) at the prompt
 
+    # If ctrl-c stops a rayvn prompt that a command ran, bash may drop it without running any of its code, so before the
+    # shell's own prompt is shown, the terminal's modes are put back if they still need to be
+
     # lint-skip-start (a script)
     cat > "${rcFile}" << EOF || fail
 [[ -f ~/.bashrc ]] && source ~/.bashrc
@@ -696,6 +699,8 @@ ${useHome}
 ${sourceLine} || exit
 _rayvnShellExited() { local frames=("\${FUNCNAME[@]:2}"); printf '%s\n' "\${frames[@]}" > "\${RAYVN_SHELL_EXIT_FILE}"; }
 addExitHandler _rayvnShellExited
+_rayvnShellPrompt() { _terminalModesSaved || return 0; _restoreTerminalModes; cursorShow; }
+PROMPT_COMMAND+=(_rayvnShellPrompt)
 PS1=${ printf '%q' "${prompt}"; }"\${PS1}"
 EOF
     # lint-skip-end

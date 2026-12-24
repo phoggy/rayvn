@@ -730,7 +730,7 @@ _readPromptKey() {
     for _rpkSignal in INT TERM HUP; do
         _rpkTraps[${_rpkSignal}]="${ trap -p ${_rpkSignal}; }"
         [[ ${_rpkTraps[${_rpkSignal}]} == "trap -- '' "* ]] && continue
-        _rpkRestore+="${_rpkTraps[${_rpkSignal}]:-trap - ${_rpkSignal}}"$'\n'
+        _rpkRestore="${_rpkTraps[${_rpkSignal}]:-trap - ${_rpkSignal}}"$'\n'"${_rpkRestore}" # INT last, as it may end us
         trap "_promptSignals+=' ${_rpkSignal}'" ${_rpkSignal}
     done
     IFS= read -r -u ${_promptKeysFd} -n1 -t $2 _rpkKeyRef 2> /dev/null
