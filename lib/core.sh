@@ -2461,19 +2461,19 @@ _ramDiskDevice() {
 # or where that is mounted. Outputs nothing if the device is not a RAM disk. Args: device sectors|volume|mounts
 
 _ramDiskInfo() {
-    gawk -F '\t' -v device="$1" -v what="$2" '
+    gawk -F '\t' -v device="$1" -v wanted="$2" '
         function finish(i) {
             if (isRam && isOurs) for (i = 1; i <= count; i++) print found[i]
             isRam = isOurs = count = 0
         }
         /^=+$/ { finish() }
         /^image-path *: ram:\/\// { isRam = 1 }
-        /^blockcount *: / && what == "sectors" { sub(/.*: */, ""); found[++count] = $0 }
+        /^blockcount *: / && wanted == "sectors" { sub(/.*: */, ""); found[++count] = $0 }
         /^\/dev\// {
             name = $1; gsub(/ +$/, "", name)
             if (name == device) isOurs = 1
-            if (what == "volume" && name ~ /s[0-9]+$/) found[++count] = name
-            if (what == "mounts" && $3 != "") found[++count] = $3
+            if (wanted == "volume" && name ~ /s[0-9]+$/) found[++count] = name
+            if (wanted == "mounts" && $3 != "") found[++count] = $3
         }
         END { finish() }'
 }

@@ -113,12 +113,12 @@ _checkAndPublish() {
     local project="$1" ghRepo="$2" version="$3"
     _lockOwnInputsToReleases "${ghRepo}" || fail # first, so that the tests use the released dependencies
     local checkedCommit; checkedCommit="${ git rev-parse HEAD; }" || fail
+    _updateFlakeDeps "${project}" || fail # before the tests, as it is quick
     _runTests "${project}" || fail
     _runLint "${project}" || fail
     _checkNamespaces || fail
     _auditDocs "${project}" || fail
     _checkTestsWorkflow "${ghRepo}" || fail # after the local tests, as it runs meanwhile
-    _updateFlakeDeps "${project}" || fail
     _ensureUnchanged "${checkedCommit}"
     _setReleaseVersion "${version}" || fail
     _updateFlakeLock || fail
