@@ -1345,11 +1345,9 @@ tempDirPath() {
 #   command (string)       The command or function to run. For a pipeline, write a function.
 #   [arg...]               Its arguments.
 #
-# · RETURNS
-#
-#   The command's status.
-#
 # · NOTES
+#
+#   Returns the command's status.
 #
 #   The command runs in a subshell, so variables it sets are lost, and if it fails with fail(), the caller must check the
 #   status. Do not pass secrets to external commands as arguments, where other processes can see them.

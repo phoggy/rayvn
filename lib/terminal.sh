@@ -45,9 +45,9 @@ terminalSize() {
 #   command (string)  The command, usually a function, to run in this shell.
 #   [arg...]          Its arguments.
 #
-# · RETURNS
+# · NOTES
 #
-#   The command's status.
+#   Returns the command's status.
 
 withTerminal() {
     # No local variables: they could hide the caller's from the command
