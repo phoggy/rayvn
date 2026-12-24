@@ -911,6 +911,23 @@ _cfgSettingStatement() {
     fi
 }
 
+# Replaces a config file's lines, all at once. If it is a symlink, e.g. to a file in a dotfiles repo, the file it points
+# to is replaced (or created, if it does not exist yet), and may be left empty. Args: file [line...]
+
+_cfgWriteLines() {
+    local file="$1" target="$1"
+    shift
+    if [[ -e ${file} && -L ${file} ]]; then
+        target="${ realpath "${file}"; }" || fail "could not resolve the link" path "${file}"
+    elif [[ -L ${file} ]]; then # macOS's realpath cannot resolve one to a file that does not exist
+        target="${ readlink "${file}"; }" || fail "could not resolve the link" path "${file}"
+        [[ ${target} == /* ]] || target="${file%/*}/${target}"
+    fi
+    local temp="${target}.new"
+    { (( ! $# )) || printf '%s\n' "$@"; } > "${temp}" || fail "could not write" path "${temp}"
+    mv "${temp}" "${target}" || fail "could not write" path "${target}"
+}
+
 # Writes a setting's value(s) to its project's config file: replacing the statement that sets its variable (for a key
 # of a group, the group's), removing it if it has no value, or adding it at the end, with a comment describing it.
 # Every other line stays as it is. Args: project name
@@ -957,13 +974,11 @@ _cfgWriteSetting() {
     while (( ${#out[@]} )) && [[ -z ${out[-1]//[[:space:]]/} ]]; do
         unset 'out[-1]' # blank lines left at the end, e.g. before a setting removed
     done
-    if (( ! ${#out[@]} )); then
+    if (( ! ${#out[@]} )) && [[ ! -L ${file} ]]; then
         rm -f "${file}" || fail "could not remove" path "${file}" # nothing is left in it
         return 0
     fi
-    local temp="${file}.new"
-    printf '%s\n' "${out[@]}" > "${temp}" || fail "could not write" path "${temp}"
-    mv "${temp}" "${file}" || fail "could not write" path "${file}"
+    _cfgWriteLines "${file}" "${out[@]}"
 }
 
 # Outputs the description of the setting a config file variable holds: the setting of that name, or the group of
@@ -998,9 +1013,7 @@ _cfgDescribeSettings() {
         out+=("${lines[i]}")
     done
     (( added )) || return 0
-    local temp="${file}.new"
-    printf '%s\n' "${out[@]}" > "${temp}" || fail "could not write" path "${temp}"
-    mv "${temp}" "${file}" || fail "could not write" path "${file}"
+    _cfgWriteLines "${file}" "${out[@]}"
 }
 
 # Shows each setting of a project, in the order defined: its value and where it comes from, then its description;

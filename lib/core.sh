@@ -705,7 +705,14 @@ exportGlobalMaps() {
         # so that _restoreGlobalMaps can use a simple fixed-format regex and eval.
         [[ "${declaration_}" =~ ^declare[[:space:]]+-[a-zA-Z]*A[a-zA-Z]*([[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*)=(.*) ]] \
             || fail "'$1' is not a map (associative array)"
-        _rayvnGlobalMaps+="declare -gA${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"$'\n'
+
+        # Replace what this process or a parent registered for the same map
+
+        local prefix_="declare -gA${BASH_REMATCH[1]}=" value_="${BASH_REMATCH[2]}" line_ kept_=''
+        while IFS= read -r line_; do
+            [[ -z ${line_} || ${line_} == "${prefix_}"* ]] || kept_+="${line_}"$'\n'
+        done <<< "${_rayvnGlobalMaps}"
+        _rayvnGlobalMaps="${kept_}${prefix_}${value_}"$'\n'
         shift
     done
 }
@@ -1033,7 +1040,8 @@ containsAnsi() {
 #
 # · ARGS
 #
-#   match (string)         Match value; prefix with -p for prefix match, -s for suffix match, -r for regex.
+#   match (string)         Match value; prefix with -p for prefix match, -s for suffix match, -r for regex, or -- if the
+#                          value could be one of these.
 #   arrayRef (arrayRef)    Name of the indexed array to search.
 #   resultRef (stringRef)  Name of the variable to store the found index.
 #
@@ -1048,6 +1056,7 @@ indexOf() {
         -p) shift; match_="$1"; suffix_='*' ;;
         -s) shift; match_="$1"; prefix_='*' ;;
         -r) shift; match_="$1"; regex_=1 ;;
+        --) shift; match_="$1" ;;
         *) match_="$1"
     esac
     local -n arrayRef_=$2
@@ -1076,7 +1085,7 @@ indexOf() {
 
 memberOf() {
     local index_
-    indexOf "$1" "$2" index_
+    indexOf -- "$1" "$2" index_
 }
 
 # ◇ Outputs the length of the longest element in an array.
@@ -1143,7 +1152,7 @@ numericPlaces() {
 
 padNumber() {
     local number="$1"
-    local places=${2-:1}
+    local places=${2:-1}
     printf '%*s' "${places}" "${number}"
 }
 
@@ -1544,6 +1553,7 @@ readFile() {
     local preserve_=0
     [[ $1 == -p ]] && { preserve_=1; shift; }
     assertFile "$1"
+    [[ -r $1 ]] || fail "could not read" path "$1"
     local -n readFileRef=$2
     IFS= read -r -d '' readFileRef < "$1" || true
     if (( ! preserve_ )); then
@@ -1885,6 +1895,22 @@ printNumber() { padNumber "$@"; }
 
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/core' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
+# Sets LC_ALL to the first of the given locales that is a UTF-8 one and that the system has. Returns 1, leaving it as it
+# was, if there is none. Args: locale...
+
+_setLocale() {
+    local previous="${LC_ALL:-}" char=$'\xc3\xa9' name
+    for name in "$@"; do
+        [[ ${name,,} == *utf-8* || ${name,,} == *utf8* ]] || continue
+        LC_ALL=C # kept by bash, with a warning, if it cannot set the locale
+        { LC_ALL="${name}"; } 2> /dev/null
+        (( ${#char} == 1 )) && return 0
+    done
+    { LC_ALL="${previous}"; } 2> /dev/null
+    [[ -n ${previous} ]] || unset LC_ALL
+    return 1
+}
+
 _init_rayvn_core() {
 
     # Ensure we are being invoked from rayvn.up
@@ -1918,11 +1944,10 @@ _init_rayvn_core() {
         trap '_onRayvnInt' INT
     fi
 
-    # Try to ensure UTF-8
+    # Try to ensure UTF-8: with en_US.UTF-8, or if the system lacks it (e.g. a container), C.UTF-8 or the user's own locale
 
-    declare -grx LC_ALL=en_US.UTF-8
-    declare -grx LANG=en_US.UTF-8
-    if [[ "${LC_ALL:-${LANG}}" =~ UTF-8 ]]; then
+    if _setLocale en_US.UTF-8 C.UTF-8 "${LC_ALL:-}" "${LC_CTYPE:-}" "${LANG:-}"; then
+        declare -grx LC_ALL LANG="${LC_ALL}"
         declare -gr _hasUTF8=1
     else
         echo "Warning: UTF-8 locale not detected. Unicode may not render correctly." >&2
@@ -2103,11 +2128,6 @@ _init_rayvn_core() {
     # Remove our init helper functions. The current function will be removed by rayvn.up
 
     unset _init_theme _init_colors _init_noColors
-
-    # Since maps (associative arrays) cannot be exported to child processes, save them so we
-    # can restore in children.
-
-    exportGlobalMaps _textFormats
 
     # Remember that we've completed this initialization
 

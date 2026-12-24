@@ -17,6 +17,7 @@ main() {
     testUndescribedSettingsAreDescribed
     testEmptyMeansNone
     testUnsetRemovesValueAndDescription
+    testLinkedConfigFileStaysALink
     testPathExpandsTilde
     testAskSavesAnswerOnce
     testCallersVariableNames
@@ -247,6 +248,30 @@ testUnsetRemovesValueAndDescription() {
     _assertConfigHas 'retries=9'
     _reload
     assertEqual '' "${ configValue -p tproj reminders; }" "an unset setting must have no value"
+}
+
+# A config file kept elsewhere, e.g. in a dotfiles repo
+
+testLinkedConfigFileStaysALink() {
+    _reload new
+    local target="${testHome}/dotfiles.conf"
+    echo 'retries=4' > "${target}"
+    rm -f "${configFile}"; ln -s "${target}" "${configFile}" || fail
+    _reload
+    setConfigValue -p tproj retries 5
+    [[ -L ${configFile} ]] || fail "the link was replaced"
+    assertInFile 'retries=5' "${target}"
+    unsetConfigValue -p tproj retries
+    [[ -L ${configFile} && ! -s ${target} ]] || fail "the link must stay, and its file be empty"
+    local link
+    for link in "${target}" '../../dotfiles.conf'; do # to a file that does not exist yet
+        rm "${target}"; ln -sf "${link}" "${configFile}" || fail
+        _reload
+        setConfigValue -p tproj retries 6
+        [[ -L ${configFile} ]] || fail "the link was replaced"
+        assertInFile 'retries=6' "${target}"
+    done
+    rm "${configFile}"
 }
 
 testPathExpandsTilde() {

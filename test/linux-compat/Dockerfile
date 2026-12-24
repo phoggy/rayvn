@@ -5,7 +5,6 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # Install build dependencies and required packages
 RUN apt-get update && apt-get install -y \
-    bc \
     build-essential \
     wget \
     coreutils \

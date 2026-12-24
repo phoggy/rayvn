@@ -256,7 +256,7 @@ _restoreGlobalMaps() {
 }
 
 _rayvnChildInit() {
-    # Child process: restore parent's project paths to skip re-discovery, then configure normally.
+    # Child process: restore the maps the parent registered with exportGlobalMaps, then configure normally.
     _restoreGlobalMaps
     currentProjectName=${ basename "${BASH_SOURCE[2]}"; } || fail
     currentProjectName=${currentProjectName#.}; currentProjectName=${currentProjectName%-wrapped} # Nix wrapProgram renames scripts to .NAME-wrapped
@@ -330,7 +330,7 @@ traceUpInit() {
 
 # bashsupport disable=BP3002
 configure() {
-    [[ -v _rayvnProjects ]] || declare -gA _rayvnProjects=()
+    declare -gA _rayvnProjects=()
     local runName="${0##*/}"
     [[ ${runName} == .*-wrapped ]] && { runName=${runName#.}; runName=${runName%-wrapped}; } # Nix wrapProgram renames scripts to .NAME-wrapped
     declare -gr scriptName="${runName}"
@@ -487,7 +487,7 @@ declare -g _rayvnUpBareSource=0
 if (( $# > 0 )) && [[ -f "${BASH_SOURCE[1]:-}" ]]; then
     declare -ga _rayvnUpSourceLine=()
     mapfile -t -s $(( BASH_LINENO[0] - 1 )) -n 1 _rayvnUpSourceLine < "${BASH_SOURCE[1]}"
-    [[ "${_rayvnUpSourceLine[0]}" =~ ^[[:space:]]*(source|\.)[[:space:]]+[^[:space:]]*rayvn\.up[[:space:]]*([;&|<>#]|[0-9]+[<>]|$) ]] && _rayvnUpBareSource=1 # lint-ok
+    [[ "${_rayvnUpSourceLine[0]}" =~ ^[[:space:]]*(source|\.)[[:space:]]+([^[:space:]]*rayvn\.up|\"[^\"]*rayvn\.up\"|\'[^\']*rayvn\.up\')[[:space:]]*([;&|<>#]|[0-9]+[<>]|$) ]] && _rayvnUpBareSource=1 # lint-ok
     unset _rayvnUpSourceLine
 fi
 
@@ -510,10 +510,6 @@ if (( ! rayvnIsUp )); then
         fi
     fi
 
-    # Export key maps so child processes can restore them via _restoreGlobalMaps
-
-    (( rayvnTest_DeferCore )) || exportGlobalMaps _rayvnProjects _rayvnRequireCounts _rayvnFunctionSources _ignoreRayvnUpFunctions
-
     # Remove all temp functions and vars
 
     unset "${_rayvnUpUnsetIds[@]}" _rayvnUpBareSource 2> /dev/null
@@ -522,10 +518,9 @@ if (( ! rayvnIsUp )); then
 elif [[ -z "${_rayvnShellPid:-}" ]]; then
 
     # Child process: rayvnIsUp was exported by parent but _rayvnShellPid was not.
-    # Restore project paths from parent, then configure and load libraries normally.
+    # Restore the maps it registered, then configure and load libraries normally.
 
     if (( _rayvnUpBareSource )); then _rayvnChildInit; else _rayvnChildInit "$@"; fi
-    (( rayvnTest_DeferCore )) || exportGlobalMaps _rayvnProjects _rayvnRequireCounts _rayvnFunctionSources _ignoreRayvnUpFunctions
     unset "${_rayvnUpUnsetIds[@]}" _rayvnUpBareSource 2> /dev/null
     return 0
 

@@ -60,6 +60,8 @@ main() {
     testEnsureDirMakeDir
     testMakeTempFifo
     testReadFile
+    testReadFileUnreadable
+    testSetLocale
     testBinaryPath
 
     # Random and time utilities
@@ -305,6 +307,10 @@ testIsMemberOf() {
     local arr=("apple" "banana" "cherry")
     assertTrue "memberOf finds 'banana'" memberOf "banana" arr
     assertFalse "memberOf does not find 'grape'" memberOf "grape" arr
+    arr=(-r x --)
+    assertTrue "memberOf finds an item that is an option of indexOf" memberOf -r arr
+    assertTrue "memberOf finds '--'" memberOf -- arr
+    assertFalse "memberOf does not find '-p'" memberOf -p arr
 }
 
 testMaxArrayElementLength() {
@@ -1496,12 +1502,36 @@ testErrorStream() {
 # Numeric output
 # ============================================================================
 
+testReadFileUnreadable() {
+    local file content='before'; file="${ makeTempFile; }"
+    chmod 000 "${file}"
+    [[ ! -r ${file} ]] || return 0 # as root
+    ( readFile "${file}" content ) 2> /dev/null && fail "readFile must fail if the file cannot be read"
+    return 0
+}
+
+# en_US.UTF-8 is not on every system, e.g. in a container, so this uses the locale that rayvn found
+
+testSetLocale() {
+    local functions; functions="${ declare -f _setLocale; }"
+    _localeAfter() {
+        env -u LANG LC_ALL="$1" bash -c "${functions}"$'\n_setLocale "${@:2}"; echo "$? ${LC_ALL-unset}"' _ "$@" 2>&1
+    }
+    assertEqual "0 ${LC_ALL}" "${ _localeAfter C "${LC_ALL}" yy_YY.UTF-8; }"
+    assertEqual "0 ${LC_ALL}" "${ _localeAfter C xx_XX.UTF-8 '' C "${LC_ALL}"; }" "the first that works"
+    assertEqual '1 C' "${ _localeAfter C xx_XX.UTF-8 yy_YY.utf8; }" "none works"
+    assertEqual '1 unset' "${ _localeAfter '' xx_XX.UTF-8; }"
+    unset -f _localeAfter
+}
+
 testPadNumber() {
     local result; result=${ padNumber 5 3; }
     assertEqual "  5" "${result}" "padNumber right-pads to width"
 
     result=${ padNumber 42 5; }
     assertEqual "   42" "${result}" "padNumber pads multi-digit number"
+
+    assertEqual "7" "${ padNumber 7; }" "padNumber's width is 1 by default"
 }
 
 # ============================================================================

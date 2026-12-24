@@ -15,6 +15,7 @@ main() {
     testMissingTimeoutFails
     testCustomCheckInterval
     testCustomTermWait
+    testNeedsNoBc
 
     return 0
 }
@@ -129,6 +130,17 @@ testCustomTermWait() {
         kill -KILL ${pid} 2> /dev/null
         fail "process should not be running after short termWait KILL"
     fi
+}
+
+testNeedsNoBc() {
+    (
+        bc() { fail "bc was run"; }
+        sleep() { echo "$1" >> "${intervals}"; }
+        kill() { return 0; }
+        local intervals; intervals="${ makeTempFile; }"
+        waitForProcessExit 1 1 1; waitForProcessExit 1 1 1250
+        assertEqual $'0.001\n1.250' "${ cat "${intervals}"; }"
+    ) || fail
 }
 
 source rayvn.up 'rayvn/test' 'rayvn/process'

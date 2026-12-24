@@ -2792,7 +2792,7 @@ _findDepsIsExternal() {
         basename|dirname|realpath|readlink|mktemp|mkfifo)    return 1 ;;
         sleep|usleep|true|false|yes|echo|printf|nl|split)    return 1 ;;
         tty|stty|clear|reset|tput|script|cols|rows)          return 1 ;;
-        bc|expr|seq|od|xxd|strings|nm|strip)                 return 1 ;;
+        expr|seq|od|xxd|strings|nm|strip)                    return 1 ;;
         # macOS-specific system tools
         open|security|osascript|launchctl|defaults|plutil)   return 1 ;;
         brew)                                                return 1 ;; # the package manager, used to install deps

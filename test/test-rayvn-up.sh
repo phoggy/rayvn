@@ -9,6 +9,8 @@ main() {
     testRequireBareName
     testSourceBareName
     testBareSourceWithRedirect
+    testBareSourceQuoted
+    testNestedProgramInheritsRegisteredMaps
 }
 
 init() {
@@ -342,6 +344,34 @@ testSourceBareName() {
 testBareSourceWithRedirect() {
     local out; out=${ _runSourceScript 'source rayvn.up > /dev/null || exit 1'; }
     assertContains 'loaded: foo bar' "${out}"
+}
+
+testBareSourceQuoted() {
+    local dir line; dir="${ makeTempDir; }/a b"
+    ln -s "${rayvnHome}" "${dir}" || fail
+    for line in 'source "rayvn.up"' "source 'rayvn.up' || exit 1" "source \"${ type -P rayvn.up; }\" > /dev/null" "source \"${dir}/bin/rayvn.up\""; do
+        assertContains 'loaded: foo bar' "${ _runSourceScript "${line}"; }" "${line}"
+    done
+
+    # but not one with arguments
+
+    assertContains "Not a library name: 'prompt'" "${ _runSourceScript 'source "rayvn.up" "prompt"'; }"
+}
+
+# A program that a rayvn program runs gets the maps registered with exportGlobalMaps, each once, and none of rayvn's own
+
+testNestedProgramInheritsRegisteredMaps() {
+    local dir out; dir="${ makeTempDir; }"
+    cat > "${dir}/child" <<- 'EOF'
+		source rayvn.up 'rayvn/core'
+		echo "colors: ${colors[sky]} ${colors[new]:-none}"
+		grep -c . <<< "${_rayvnGlobalMaps}"
+		declare -A colors=([sky]=grey [new]=pink)
+		(( ${1:-0} )) || { exportGlobalMaps colors; bash "$0" 1; }
+	EOF
+    out="${ _runSourceScript "source rayvn.up 'rayvn/core'
+        declare -A colors=([sky]=\$'light\nblue'); exportGlobalMaps colors; bash '${dir}/child'"; }"
+    assertEqual $'colors: light\nblue none\n1\ncolors: grey pink\n1\nloaded: foo bar' "${out}"
 }
 
 main "$@"
