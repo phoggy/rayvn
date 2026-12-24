@@ -29,7 +29,9 @@ checkProjectDependencies() {
 
     # Load overrides from rayvn.pkg (nixBinaryMap for correct binary names, nixBrewMap for install hints)
     local pkgFile="${projectRoot}/rayvn.pkg"
+    # The maps are declared even if it has none: without that, bash evaluates a key as arithmetic, which can run commands.
     unset nixBinaryMap nixBrewMap nixBrewExclude nixSkipBinaryCheck gemDeps projectFlake
+    declare -gA nixBinaryMap=() nixBrewMap=()
     [[ -f "${pkgFile}" ]] && sourceConfigFile "${pkgFile}"
 
     # Check each dep
@@ -149,6 +151,7 @@ getBrewDependencies() {
 
     local pkgFile="${projectRoot}/rayvn.pkg"
     unset nixBrewMap nixBrewExclude nixPkgTapOverrides
+    declare -gA nixBrewMap=() nixPkgTapOverrides=() # so that a key is not evaluated as arithmetic
     [[ -f "${pkgFile}" ]] && sourceConfigFile "${pkgFile}"
 
     local type name

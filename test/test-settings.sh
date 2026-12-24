@@ -20,6 +20,7 @@ main() {
     testPathExpandsTilde
     testAskSavesAnswerOnce
     testBadLinesAreReported
+    testReadonlyNameIsIgnored
     testConfigCommandShowsSettings
 
     return 0
@@ -61,6 +62,16 @@ _assertConfigHas() {
 
 _assertConfigLacks() {
     [[ ${ cat "${configFile}"; } != *"$1"* ]] || fail "'$1' found in" path "${configFile}"
+}
+
+# A line with the name of a readonly variable of the program is ignored, and what follows is read
+
+testReadonlyNameIsIgnored() {
+    _reload new
+    printf '%s\n' 'backupDir=/a' 'onMacOS=5' 'retries=7' > "${configFile}"
+    local tries dir
+    ( configValue -p tproj retries tries 2> /dev/null; configValue -p tproj backupDir dir; assertEqual '7 /a' "${tries} ${dir}" ) || fail
+    _reload new
 }
 
 # Forgets the values loaded from the config file, as a new run would, and removes the file if 'new' is given.

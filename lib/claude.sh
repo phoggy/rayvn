@@ -44,6 +44,7 @@ claudeGuideFile() {
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/claude' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_claude() {
+    require 'rayvn/config'
     declare -gr _claudeGuideTemplate="${rayvnHome}/etc/claude/rayvn.md"
 }
 
@@ -68,16 +69,17 @@ _renderClaudeGuide() {
 _claudeGuideProjectsTable() {
     local -A projects=()
     local -a rows=()
-    local name root description docsWorktree pages
+    local name root description pages
     listRayvnProjects -c projects
     for name in "${!projects[@]}"; do
         root="${projects[${name}]}"
-        description='' docsWorktree=''
-        IFS=$'\t' read -r description docsWorktree < <(
-            source "${root}/rayvn.pkg" 2> /dev/null
+        description='' pages=''
+        IFS=$'\t' read -r description pages < <(
+            unset projectDescription docsWorktree
+            sourceConfigFile "${root}/rayvn.pkg"
             printf '%s\t%s\n' "${projectDescription:-}" "${docsWorktree:-}"
         )
-        pages="${docsWorktree:-../${name}-pages}"
+        pages="${pages:-../${name}-pages}"
         [[ "${pages}" == /* ]] || pages="${root}/${pages}"
         if [[ -d "${pages}" ]]; then
             pages="\`${ realpath "${pages}"; }\`"

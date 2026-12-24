@@ -94,8 +94,8 @@ updateProjectScreenshots() {
 
     local -a pairs=()
     mapfile -d '' pairs < <(
-        declare -A screenshots=()
-        source "${pkgFile}" 2> /dev/null
+        unset screenshots
+        sourceConfigFile "${pkgFile}"
         local svg
         for svg in "${!screenshots[@]}"; do printf '%s\0%s\0' "${svg}" "${screenshots[${svg}]}"; done
     )
@@ -124,7 +124,7 @@ updateProjectScreenshots() {
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/screenshot' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_screenshot() {
-    :
+    require 'rayvn/config'
 }
 
 # Outputs the gawk program that converts ANSI terminal output to SVG (see ansiToSvg).

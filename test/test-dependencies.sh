@@ -10,6 +10,7 @@ main() {
     testGetBrewDependenciesWithMappings
     testGetBrewDependenciesLocalProjects
     testGetBrewDependenciesWithExclusions
+    testNamesAreNotEvaluated
     testDepsProjectRootFound
     testDepsProjectRootMissing
     testFindDependenciesReportsOnly
@@ -125,6 +126,20 @@ testGetBrewDependenciesWithExclusions() {
     assertContains 'depends_on "age"' "${result}" "includes non-excluded dependency"
     [[ "${result}" != *'depends_on "nix"'* ]] || fail "nix should not appear in brew dependencies"
 
+    rm -rf "${dir}"
+}
+
+# A key of what is not an associative array is evaluated as arithmetic, following names to values that can run a command
+
+testNamesAreNotEvaluated() {
+    local dir marker pkg; dir=${ _writeDepsFixture $'    pkgs.gnused\n    fooPkg'; }; marker="${dir}/ran"
+    for pkg in '' 'nixBrewMap=(x)' 'nixBinaryMap=(x)' 'nixPkgTapOverrides=(x)'; do
+        printf '%s\n' "gnused='a[\$(touch ${marker})]'" "fooPkg='a[\$(touch ${marker})]'" "${pkg}" > "${dir}/rayvn.pkg"
+        ( declare -g evilHome="${dir}"; checkProjectDependencies evil ) &> /dev/null
+        [[ ! -e ${marker} ]] || fail "a command in rayvn.pkg ran in checkProjectDependencies, with '${pkg}'"
+        ( getBrewDependencies evil "${dir}" ) &> /dev/null
+        [[ ! -e ${marker} ]] || fail "a command in rayvn.pkg ran in getBrewDependencies, with '${pkg}'"
+    done
     rm -rf "${dir}"
 }
 

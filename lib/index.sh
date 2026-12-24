@@ -808,6 +808,7 @@ findDependencies() {
 PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/index' PRIVATE ⚠️ )+---)++++---)++-)++-+------+-+--"
 
 _init_rayvn_index() {
+    require 'rayvn/config'
 
     # The types allowed in doc comments, as in 'name (type)  Description'. See etc/function-doc-spec.md.
 
@@ -953,7 +954,7 @@ _excludePagesLibraries() {
     local pkgFile="${projectRoot}/rayvn.pkg"
     [[ -f ${pkgFile} ]] || return 0
     local -a excluded=()
-    mapfile -t excluded < <( ( local -a pagesExclude=(); source "${pkgFile}" 2> /dev/null; printf '%s\n' "${pagesExclude[@]}" ) )
+    mapfile -t excluded < <( ( unset pagesExclude; sourceConfigFile "${pkgFile}"; printf '%s\n' "${pagesExclude[@]}" ) )
     local library file name page
     local -a kept=()
     for file in "${_eplFilesRef[@]}"; do
@@ -978,7 +979,7 @@ _runPagesHook() {
     local projectName="$1" projectRoot="$2" pagesDir="$3"
     local pkgFile="${projectRoot}/rayvn.pkg"
     [[ -f ${pkgFile} ]] || return 0
-    local hook; hook=${ ( local pagesHook=''; source "${pkgFile}" 2> /dev/null; echo "${pagesHook}" ); }
+    local hook; hook=${ ( unset pagesHook; sourceConfigFile "${pkgFile}"; echo "${pagesHook}" ); }
     [[ -n ${hook} ]] || return 0
     [[ ${hook} == /* ]] || hook="${projectRoot}/${hook}"
     [[ -x ${hook} ]] || fail "the pagesHook in" path "${pkgFile}" error "is not an executable:" path "${hook}"
@@ -993,24 +994,20 @@ _getDocsWorktree() {
     local projectName="$1"
     local projectRoot="$2"
     local pkgFile="${projectRoot}/rayvn.pkg"
-    local docsWorktree=''
+    local worktree=''
 
     if [[ -f "${pkgFile}" ]]; then
-        docsWorktree=${ (
-            local docsWorktree=''
-            source "${pkgFile}" 2> /dev/null
-            echo "${docsWorktree}"
-        ); }
+        worktree=${ ( unset docsWorktree; sourceConfigFile "${pkgFile}"; echo "${docsWorktree}" ); }
     fi
 
-    if [[ -z "${docsWorktree}" ]]; then
-        docsWorktree="${projectRoot}/../${projectName}-pages"
-    elif [[ "${docsWorktree}" != /* ]]; then
+    if [[ -z "${worktree}" ]]; then
+        worktree="${projectRoot}/../${projectName}-pages"
+    elif [[ "${worktree}" != /* ]]; then
         # Resolve relative paths relative to project root
-        docsWorktree="${projectRoot}/${docsWorktree}"
+        worktree="${projectRoot}/${worktree}"
     fi
 
-    echo "${docsWorktree}"
+    echo "${worktree}"
 }
 
 # Generate markdown index from library files

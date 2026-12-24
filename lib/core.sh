@@ -2158,7 +2158,8 @@ _init_theme() {
         sourceConfigFile "${_themeConfigFile}" theme # _setTheme only saves it: load it, so this run has its colors too
         echo -e "\nUsing default theme '${_themeNames[${index}]}'. Run 'rayvn theme' to change.\n"
     else
-        index=${theme[1]}
+        index="${theme[1]}"
+        [[ ${index} =~ ^(0|[1-9][0-9]{0,3})$ ]] || index=0 # it is used in arithmetic, which can run commands
     fi
 
     declare -gr _currentThemeIndex=${index}

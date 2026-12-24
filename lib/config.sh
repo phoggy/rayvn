@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 
-# Sanitize and source env style files.
+# Read config files that assign static values, without running anything in them; and settings.
 # Use via: require 'rayvn/config'
 
 # ◇ Source only safe, static variable declarations from a config file or string into the current env.
+#   Nothing in it is run. What extractSafeStaticVars leaves out is reported on stderr and not set, and nor is a value that
+#   is not a number for a variable that is already an integer. Variables declared with declare are global.
 #
 # · ARGS
 #
@@ -11,18 +13,19 @@
 #   prefixFilter (string)  Optional variable name prefix to restrict which vars are sourced.
 
 sourceConfigFile() {
-    local safeEnv
-    local input="$1"
-    local prefixFilter="$2"
-    safeEnv="${ extractSafeStaticVars "${input}" "${prefixFilter}" | _globalizeDeclarations; }" || fail
-    source <(echo "${safeEnv}")
+    local _scfStatements
+    _scfStatements="${ _cfgSafeStatements "$1" "${2:-}" 1; }" || fail
+    eval "${_scfStatements}"
+    return 0 # a value that was ignored has been reported
 }
 
 # ◇ Parse a bash config file or string, extracting only safe static variable declarations.
 #   Outputs only statements that assign static values: NAME=WORD, NAME=(WORD...) or declare -FLAGS NAME[=...], whose
 #   values are quoted strings that expand nothing, or plain characters that are not special to bash. Every other
 #   statement (a function, a command, a value with $ or `, anything after a value but a comment, ...) is left out, and
-#   reported on stderr with its line number. Comments are left out too.
+#   reported on stderr with its line number. Comments are left out too. So are variables that can change what
+#   programs do: a name with only capitals, as those of the environment have, or that starts with _, GIT_, LD_, DYLD_
+#   or rayvnTest_, or ends with _proxy; and, after declare, a value in parentheses that is not an array's.
 #
 # · ARGS
 #
@@ -30,18 +33,7 @@ sourceConfigFile() {
 #   prefixFilter (string)  Only include variables matching this prefix (optional).
 
 extractSafeStaticVars() {
-    local input="$1"
-    local prefixFilter="$2"
-    local result
-    [[ "${input}" ]] || fail "missing required input"
-
-    result="${ _extractSafeStaticVarsOnly "${input}"; }" || fail
-
-    if [[ -n ${prefixFilter} ]]; then
-        result="${ _filterStaticVarsByPrefix "${result}" "${prefixFilter}"; }"
-    fi
-
-    echo "${result}"
+    _cfgSafeStatements "$1" "${2:-}"
 }
 
 # ◇ Declares a setting: a value a program keeps in its config file (~/.config/PROJECT/PROJECT.conf), which people
@@ -399,10 +391,18 @@ _init_rayvn_config() {
     declare -gr _cfgDoubleQuotedLoose="^\"([^\"\\\\]|\\\\.)*\"" # a complete double quoted string, safe or not
     declare -gr _cfgPlain="^([A-Za-z0-9_./:@%+,=~-]|\\\\[^[:cntrl:]])+"
     declare -gr _cfgName='^[A-Za-z_][A-Za-z0-9_]*'
-    declare -gr _cfgWordEnd='^[][:space:])]'
-    declare -gr _cfgEndOfLine='^[[:blank:]]*(#[^'$'\n'']*)?$'
 
-    # Variables that would change how the program or the commands it runs behave
+    # Only what separates words for bash: [:space:] and [:blank:] have others, e.g. a carriage return, after which bash
+    # does not start a comment
+
+    declare -gr _cfgBlank=$'[ \t]' _cfgSpace=$'[ \t\n]'
+    declare -gr _cfgElementEnd=$'^[ \t\n)]'
+    declare -gr _cfgWordEnd=$'^[] \t\n)]'
+    declare -gr _cfgEndOfLine="^${_cfgBlank}*(#[^"$'\n'"]*)?$"
+    declare -gr _cfgDeclare="^${_cfgBlank}*declare(${_cfgBlank}+-[a-zA-Z]+)*${_cfgBlank}+"
+
+    # Variables that would change how the program or the commands it runs behave: those of the environment, all of which
+    # have only capitals but for a few, and rayvn's test flags and private variables
     declare -gr _cfgSettingName='^[a-z][a-zA-Z0-9]*(\.([A-Za-z0-9_./@:-]+|\*))?$'
 
     # Settings (see defineSetting), each by PROJECT/NAME, and the values loaded from config files
@@ -412,20 +412,64 @@ _init_rayvn_config() {
     declare -gA _settingSection=()   # PROJECT/SECTION → its heading (see defineSetting --section)
     declare -gA _configValues=() _configLoaded=()
 
-    declare -gr _cfgReservedNames='^(BASH.*|ENV|PATH|IFS|CDPATH|GLOBIGNORE|EXECIGNORE|HOME|SHELL|SHELLOPTS|BASHOPTS|PS[0-4]|PROMPT_COMMAND|LD_.*|DYLD_.*|TMPDIR|PWD|OLDPWD|OPT.*|HIST.*|FUNCNEST|COMP.*|INPUTRC|TERM|LANG|LC_.*|TZ|POSIXLY_CORRECT|SRANDOM|RANDOM|SECONDS|LINENO|UID|EUID|PPID|_.*)$'
+    declare -gr _cfgReservedNames='^([A-Z][A-Z0-9_]*|BASH.*|LD_.*|DYLD_.*|GIT_.*|histchars|auto_resume|[a-z]+_proxy|rayvnTest_.*|_.*)$'
 }
 
-# Reads statements from a config file or string, and outputs those that only assign static values, each as written
-# (without trailing comments). Every other statement is left out, and reported on stderr with its line number: a
-# function, a command, a value that expands anything ($, `), an assignment followed by anything but a comment, etc.
-# Lines with only '{' or '}' are ignored. Args: input
+# Outputs the statements of a config file or string that only assign static values, each as written (without a trailing
+# comment), or only those of the variables whose names start with a prefix. Every other statement is left out, and
+# reported on stderr with its line number (see _cfgReadStatements).
+#
+# If evaluate is 1, outputs them for sourceConfigFile to evaluate instead: what is declared is made global, and a value
+# that is not a number is not given to a variable that is already an integer (see _cfgAssignable).
+# Args: input [prefix] [evaluate]
 
-_extractSafeStaticVarsOnly() {
-    local -a texts=()
-    _cfgReadStatements "$1" texts
-    printf "\n%s\n\n" "# ---- begin safe static variables"
-    (( ${#texts[@]} )) && printf '%s\n' "${texts[@]}"
-    printf "\n%s\n" "# ---- end safe static variables"
+_cfgSafeStatements() {
+    local input="$1" prefix="${2:-}" evaluate="${3:-0}"
+    [[ -n ${input} ]] || fail "missing required input"
+    local -a texts=() names=() flags=()
+    _cfgReadStatements "${input}" texts names flags
+    local name text value kind guard result reason
+    local -i i length
+    for (( i = 0; i < ${#texts[@]}; i++ )); do
+        name="${names[i]}" text="${texts[i]}"
+        [[ ${name} == "${prefix}"* ]] || continue
+        if (( evaluate )); then
+            guard=''
+            if [[ ${text} == *=* ]]; then
+                value="${text#*=}" kind=text
+                if [[ ${value} == '('* ]]; then
+                    _cfgArray "${value}" "${flags[i]}i" length result reason
+                    [[ ${result} == ok ]] && kind=number # all its elements are
+                else
+                    eval "value=${value}" # a word that expands nothing: this only unquotes it
+                    _cfgCheckInteger i "${value}" && kind=number
+                fi
+                guard="_cfgAssignable ${name} ${kind} && "
+            fi
+            if [[ ${text} =~ ${_cfgDeclare} ]]; then
+                text="declare -g${flags[i]} ${text:${#BASH_REMATCH[0]}}"
+                [[ -n ${guard} && ${kind} == text ]] && guard+="declare -g +i ${name} && " # for an integer that a caller's local hides
+            fi
+            text="${guard}${text}"
+        fi
+        printf '%s\n' "${text}"
+    done
+}
+
+# Succeeds if a config file's value can be given to a variable. Fails, with a message, if the variable is a reference to
+# another, or if it is an integer, by an earlier statement or in the program, and the value is not a number: bash
+# evaluates an integer's value as arithmetic, which can run commands. Args: name number|text
+
+_cfgAssignable() {
+    local _cfgAssignableDeclaration
+    _cfgAssignableDeclaration="${ declare -p "$1" 2> /dev/null; }"
+    if [[ ${_cfgAssignableDeclaration} =~ ^declare\ -[a-zA-Z]*n ]]; then
+        echo "config value of $1 ignored: it is a reference to another variable" >&2
+        return 1
+    elif [[ $2 == text && ${_cfgAssignableDeclaration} =~ ^declare\ -[a-zA-Z]*i ]]; then
+        echo "config value of $1 ignored: the value of an integer (declare -i) must be a number" >&2
+        return 1
+    fi
 }
 
 # Reads the statements of a config file or string, setting textsRef to those that only assign static values, each as
@@ -457,7 +501,7 @@ _cfgReadStatements() {
     while (( i < count )); do
         firstLine=i
         buffer="${_crsLinesRef[i]}"
-        if [[ ${buffer} =~ ^[[:blank:]]*(#.*)?$ || ${buffer} =~ ^[[:blank:]]*[{}][[:blank:]]*(#.*)?$ ]]; then
+        if [[ ${buffer} =~ ^${_cfgBlank}*(#.*)?$ || ${buffer} =~ ^${_cfgBlank}*[{}]${_cfgBlank}*(#.*)?$ ]]; then
             (( i++ ))
             continue
         fi
@@ -494,21 +538,22 @@ _cfgStatement() {
     local rest="$1"
     local _csNoName _csNoFlags # for the refs not given
     local -n _csResultRef=$2 _csLengthRef=$3 _csReasonRef=$4 _csNameRef=${5:-_csNoName} _csFlagsRef=${6:-_csNoFlags}
-    local -i used=0 n
+    local -i used=0 declared=0 n
     local flags='' name match
 
     _csResultRef=bad _csLengthRef=0 _csReasonRef=''
 
-    [[ ${rest} =~ ^[[:blank:]]* ]]; match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
-    if [[ ${rest} =~ ^declare[[:blank:]]+ ]]; then
+    [[ ${rest} =~ ^${_cfgBlank}* ]]; match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
+    if [[ ${rest} =~ ^declare${_cfgBlank}+ ]]; then
+        declared=1
         match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
-        while [[ ${rest} =~ ^-([a-zA-Z]+)[[:blank:]]+ ]]; do
+        while [[ ${rest} =~ ^-([a-zA-Z]+)${_cfgBlank}+ ]]; do
             flags+="${BASH_REMATCH[1]}"
             match="${BASH_REMATCH[0]}"; used+=${#match}; rest="${rest:${#match}}"
         done
         [[ ${flags} =~ ^[aAgrxilu]*$ ]] || { _csReasonRef="declare -${flags} is not allowed"; return 0; }
     fi
-    if [[ ${rest} =~ ^function[[:blank:]] || ${rest} =~ ^[A-Za-z_][A-Za-z0-9_]*[[:blank:]]*\(\) ]]; then
+    if [[ ${rest} =~ ^function${_cfgBlank} || ${rest} =~ ^[A-Za-z_][A-Za-z0-9_]*${_cfgBlank}*\(\) ]]; then
         _csReasonRef='it is a function'
         return 0
     fi
@@ -524,6 +569,7 @@ _cfgStatement() {
         else
             _cfgWord "${rest}" n _csResultRef _csReasonRef
             [[ ${_csResultRef} == ok ]] || return 0
+            (( declared )) && _cfgInParentheses "${rest:0:${n}}" && { _csResultRef=bad _csReasonRef="a value in parentheses cannot follow 'declare', which can take it for an array's"; return 0; }
             _cfgCheckInteger "${flags}" "${rest:0:${n}}" || { _csResultRef=bad _csReasonRef="the value of an integer (declare -i) must be a number"; return 0; }
         fi
         used+=n; rest="${rest:${n}}"
@@ -583,7 +629,7 @@ _cfgArray() {
     local -i wordLength
     _caLengthRef=1 _caResultRef=ok
     while true; do
-        if [[ ${rest} =~ ^([[:space:]]+|#[^$'\n']*)+ ]]; then
+        if [[ ${rest} =~ ^(${_cfgSpace}+|#[^$'\n']*)+ ]]; then
             match="${BASH_REMATCH[0]}"; (( _caLengthRef += ${#match} )); rest="${rest:${#match}}"
         fi
         if [[ -z ${rest} ]]; then
@@ -610,7 +656,7 @@ _cfgArray() {
         fi
         _cfgWord "${rest}" wordLength _caResultRef _caReasonRef
         [[ ${_caResultRef} == ok ]] || return 0
-        if (( wordLength == 0 )) && [[ ! ${rest} =~ ^[[:space:]\)] && -n ${rest} ]]; then
+        if (( wordLength == 0 )) && [[ -n ${rest} && ! ${rest} =~ ${_cfgElementEnd} ]]; then
             _caResultRef=bad _caReasonRef="an array element cannot contain '${rest:0:1}' unless it is quoted"
             return 0
         fi
@@ -627,6 +673,14 @@ _cfgCheckInteger() {
     local word="$2"
     [[ ${word} == \'*\' || ${word} == \"*\" ]] && word="${word:1:-1}"
     [[ ${word} =~ ^-?[0-9]+$ ]]
+}
+
+# Succeeds if a word is '(...)' once unquoted. Given to declare or local for a variable that is an array, bash reads such a
+# value again, as that of an array, and expands what is in it, however it was quoted. Args: word (that expands nothing)
+
+_cfgInParentheses() {
+    local value; eval "value=$1"
+    [[ ${value} == '('*')' ]]
 }
 
 # Sets nextIndexRef to the index of the line after the statement that starts at index first, which the reader left
@@ -660,87 +714,6 @@ _cfgSkipStatement() {
         [[ -z ${quote} ]] && (( depth <= 0 )) && break
     done
     _cssNextRef=lineIndex
-}
-
-# Written by ChatGPT 4o
-_globalizeDeclarations() {
-    gsed -E '
-        /^(declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*)-g([a-zA-Z]*[[:space:]]+)?/b end
-        s/^(declare[[:space:]]+-)([a-zA-Z]+)([[:space:]]+)/\1g\2\3/
-        t end
-        s/^(declare)([[:space:]]+)/\1 -g\2/
-
-        :end
-
-        /^[[:space:]]*[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*=\(/ {
-            s/^([[:space:]]*)([a-zA-Z_][a-zA-Z0-9_]*)[[:space:]]*=\(( .*)\)$/\1declare -g -a \2=(\3)/
-        }
-    '
-}
-
-# Written by ChatGPT 4o
-_filterStaticVarsByPrefix() {
-    local input="$1"
-    local prefix="$2"
-
-    [[ -f "${input}" ]] && input="${ <"${input}"; }"
-
-    gawk -v prefix="${prefix}" '
-    BEGIN {
-        collecting = 0
-        buffer = ""
-        parens = 0
-    }
-
-    function flush() {
-        if (collecting) {
-            print buffer
-            collecting = 0
-            buffer = ""
-            parens = 0
-        }
-    }
-
-    {
-        line = $0
-        stripped = line
-        sub(/^[ \t]+/, "", stripped)
-
-        if (stripped ~ /^#/ || stripped == "") {
-            if (collecting) buffer = buffer "\n" line
-            next
-        }
-
-        if (!collecting) {
-            split(stripped, parts, "=")
-            raw = parts[1]
-            sub(/^(declare|typeset|local|export)[ \t]+/, "", raw)
-            n = split(raw, tokens, /[ \t]+/)
-            for (i = 1; i <= n; i++) {
-                if (tokens[i] !~ /^-/) {
-                    var = tokens[i]
-                    break
-                }
-            }
-            if (var ~ ("^" prefix )) {
-                collecting = 1
-                buffer = line
-                if (line ~ /=\([ \t]*$/ || line ~ /\([ \t]*$/) {
-                    parens++
-                } else {
-                    flush()
-                }
-            }
-        } else {
-            buffer = buffer "\n" line
-            if (line ~ /\(/) parens++
-            if (line ~ /\)/) parens--
-            if (parens <= 0) flush()
-        }
-    }
-
-    END { flush() }
-    ' <<< "${input}"
 }
 
 # The config file of a project (see defineSetting). Args: project
@@ -845,35 +818,33 @@ _cfgLoadConfig() {
     _configLoaded[$1]=1
     local file; file="${ _cfgConfigFile "$1"; }"
     [[ -f ${file} ]] || return 0
-    local -a texts=() names=() flags=() args=()
+    local -a texts=() names=() flags=()
     _cfgReadStatements "${file}" texts names flags
     local -i i
     local text localFlags
     for (( i = 0; i < ${#texts[@]}; i++ )); do
         text="${texts[i]}"
-        [[ ${text} =~ ^[[:blank:]]*(declare[[:blank:]]+(-[a-zA-Z]+[[:blank:]]+)*)? ]] && text="${text:${#BASH_REMATCH[0]}}"
+        [[ ${text} =~ ${_cfgDeclare} || ${text} =~ ^${_cfgBlank}* ]] && text="${text:${#BASH_REMATCH[0]}}"
         [[ ${text} == *=* ]] || continue # declare -FLAGS NAME: no value
         localFlags="${flags[i]//[^aA]/}"
-        args+=("${names[i]}" "local ${localFlags:+-${localFlags} }${text}")
+        # Assigned apart from local, which can take a value in parentheses for an array's (see _cfgInParentheses), and
+        # not at all if it cannot be local (a readonly variable of the program)
+        _cfgCaptureValue "$1" "${names[i]}" "local ${localFlags:+-${localFlags} }${names[i]} && ${text}"
     done
-    (( ${#args[@]} )) && _cfgCaptureValues "$1" "${args[@]}"
     return 0
 }
 
-# Evaluates each statement, which the reader passed (so it only assigns static values), as a local variable, then
-# saves its value (see _cfgLoadConfig). Its own variables start with '_', which the reader does not allow in names, so
-# that no statement can change them. Args: project name statement [name statement]...
+# Evaluates a statement, which the reader passed (so it only assigns a static value), as a local variable, then saves its
+# value (see _cfgLoadConfig). Each has its own call, so that what one makes of a variable cannot change what bash makes
+# of a later value. Its own variables start with '_', which the reader does not allow in names, so that no statement can
+# change them. Args: project name statement
 
-_cfgCaptureValues() {
-    local _cfgCaptureProject="$1"; shift
-    while (( $# )); do
-        eval "$2"
-        _cfgSaveValue "${_cfgCaptureProject}" "$1"
-        shift 2
-    done
+_cfgCaptureValue() {
+    local _cfgCaptureProject="$1" _cfgCaptureName="$2"
+    eval "$3" && _cfgSaveValue "${_cfgCaptureProject}" "${_cfgCaptureName}"
 }
 
-# Saves the value of the local variable a statement set (see _cfgCaptureValues). Args: project name
+# Saves the value of the local variable a statement set (see _cfgCaptureValue). Args: project name
 
 _cfgSaveValue() {
     local _cfgSaveDeclaration; _cfgSaveDeclaration="${ declare -p "$2" 2> /dev/null; }" || return 0
