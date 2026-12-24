@@ -25,7 +25,7 @@ getOAuthService() {
 
     local authUrlVarName="_${providerName}AuthUrl"
     local tokenUrlVarName="_${providerName}TokenUrl"
-    if ! varDefined authUrlVarName || ! varDefined tokenUrlVarName; then
+    if ! varDefined "${authUrlVarName}" || ! varDefined "${tokenUrlVarName}"; then
         fail "OAuth service '${providerName}' not supported"
     fi
 
@@ -59,7 +59,7 @@ getOAuthService() {
     copyMap _oAuthServiceMap "${resultMapVarName}"
 }
 
-# ◇ Run the full OAuth authorization code flow and store tokens in the keychain.
+# ◇ Run the full OAuth authorization code flow and store tokens in the keychain. If it fails, what was stored is kept.
 #
 # · ARGS
 #
@@ -71,7 +71,8 @@ setupOAuthService() {
     _setupOAuthService "${serviceVarName}"
 }
 
-# ◇ Outputs a valid access token for the service, refreshing it automatically if expired.
+# ◇ Outputs a valid access token for the service, refreshing it automatically if expired. Fails if there is none, or if it
+#   cannot be refreshed. Use captureSecret to get it in a variable, and check its status.
 #
 # · ARGS
 #
@@ -115,41 +116,17 @@ _ensureClientIdAndSecret() {
     local -n clientIdRef="${clientIdVarName}"
     local -n clientSecretRef="${clientSecretVarName}"
 
-    local clientIdFromKeychain=0
-    local clientSecretFromKeychain=0
+    # Those not already provided come from the keychain, or else are asked for. They are stored only once they have worked
+    # (see _setupOAuthService), so that a wrong one is asked for again.
 
-    # Try to get client ID from keychain if not already provided
-    if [[ -z "${clientIdRef}" ]]; then
-        clientIdRef=${ _retrieveSecret 'client_id'; }
-        if [[ -n "${clientIdRef}" ]]; then
-            clientIdFromKeychain=1
-        fi
-    fi
+    [[ -n ${clientIdRef} ]] || _loadSecret 'client_id' "${clientIdVarName}"
+    [[ -n ${clientSecretRef} ]] || _loadSecret 'client_secret' "${clientSecretVarName}"
 
-    # Try to get client secret from keychain if not already provided
-    if [[ -z "${clientSecretRef}" ]]; then
-        clientSecretRef=${ _retrieveSecret 'client_secret'; }
-        if [[ -n "${clientSecretRef}" ]]; then
-            clientSecretFromKeychain=1
-        fi
-    fi
-
-    # Prompt for client ID if still not available
     if [[ -z "${clientIdRef}" ]]; then
         request "Enter your ${providerName^} API OAuth client ID" clientIdRef true || bye 'client ID is required'
     fi
-
-    # Prompt for client secret if still not available
     if [[ -z "${clientSecretRef}" ]]; then
         secureRequest "Enter your ${providerName^} API OAuth client secret" clientSecretRef true || bye 'client secret is required'
-    fi
-
-    # Store credentials in keychain if we did not already
-    if ((  ! clientIdFromKeychain )); then
-        _storeSecret 'client_id' "${clientIdVarName}"
-    fi
-    if (( ! clientSecretFromKeychain )); then
-        _storeSecret 'client_secret' "${clientSecretVarName}"
     fi
 }
 
@@ -170,58 +147,166 @@ _storeSecret() {
     secretStore "oauth_${providerName}" "${key}" "${valueRef}"
 }
 
-_retrieveSecret() {
-    local key="$1"
-    secretRetrieve "oauth_${providerName}" "${key}"
+# Sets the named var to a stored secret, or to nothing if there is none. Args: key resultVar
+
+_loadSecret() {
+    captureSecret "$2" secretRetrieve "oauth_${providerName}" "$1"
+    (( $? != 2 )) || fail
 }
 
-_deleteSecret() {
-    local key="$1"
-    secretDelete "oauth_${providerName}" "${key}"
-}
+# Waits for the browser to be redirected to a port of this computer with the authorization code, and sets the named var to
+# it. Only a request with the state that was put in the authorization URL counts: any page open in the browser can make a
+# request to the port. Args: port state resultRef
 
-# Capture OAuth authorization code via local HTTP server
 _captureOAuthCode() {
-    local port="$1"
-    local -n authCodeRef="$2"
+    local port="$1" state="$2"
+    local -n _cocResultRef=$3
+    local html request failures=0
+    html="${ _oAuthSuccessHtml; }"
+    local length; length="${ printf '%s' "${html}" | wc -c; }"
+    local -A params
 
-    # Create a fifo for communication
-    local fifoPath
-    fifoPath="${ makeTempFifo; }"
+    while true; do
 
-    # Start a simple HTTP server using netcat or bash
-    (
-        # Clear traps inherited from parent to prevent cleanup interference
-        trap - EXIT INT TERM HUP
+        # The reply is sent whatever the request is, since nc cannot wait to see it. Only this computer can connect.
 
-        # Try to use nc (netcat) first for better compatibility
-        if command -v nc > /dev/null 2>&1; then
-            while true; do
-                # Read HTTP request
-                local request
-                request=${ (echo -e "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"; _oAuthSuccessHtml) | nc -l "${port}" 2> /dev/null; }
-
-                # Extract code from request
-                if [[ "${request}" =~ code=([^&[:space:]]+) ]]; then
-                    local authCode="${BASH_REMATCH[1]}"
-                    echo "${authCode}" > "${fifoPath}"
-                    break
-                fi
-            done
-        else
-            # Fallback: use bash with /dev/tcp (requires bash with network support)
-            fail "netcat (nc) is required but not found. Please install netcat."
+        captureSecret request _answerOneRequest "${port}" "${html}" $(( length ))
+        if (( $? != 0 )) && [[ -z ${request} ]]; then
+            (( failures += 1 ))
+            (( failures < 5 )) || fail "could not listen for the authorization on port ${port}"
+            sleep 0.2
+            continue
         fi
-    ) &
+        failures=0
+        _parseOAuthCallback "${request}" params || continue
+        [[ ${params[state]} == "${state}" ]] || continue
+        [[ -z ${params[error]} ]] || fail "authorization was refused:" literal "${params[error]}"
+        [[ -n ${params[code]} ]] || continue
+        _cocResultRef="${params[code]}"
+        return 0
+    done
+}
 
-    local serverPid=$!
+# Answers one HTTP request to a port with a page, and outputs the request. Args: port html length
 
-    # Read the auth code from the pipe (blocks until server writes it)
-    authCodeRef=${ cat "${fifoPath}"; }
+_answerOneRequest() {
+    printf '%s\r\n' 'HTTP/1.1 200 OK' 'Content-Type: text/html; charset=utf-8' "Content-Length: $3" 'Connection: close' '' "$2" |
+        nc -l 127.0.0.1 "$1" 2> /dev/null
+}
 
-    # Clean up
-    rm -f "${fifoPath}"
-    kill "${serverPid}" 2> /dev/null || true
+# Sets the named map to the query parameters of an HTTP GET request; returns 1 if it is not one or has none
+
+_parseOAuthCallback() {
+    local requestLine="${1%%$'\n'*}" query pair
+    local -n _pocParamsRef=$2
+    _pocParamsRef=()
+    [[ ${requestLine} =~ ^GET\ [^?\ ]*\?([^\ ]+)\ HTTP/ ]] || return 1
+    local pairs; IFS='&' read -r -a pairs <<< "${BASH_REMATCH[1]}"
+    for pair in "${pairs[@]}"; do
+        [[ ${pair} == ?*=* ]] || continue
+        _urlDecode "${pair#*=}" query
+        _pocParamsRef["${pair%%=*}"]="${query}"
+    done
+    return 0
+}
+
+_uriEncode() {
+    printf '%s' "$1" | jq -sRr '@uri'
+}
+
+# Sets the named var to decoded text, or to nothing if it is not valid. Args: text resultRef
+
+_urlDecode() {
+    local text="${1//+/ }"
+    local -n _udResultRef=$2
+    local invalid='%($|[^0-9a-fA-F]|[0-9a-fA-F]($|[^0-9a-fA-F]))' # a % without two hex digits
+    [[ ${text} =~ ${invalid} ]] && text=''
+    text="${text//\\/\\\\}"
+    printf -v _udResultRef '%b' "${text//%/\\x}"
+}
+
+# Sets the named var to names and values encoded as a URL's query or a form. Args: resultRef [name value]...
+
+_encodeParams() {
+    local -n _epResultRef=$1
+    local _epEncoded _epValue
+    shift
+    _epEncoded=''
+    while (( $# )); do
+        captureSecret _epValue _uriEncode "$2" || fail
+        _epEncoded+="${_epEncoded:+&}$1=${_epValue}"
+        shift 2
+    done
+    _epResultRef="${_epEncoded}"
+}
+
+# Sets the named var to 43 random characters that need no encoding in a URL
+
+_randomUrlText() {
+    local -n _rutResultRef=$1
+    captureSecret _rutResultRef _randomBase64Url
+    (( ${#_rutResultRef} == 43 )) || fail "could not get random data"
+}
+
+_randomBase64Url() {
+    head -c 32 /dev/urandom | _base64Url
+}
+
+_base64Url() {
+    base64 | tr '+/' '-_' | tr -d '=\n'
+}
+
+# Outputs the PKCE challenge for a verifier: only who has the verifier can then use the authorization code
+
+_oAuthChallenge() {
+    local -a hash=(sha256sum)
+    command -v sha256sum > /dev/null || hash=(shasum -a 256)
+    local digest; digest="${ printf '%s' "$1" | "${hash[@]}"; }"
+    digest="${digest%% *}"
+    [[ ${digest} =~ ^[0-9a-f]{64}$ ]] || fail "could not hash the authorization verifier"
+    local escaped='' i
+    for (( i=0; i < 64; i+=2 )); do
+        escaped+="\\x${digest:${i}:2}"
+    done
+    printf '%b' "${escaped}" | _base64Url
+}
+
+# Requests a token, and sets the named var to the response, with the time it expires added. What is sent is given to curl
+# on standard input, so that no secret is in the arguments of a process. Args: resultRef url what [name value]...
+
+_requestOAuthToken() {
+    local -n _rotResultRef=$1
+    local url="$2" what="$3" body response errorText accessToken expiresIn
+    _encodeParams body "${@:4}"
+    captureSecret response _postForm "${url}" "${body}" ||
+        fail "OAuth token ${what} failed: could not reach" url "${url}"
+
+    captureSecret errorText _jsonValue "${response}" \
+        'if .error then "\(.error) \(.error_description // "")" else empty end' 2> /dev/null ||
+        fail "OAuth token ${what} failed: the response is not valid"
+    if [[ -n ${errorText} ]]; then
+        local hint="Run with --setup to re-authenticate"
+        [[ ${errorText} == *_client* ]] && # setup would use the stored ones again
+            hint="Run with --setup, with ${providerName^^}_CLIENT_ID and ${providerName^^}_CLIENT_SECRET set to the right ones"
+        fail "OAuth token ${what} failed:" literal "${errorText}" nl "${hint}"
+    fi
+    captureSecret accessToken _jsonValue "${response}" '.access_token // empty'
+    [[ -n ${accessToken} ]] || fail "OAuth token ${what} returned no access token. Run with --setup to re-authenticate"
+    captureSecret expiresIn _jsonValue "${response}" '.expires_in // 0'
+    [[ ${expiresIn} =~ ^[0-9]{1,10}$ ]] || fail "OAuth token ${what} failed: the response has no valid expiry"
+
+    local expires; expires=$(( ${ date +%s; } + 10#${expiresIn} ))
+    captureSecret _rotResultRef _jsonValue "${response}" ". + {expiration_timestamp: ${expires}}" || fail
+}
+
+_postForm() {
+    printf '%s' "$2" | curl -sS -X POST --data @- "$1"
+}
+
+# Outputs the result of a jq filter on JSON text, on one line. Args: json filter
+
+_jsonValue() {
+    printf '%s' "$1" | jq -rc "$2"
 }
 
 # Perform OAuth setup
@@ -229,24 +314,25 @@ _setupOAuthService() {
 
     local serviceVarName="$1"
     local -n serviceRef="${serviceVarName}"
+    local providerName="${serviceRef[${_oAuthProviderKey}]}" # Required for secrets
     local authUrl="${serviceRef[${_oAuthUrlKey}]}"
     local tokenUrl="${serviceRef[${_oAuthTokenKey}]}"
     local clientId="${serviceRef[${_oAuthIdKey}]}"
     local clientSecret="${serviceRef[${_oAuthSecretKey}]}"
     local authScope="${serviceRef[${_oAuthScopeKey}]}"
 
-    # Delete all secrets for this provider
+    command -v nc > /dev/null || fail "netcat (nc) is required but not found. Please install netcat."
 
-    local providerName="${serviceRef[${_oAuthProviderKey}]}" # Required for secrets
-    _deleteSecret 'token'
-    _deleteSecret 'client_id'
-    _deleteSecret 'client_secret'
-
-    # Generate authorization URL
-    local redirectPort
-    redirectPort=${ _findFreePort; }
+    # Generate authorization URL. Without prompt=consent, Google gives a refresh token only the first time.
+    local redirectPort state verifier challenge query
+    redirectPort="${ _findFreePort; }"
     local redirectUri="http://localhost:${redirectPort}"
-    local authUrlWithParams="${authUrl}?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${authScope}&access_type=offline"
+    _randomUrlText state
+    _randomUrlText verifier
+    challenge="${ _oAuthChallenge "${verifier}"; }"
+    _encodeParams query client_id "${clientId}" redirect_uri "${redirectUri}" response_type code scope "${authScope}" \
+        access_type offline prompt consent state "${state}" code_challenge "${challenge}" code_challenge_method S256
+    local authUrlWithParams="${authUrl}?${query}"
 
     debug "Starting local OAuth callback server on port ${redirectPort}"
     if canOpenUrls; then
@@ -254,50 +340,22 @@ _setupOAuthService() {
         openUrl "${authUrlWithParams}"
     else
         show "Open this URL in a browser to authorize (redirecting to port ${redirectPort} here, e.g. forwarded over ssh):"
-        show bold "${authUrlWithParams}"
+        show url "${authUrlWithParams}"
     fi
 
     # Capture the authorization code from the callback
     local authCode
     show -n "Waiting for authorization callback"
-    _captureOAuthCode "${redirectPort}" authCode
-
-    if [[ -z "${authCode}" ]]; then
-        fail "Failed to capture authorization code"
-    fi
-
+    _captureOAuthCode "${redirectPort}" "${state}" authCode
     echo " ${successCheckMark}"
 
     # Exchange authorization code for tokens
-    local tokenResponse
-    tokenResponse=${ curl -s -X POST "${tokenUrl}" \
-      -d "client_id=${clientId}" \
-      -d "client_secret=${clientSecret}" \
-      -d "code=${authCode}" \
-      -d "redirect_uri=${redirectUri}" \
-      -d "grant_type=authorization_code"; }
-
-    # Check for errors in token response
-    local error
-    error=${ echo "${tokenResponse}" | jq -r '.error // empty'; }
-    if [[ -n "${error}" ]]; then
-        local errorDescription
-        errorDescription=${ echo "${tokenResponse}" | jq -r '.error_description // empty'; }
-        fail "OAuth token exchange failed: ${error}" nl "${errorDescription}"
-    fi
-
-    # Add expiration timestamp to token response
-    local expiresIn
-    expiresIn=${ echo "${tokenResponse}" | jq -r '.expires_in // 0'; }
-    local expirationTimestamp
-    expirationTimestamp=$(( ${ date +%s; } + expiresIn ))
-
-    # Save token with expiration timestamp (compress to single line for keychain storage)
     local token
-    token=${ echo "${tokenResponse}" | jq -c --arg exp "${expirationTimestamp}" '. + {expiration_timestamp: ($exp | tonumber)}'; }
-    _storeSecret 'token' token
+    _requestOAuthToken token "${tokenUrl}" exchange client_id "${clientId}" client_secret "${clientSecret}" \
+        code "${authCode}" code_verifier "${verifier}" redirect_uri "${redirectUri}" grant_type authorization_code
 
-    # Re-store credentials (they were deleted at the start of setup)
+    # Replace what was stored, now that there is something to replace it with
+    _storeSecret 'token' token
     _storeSecret 'client_id' clientId
     _storeSecret 'client_secret' clientSecret
 
@@ -311,85 +369,50 @@ _getOAuthAccessToken() {
     local providerName="${serviceRef[${_oAuthProviderKey}]}"
     local clientId="${serviceRef[${_oAuthIdKey}]}"
     local clientSecret="${serviceRef[${_oAuthSecretKey}]}"
-    local token
-    local accessToken
-    local refreshToken
-    local expirationTimestamp
-    token=${ _retrieveSecret token; }
-    accessToken=${ echo "${token}" | jq -r '.access_token // empty'; }
-    refreshToken=${ echo "${token}" | jq -r '.refresh_token // empty'; }
-    expirationTimestamp=${ echo "${token}" | jq -r '.expiration_timestamp // 0'; }
+    local token accessToken refreshToken expirationTimestamp
+    _loadSecret 'token' token
+    [[ -n ${token} ]] || fail "no OAuth token is stored. Run with --setup to authenticate"
+    captureSecret accessToken _jsonValue "${token}" '.access_token // empty'
+    captureSecret refreshToken _jsonValue "${token}" '.refresh_token // empty'
+    captureSecret expirationTimestamp _jsonValue "${token}" '.expiration_timestamp // 0'
+    [[ ${expirationTimestamp} =~ ^[0-9]{1,15}$ ]] || expirationTimestamp=0
 
-    # Check if token is expired
-    local currentTimestamp
-    currentTimestamp=${ date +%s; }
-    local isExpired=false
-
-    if (( expirationTimestamp == 0 )) || (( currentTimestamp >= expirationTimestamp )); then
-        isExpired=true
-    fi
-
-    # Only refresh if token is expired and we have a refresh token
-    if [[ "${isExpired}" == true ]] && [[ -n "${refreshToken}" ]]; then
+    if [[ -z ${accessToken} ]] || (( ${ date +%s; } >= 10#${expirationTimestamp} )); then
+        [[ -n ${refreshToken} ]] || fail "the OAuth token has expired. Run with --setup to re-authenticate"
         _ensureClientIdAndSecret "${providerName}" clientId clientSecret
 
-        local tokenResponse
-        tokenResponse=${ curl -s -X POST "${_googleTokenUrl}" \
-          -d "client_id=${clientId}" \
-          -d "client_secret=${clientSecret}" \
-          -d "refresh_token=${refreshToken}" \
-          -d "grant_type=refresh_token"; }
+        local refreshed
+        _requestOAuthToken refreshed "${serviceRef[${_oAuthTokenKey}]}" refresh client_id "${clientId}" \
+            client_secret "${clientSecret}" refresh_token "${refreshToken}" grant_type refresh_token
 
-        # Check for errors in token response
-        local error
-        error=${ echo "${tokenResponse}" | jq -r '.error // empty'; }
-        if [[ -n "${error}" ]]; then
-            local errorDescription
-            errorDescription=${ echo "${tokenResponse}" | jq -r '.error_description // empty'; }
-            fail "OAuth token refresh failed: ${error}" nl "${errorDescription}" nl "Run with --setup to re-authenticate"
-        fi
-
-        # Update access token but keep refresh token
-        local newAccessToken
-        newAccessToken=${ echo "${tokenResponse}" | jq -r '.access_token // empty'; }
-
-        if [[ -z "${newAccessToken}" ]]; then
-            fail "OAuth token refresh returned empty access token. Run with --setup to re-authenticate"
-        fi
-
-        accessToken="${newAccessToken}"
-
-        # Get new expiration time
-        local expiresIn
-        expiresIn=${ echo "${tokenResponse}" | jq -r '.expires_in // 0'; }
-        local newExpirationTimestamp
-        newExpirationTimestamp=$(( ${ date +%s; } + expiresIn ))
-
-        # Update token with new access token and expiration (compress to single line)
-        token=${ echo "${token}" | jq -c --arg at "${newAccessToken}" --arg exp "${newExpirationTimestamp}" \
-            '.access_token = $at | .expiration_timestamp = ($exp | tonumber)'; }
+        # The response has no refresh token, unless it is to replace the one we have
+        captureSecret token _mergeTokens "${token}" "${refreshed}" || fail
+        captureSecret accessToken _jsonValue "${token}" '.access_token'
         _storeSecret 'token' token
     fi
 
     echo "${accessToken}"
 }
 
+_mergeTokens() {
+    printf '%s\n' "$1" "$2" | jq -cs '.[0] + (.[1] | with_entries(select(.value != null and .value != "")))'
+}
+
+# Outputs the first port in a range that nothing on this computer listens on. The browser may take localhost as either of
+# its addresses, so both must be free. Connecting to a closed port of this computer fails at once.
+
 _findFreePort() {
     local port
     local startPort="${1:-8080}"
     local maxPort="${2:-8180}"
 
-    for port in ${ seq ${startPort} ${maxPort}; }; do
-        # Try to connect to the port - if connection fails, port is free
-        # Using bash's /dev/tcp feature with a timeout
-        if ! timeout 0.1 bash -c "echo > /dev/tcp/127.0.0.1/${port}" 2> /dev/null; then
-            # Port is free (connection failed)
+    for (( port=startPort; port <= maxPort; port++ )); do
+        if ! ( : <> "/dev/tcp/127.0.0.1/${port}" ) 2> /dev/null && ! ( : <> "/dev/tcp/::1/${port}" ) 2> /dev/null; then
             echo "${port}"
             return 0
         fi
     done
 
-    # Fallback if no free port found in range
     fail "Could not find a free port in range ${startPort}-${maxPort}"
 }
 
@@ -401,7 +424,7 @@ _oAuthSuccessHtml() {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Authorization Successful</title>
+    <title>Authorization Received</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -422,11 +445,6 @@ _oAuthSuccessHtml() {
             max-width: 440px;
             width: 100%;
         }
-        .icon {
-            font-size: 64px;
-            margin-bottom: 24px;
-            animation: scaleIn 0.5s ease-out;
-        }
         h1 {
             color: #1a202c;
             font-size: 28px;
@@ -438,17 +456,12 @@ _oAuthSuccessHtml() {
             font-size: 16px;
             line-height: 1.6;
         }
-        @keyframes scaleIn {
-            from { transform: scale(0); opacity: 0; }
-            to { transform: scale(1); opacity: 1; }
-        }
     </style>
 </head>
 <body>
     <div class="container">
-        <div class="icon">✓</div>
-        <h1>Authorization Successful</h1>
-        <p>You can close this window and return to the terminal.</p>
+        <h1>Authorization Received</h1>
+        <p>You can close this window and return to the terminal, which shows whether it succeeded.</p>
     </div>
 </body>
 </html>
