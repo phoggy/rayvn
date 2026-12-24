@@ -2058,6 +2058,7 @@ testCallersVariableNames() {
     local _name
     for _name in value name result resultRef index i key match array arrayRef max file dir flags varName count var text \
                  declaration path pathVariable paths newPath line prefix header column REPLY; do
+        unset ${_name} # e.g. Nix's shell has a global 'name', which would show once the local is unset
         _testCallersVariableName ${_name} || fail
     done
 }
