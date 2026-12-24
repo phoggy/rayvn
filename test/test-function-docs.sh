@@ -23,6 +23,8 @@ main() {
     testReplaceDocCommentReplace
     testSaveAndLoadDocTimestamps
     testSortTargetsByFileOrder
+    testLoadApiKey
+    testApiKeyIsNotAnArgument
 }
 
 init() {
@@ -437,6 +439,40 @@ testSortTargetsByFileOrder() {
 
     unset "_rayvnProjects[${projName}::library]"
     rm -f "${libFile}"
+}
+
+# ============================================================================
+# _loadApiKey, _callClaudeApi
+# ============================================================================
+
+testLoadApiKey() {
+    (
+        HOME="${ makeTempDir; }"; mkdir -p "${HOME}/.config/rayvn" || fail
+        local key ANTHROPIC_API_KEY=fromEnv
+        captureSecret key _loadApiKey || fail "the environment variable must be used"
+        assertEqual 'fromEnv' "${key}"
+        printf '  from-file \n\n' > "${HOME}/.config/rayvn/.anthropic"
+        captureSecret key _loadApiKey || fail "the file must be used"
+        assertEqual 'from-file' "${key}" "the file comes first, without its whitespace"
+        rm "${HOME}/.config/rayvn/.anthropic"; ANTHROPIC_API_KEY=''
+        captureSecret key _loadApiKey 2> /dev/null && fail "it must fail without a key"
+        assertEqual '' "${key}"
+    ) || fail
+}
+
+# Other processes can see the arguments of a command
+testApiKeyIsNotAnArgument() {
+    (
+        local dir; dir="${ makeTempDir; }"
+        curl() {
+            printf '%s\n' "$@" > "${dir}/args"; cat > "${dir}/stdin"
+            echo '{"stop_reason":"end_turn","content":[{"type":"thinking"},{"type":"text","text":"# ◇ Doc."}]}'
+        }
+        assertEqual '# ◇ Doc.' "${ _callClaudeApi 'the prompt' 'the spec' 'theKey'; }"
+        assertEqual 'x-api-key: theKey' "${ cat "${dir}/stdin"; }"
+        assertContains '@-' "${ cat "${dir}/args"; }"
+        ! grep -q theKey "${dir}/args" || fail "the key is an argument"
+    ) || fail
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/function-docs' 'rayvn/test'

@@ -126,7 +126,7 @@ updateDocs() {
     _initIndex
 
     local apiKey
-    apiKey=${ _loadApiKey; } || return 1
+    captureSecret apiKey _loadApiKey || return 1
 
     local specFile="${rayvnHome}/etc/function-doc-spec.md"
     [[ -f "${specFile}" ]] || fail "Doc spec not found:" path "${specFile}"
@@ -477,9 +477,11 @@ _callClaudeApi() {
         }'; }
     # lint-skip-end
 
+    # The key goes to curl on stdin, since other processes can see its arguments
+
     local response
-    response=${ curl -s -X POST 'https://api.anthropic.com/v1/messages' \
-        -H "x-api-key: ${apiKey}" \
+    response=${ printf 'x-api-key: %s\n' "${apiKey}" | curl -s -X POST 'https://api.anthropic.com/v1/messages' \
+        -H @- \
         -H 'anthropic-version: 2026-10-21' \
         -H 'anthropic-beta: server-side-fallback-2026-07-01' \
         -H 'content-type: application/json' \
@@ -899,10 +901,11 @@ _docTimestampsFile() {
 
 # Echo the Anthropic API key from config file or env var, or fail with instructions.
 # Config file is preferred over the env var since env files are often checked into repos.
+# Use captureSecret to get it in a variable.
 _loadApiKey() {
     local keyFile="${HOME}/.config/rayvn/.anthropic"
     if [[ -f "${keyFile}" ]]; then
-        local key; key=${ cat "${keyFile}"; }
+        local key; readFile "${keyFile}" key
         # Strip whitespace and newlines
         key="${key//[[:space:]]/}"
         if [[ -n "${key}" ]]; then
