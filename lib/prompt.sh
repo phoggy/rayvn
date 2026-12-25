@@ -181,7 +181,8 @@ countdown() {
 #   doneLabel (string)      Shown after the prompt in place of the time left when the check succeeds, e.g. '✔'.
 #   checkFunction (fnRef)   Function called about twice a second, with the remaining args, until it succeeds. It must
 #                           return at once, and runs in the caller's shell, so it can set the caller's variables (e.g.
-#                           through a nameref arg).
+#                           through a nameref arg). It should not both set an INT trap and show a prompt: a ctrl-c
+#                           while that prompt draws a long list may then be ignored, and must be pressed again.
 #   [...] (string)          Arguments for checkFunction.
 #
 # · RETURNS
