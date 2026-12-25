@@ -9,12 +9,12 @@
 # ASSERT FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
-# ◇ Fail if a pattern is found in a file.
+# ◇ Fail if a grep pattern is found in a file, or if the file does not exist or cannot be searched.
 #
 # · ARGS
 #
 #   match (string)  Pattern to search for.
-#   file (string)   Path to the file to search.
+#   file (file)     Path to the file to search.
 
 assertNotInFile() {
     local match="$1"
@@ -141,14 +141,14 @@ assertContains() {
     [[ ${actual} == *"${expected}"* ]] || fail "${msg}"
 }
 
-# ◇ Fail if a numeric value is not within the inclusive range [min, max].
+# ◇ Fail if a value is not an integer within the inclusive range [min, max].
 #
 # · ARGS
 #
 #   value (int)   Value to check.
 #   min (int)     Minimum allowed value (inclusive).
 #   max (int)     Maximum allowed value (inclusive).
-#   msg (string)  Custom failure message.
+#   msg (string)  Optional custom failure message.
 
 assertInRange() {
     local value="$1"
@@ -376,7 +376,8 @@ assertHashKeyIsNotDefined() {
     [[ -v $1[$2] ]] && fail "$1[$2] is defined" || true
 }
 
-# ◇ Fail if the value at a key in an associative array does not equal the expected value.
+# ◇ Fail if the value at a key in an associative array does not equal the expected value, or if the array or key is not
+#   defined.
 #
 # · ARGS
 #

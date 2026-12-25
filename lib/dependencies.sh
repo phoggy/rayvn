@@ -136,8 +136,8 @@ checkGemDependencies() {
 #
 # · ARGS
 #
-#   projectName (string)  Name of the rayvn project (e.g. "rayvn", "valt").
-#   projectRoot (string)  Root path of the project; defaults to ${projectName}Home or PWD.
+#   projectName (string)  Name of the rayvn project (e.g. 'rayvn', 'valt').
+#   projectRoot (dir)     Root path of the project (default: the project's home variable, e.g. valtHome, else PWD).
 
 getBrewDependencies() {
     local projectName="$1"

@@ -687,7 +687,12 @@ eraseVars() {
 #
 # · ARGS
 #
-#   varName (stringRef)  Name of an associative array to register; may be repeated.
+#   varName (mapRef)  Name of an associative array to register; may be repeated.
+#
+# · NOTES
+#
+#   Child processes get the map as it was when registered. After changing it, register it again: that replaces what was
+#   registered for it before, here or in a parent process.
 #
 # · EXAMPLE
 #
@@ -1080,7 +1085,7 @@ indexOf() {
 #
 # · ARGS
 #
-#   item (string)        Value to search for.
+#   item (string)        Value to search for: any text, matched exactly, also if it starts with '-'.
 #   arrayRef (arrayRef)  Name of the indexed array to search.
 
 memberOf() {
@@ -1143,12 +1148,12 @@ numericPlaces() {
     echo "${#maxValue}" # return count of digits
 }
 
-# ◇ Outputs a number right-aligned within a fixed-width field.
+# ◇ Outputs a number right-aligned, with leading spaces, in a field of at least the given width.
 #
 # · ARGS
 #
 #   number (int)  Number to output.
-#   places (int)  Minimum field width; defaults to 1.
+#   places (int)  Minimum field width (default: 1).
 
 padNumber() {
     local number="$1"
@@ -1539,14 +1544,15 @@ tildePath() {
 }
 
 # ◇ Read the entire contents of a file into a variable, without forking a subprocess.
-#   Trailing newlines are stripped, matching command substitution behavior.
+#   Trailing newlines are stripped, matching command substitution behavior. Fails if the file does not exist or cannot
+#   be read. For text only: reading stops at the first NUL byte.
 #
 # · USAGE
 #
 #   readFile [-p] file resultVar
 #
 #   -p                     Preserve trailing newlines instead of stripping them.
-#   file (string)          Path to the file to read.
+#   file (file)            Path to the file to read.
 #   resultVar (stringRef)  Name of variable to receive the file contents.
 
 readFile() {

@@ -58,15 +58,24 @@ withTerminal() {
     fi
 }
 
-# ◇ Read the current cursor position. Fails if the terminal does not reply within 5 seconds.
+# ◇ Read the current cursor position. Fails if the terminal does not reply within about 5 seconds, or is gone.
 #
 # · ARGS
 #
 #   rowVarRef (stringRef)  Receives the 1-based row number.
 #   colVarRef (stringRef)  Receives the 1-based column number.
 #
+# · ENV VARS
+#
+#   RAYVN_CURSOR_ROW  If set, the terminal is not asked: the row is this value, and the column 1. For recordings.
+#
+# · NOTES
+#
+#   Keys typed before the terminal replies are read and dropped, except when a prompt in rayvn/prompt calls this.
+#
 # · EXAMPLE
 #
+#   local row col
 #   cursorPosition row col
 #   echo "Cursor is at row $row, col $col"
 
