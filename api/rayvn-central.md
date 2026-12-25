@@ -35,12 +35,14 @@ Request registration of a rayvn project name on rayvn-central.
 *side effects*
 
 Creates a GitHub issue in the rayvn-central/registry repo with project name, description,
-remote URL, and earliest commit date (or current timestamp if no commits exist).
+public GitHub URL, and earliest commit date (or current timestamp if no commits exist).
 
 *notes*
 
 
-Assumes PWD is within the repo for the given rayvn project..
+PWD must be the root of the project, in a git repo whose origin is on github.com. Its rayvn.pkg must have the same
+projectName, and a projectDescription. Fails if not. Only the https URL of the repo is sent, without any user name
+or token that is in the origin's URL.
 
 ### getProjectRegistryPath()
 

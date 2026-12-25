@@ -493,8 +493,15 @@ which inherit variables automatically. Call from a library _init function.
 
 | | |
 |---|---|
-| `varName` *(stringRef)* | Name of an associative array to register; may be repeated. |
+| `varName` *(mapRef)* | Name of an associative array to register; may be repeated. |
 {: .args-table}
+
+*notes*
+
+
+Child processes get the map as it was when registered. After changing it, register it again: that replaces what was
+registered for it before, here or in a parent process.
+
 
 *example*
 
@@ -808,7 +815,7 @@ Return 0 if item is a member of an array, 1 otherwise.
 
 | | |
 |---|---|
-| `item` *(string)* | Value to search for. |
+| `item` *(string)* | Value to search for: any text, matched exactly, also if it starts with '-'. |
 | `arrayRef` *(arrayRef)* | Name of the indexed array to search. |
 {: .args-table}
 
@@ -817,7 +824,7 @@ Return 0 if item is a member of an array, 1 otherwise.
 | | |
 |---|---|
 | [**numericPlaces**](#numericplaces) | Outputs the number of decimal digits needed to represent integers up to maxValue. |
-| [**padNumber**](#padnumber) | Outputs a number right-aligned within a fixed-width field. |
+| [**padNumber**](#padnumber) | Outputs a number right-aligned, with leading spaces, in a field of at least the given width. |
 | [**randomHexChar**](#randomhexchar) | Set a random hex character (0–9, a–f) via nameref. |
 | [**randomHexString**](#randomhexstring) | Generate a random hex string of count characters, stored via nameref. |
 | [**randomInteger**](#randominteger) | Set a variable to a random integer, optionally capped at maxValue (inclusive). |
@@ -839,7 +846,7 @@ Outputs the number of decimal digits needed to represent integers up to maxValue
 
 ### padNumber()
 
-Outputs a number right-aligned within a fixed-width field.
+Outputs a number right-aligned, with leading spaces, in a field of at least the given width.
 
 
 *args*
@@ -847,7 +854,7 @@ Outputs a number right-aligned within a fixed-width field.
 | | |
 |---|---|
 | `number` *(int)* | Number to output. |
-| `places` *(int)* | Minimum field width; defaults to 1. |
+| `places` *(int)* | Minimum field width (default: 1). |
 {: .args-table}
 
 ### randomHexChar()
@@ -1120,7 +1127,8 @@ Creates a unique temp file in the session temp dir, outputting its path.
 ### readFile()
 
 Read the entire contents of a file into a variable, without forking a subprocess.
-Trailing newlines are stripped, matching command substitution behavior.
+Trailing newlines are stripped, matching command substitution behavior. Fails if the file does not exist or cannot
+be read. For text only: reading stops at the first NUL byte.
 
 
 *usage*
@@ -1131,7 +1139,7 @@ Trailing newlines are stripped, matching command substitution behavior.
 | | |
 |---|---|
 | `-p` | Preserve trailing newlines instead of stripping them. |
-| `file` *(string)* | Path to the file to read. |
+| `file` *(file)* | Path to the file to read. |
 | `resultVar` *(stringRef)* | Name of variable to receive the file contents. |
 {: .usage-table}
 

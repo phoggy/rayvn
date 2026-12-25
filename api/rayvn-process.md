@@ -29,7 +29,7 @@ Wait for a process to exit, escalating SIGTERM then SIGKILL if needed.
 | `pid` *(int)* | Process ID to wait for. |
 | `timeoutMs` *(int)* | Maximum wait time in milliseconds before returning failure. |
 | `checkIntervalMs` *(int)* | Polling interval in milliseconds (default: 10). |
-| `termWaitMs` *(int)* | Milliseconds after first check before sending SIGKILL (default: 1000). |
+| `termWaitMs` *(int)* | Milliseconds from the start of the wait before sending SIGKILL (default: 1000). |
 {: .args-table}
 
 *notes*

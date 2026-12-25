@@ -214,7 +214,7 @@ time is a timeout. Enter does nothing.
 | `prompt` *(string)* | Displayed prompt text: what is awaited, e.g. 'Waiting for your key info'. |
 | `seconds` *(int)* | Seconds to wait before giving up. The time left is shown as seconds (45s), or minutes, hours and days when the wait is long enough for them (1:30, 2:00:00, 3d 04:00:00), in the same form throughout. |
 | `doneLabel` *(string)* | Shown after the prompt in place of the time left when the check succeeds, e.g. '✔'. |
-| `checkFunction` *(fnRef)* | Function called about twice a second, with the remaining args, until it succeeds. It must return at once, and runs in the caller's shell, so it can set the caller's variables (e.g. through a nameref arg). |
+| `checkFunction` *(fnRef)* | Function called about twice a second, with the remaining args, until it succeeds. It must return at once, and runs in the caller's shell, so it can set the caller's variables (e.g. through a nameref arg). It should not both set an INT trap and show a prompt: a ctrl-c while that prompt draws a long list may then be ignored, and must be pressed again. |
 | `[...]` *(string)* | Arguments for checkFunction. |
 {: .usage-table}
 

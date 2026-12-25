@@ -41,6 +41,12 @@ Generate verbose and optional compact function indexes for rayvn libraries.
 | `--hash-file FILE` *(string)* | Hash storage file (default: ~/.config/rayvn/rayvn-function-hashes.txt). |
 {: .usage-table}
 
+*notes*
+
+
+Hash tracking reports the public functions that changed since the last index, those without docs, and those whose
+docs may be stale: the body changed but the docs did not. Those are reported each time until their docs change.
+
 ### runPages()
 
 Generate Jekyll pages for a single project's gh-pages site.
@@ -88,9 +94,10 @@ site is rebuilt when its files change (refresh the browser to see it). Runs unti
 ### findDependencies()
 
 Scan a project's source files for external command dependencies and check that they are declared in flake.nix.
-Confirms external binaries via command -v and maps them to nix package names via rayvn.pkg (commands from
-packages such as coreutils map to that package). Reports missing entries and portability issues, and runs project deps plugins
-(plugins/*-plugin.sh). Files are only changed in fix mode. Returns non-zero if any problem is left unfixed.
+Confirms external binaries via command -v and maps them to nix package names via nixBinaryMap in rayvn.pkg (commands
+from packages such as coreutils map to that package). Reports missing entries and portability issues, and runs
+project deps plugins (plugins/*-plugin.sh). Without a flake.nix, only the declarations check is skipped. Files are
+only changed in fix mode. Returns non-zero if any problem is left unfixed.
 
 Commands in rayvn.pkg's optionalCommands array, e.g. optionalCommands=(bw), need not be in flake.nix: those that only
 part of the project uses, and that it asks for when they are missing (see requireCommand).

@@ -92,7 +92,7 @@ Returns the command's status.
 
 ### cursorPosition()
 
-Read the current cursor position. Fails if the terminal does not reply within 5 seconds.
+Read the current cursor position. Fails if the terminal does not reply within about 5 seconds, or is gone.
 
 
 *args*
@@ -103,9 +103,23 @@ Read the current cursor position. Fails if the terminal does not reply within 5 
 | `colVarRef` *(stringRef)* | Receives the 1-based column number. |
 {: .args-table}
 
+*env vars*
+
+| | |
+|---|---|
+| `RAYVN_CURSOR_ROW` | If set, the terminal is not asked: the row is this value, and the column 1. For recordings. |
+{: .args-table}
+
+*notes*
+
+
+Keys typed before the terminal replies are read and dropped, except when a prompt in rayvn/prompt calls this.
+
+
 *example*
 
 ```bash
+local row col
 cursorPosition row col
 echo "Cursor is at row $row, col $col"
 ```

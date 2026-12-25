@@ -22,7 +22,7 @@ Test assertions.
 
 | | |
 |---|---|
-| [**assertNotInFile**](#assertnotinfile) | Fail if a pattern is found in a file. |
+| [**assertNotInFile**](#assertnotinfile) | Fail if a grep pattern is found in a file, or if the file does not exist or cannot be searched. |
 | [**assertInFile**](#assertinfile) | Fail if a grep pattern is not found in a file. |
 | [**assertEqual**](#assertequal) | Fails with a message if two strings are not equal. |
 | [**assertNotEqual**](#assertnotequal) | Fails with a message if two strings are equal. |
@@ -31,7 +31,7 @@ Test assertions.
 | [**assertTrue**](#asserttrue) | Fail with msg if a command exits non-zero. |
 | [**assertFalse**](#assertfalse) | Fail with msg if a command exits zero. |
 | [**assertContains**](#assertcontains) | Fail if actual does not contain expected as a substring. |
-| [**assertInRange**](#assertinrange) | Fail if a numeric value is not within the inclusive range [min, max]. |
+| [**assertInRange**](#assertinrange) | Fail if a value is not an integer within the inclusive range [min, max]. |
 | [**assertEqualIgnoreCase**](#assertequalignorecase) | Fail if two strings are not equal, ignoring case. |
 | [**assertNotInPath**](#assertnotinpath) | Fails if an executable is found in PATH. |
 | [**assertInPath**](#assertinpath) | Fail if an executable is not found in PATH, or optionally at an unexpected path. |
@@ -47,12 +47,12 @@ Test assertions.
 | [**assertHashTableIsNotDefined**](#asserthashtableisnotdefined) | Fail if an associative array variable is currently defined. |
 | [**assertHashKeyIsDefined**](#asserthashkeyisdefined) | Fail if a key is not present in an associative array. |
 | [**assertHashKeyIsNotDefined**](#asserthashkeyisnotdefined) | Fail if a key is present in an associative array. |
-| [**assertHashValue**](#asserthashvalue) | Fail if the value at a key in an associative array does not equal the expected value. |
+| [**assertHashValue**](#asserthashvalue) | Fail if the value at a key in an associative array does not equal the expected value, or if the array or key is not defined. |
 {: .list-table}
 
 ### assertNotInFile()
 
-Fail if a pattern is found in a file.
+Fail if a grep pattern is found in a file, or if the file does not exist or cannot be searched.
 
 
 *args*
@@ -60,7 +60,7 @@ Fail if a pattern is found in a file.
 | | |
 |---|---|
 | `match` *(string)* | Pattern to search for. |
-| `file` *(string)* | Path to the file to search. |
+| `file` *(file)* | Path to the file to search. |
 {: .args-table}
 
 ### assertInFile()
@@ -174,7 +174,7 @@ Fail if actual does not contain expected as a substring.
 
 ### assertInRange()
 
-Fail if a numeric value is not within the inclusive range [min, max].
+Fail if a value is not an integer within the inclusive range [min, max].
 
 
 *args*
@@ -184,7 +184,7 @@ Fail if a numeric value is not within the inclusive range [min, max].
 | `value` *(int)* | Value to check. |
 | `min` *(int)* | Minimum allowed value (inclusive). |
 | `max` *(int)* | Maximum allowed value (inclusive). |
-| `msg` *(string)* | Custom failure message. |
+| `msg` *(string)* | Optional custom failure message. |
 {: .args-table}
 
 ### assertEqualIgnoreCase()
@@ -360,7 +360,8 @@ Fail if a key is present in an associative array.
 
 ### assertHashValue()
 
-Fail if the value at a key in an associative array does not equal the expected value.
+Fail if the value at a key in an associative array does not equal the expected value, or if the array or key is not
+defined.
 
 
 *args*
