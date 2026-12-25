@@ -85,7 +85,7 @@ cursorPosition() {
 
     # Read until the reply is complete: it may follow keys typed ahead. A terminal that cannot reply must not hang us.
 
-    local response_='' char_ wasSaved_=0 deadline_=$(( EPOCHSECONDS + 5 )) now_ last_=${EPOCHREALTIME/[.,]/}
+    local response_='' char_ status_ wasSaved_=0 deadline_=$(( EPOCHSECONDS + 5 )) now_ last_=${EPOCHREALTIME/[.,]/}
     local keepTyped_=${_cursorKeepsTyped}
     local -A pauseBefore_=()
     _cursorKeepsTyped=0
@@ -96,7 +96,21 @@ cursorPosition() {
         return 1
     fi
     echo -n $'\e[6n' >&${ttyFd}
-    while (( EPOCHSECONDS < deadline_ )) && IFS= read -r -d '' -n1 -t $(( deadline_ - EPOCHSECONDS )) char_ <&${ttyFd}; do
+    while (( EPOCHSECONDS < deadline_ )); do
+        if (( keepTyped_ )); then
+
+            # As a prompt does, and for a short time: a ctrl-c just before read waits is only seen once its time runs out,
+            # and may then be lost if its trap runs
+
+            _readPromptKey char_ 0.1
+            status_=$?
+            [[ -n ${_promptStopped} ]] && break
+            (( status_ > 128 )) && continue # none yet
+            (( status_ )) && break # the terminal is gone
+            char_="${char_:-$'\n'}"
+        else
+            IFS= read -r -d '' -n1 -t $(( deadline_ - EPOCHSECONDS )) char_ <&${ttyFd} || break
+        fi
         now_=${EPOCHREALTIME/[.,]/}
         (( now_ - last_ >= 100000 )) && pauseBefore_[${#response_}]=1
         last_=${now_}
@@ -104,6 +118,7 @@ cursorPosition() {
         [[ ${response_} =~ ${_cursorParsePattern} ]] && break
     done
     (( wasSaved_ )) || _restoreTerminalModes
+    (( keepTyped_ )) && [[ -n ${_promptStopped} ]] && return 1
 
     # Parse ESC[row;colR
 

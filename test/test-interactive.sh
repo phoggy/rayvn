@@ -23,6 +23,7 @@ main() {
     testCtrlCInRayvnShell
     testKeysTypedEarly
     testTrapThatReturnsWhileDrawing
+    testCtrlCAtNestedPrompt
     testSpinnerIds
     testNewProjectOnGitHub
 
@@ -502,6 +503,12 @@ main() {
             trap 'return 130' INT
             slowly() { echo -n checking; sleep 1; return 1; }
             waitFor "Waiting" 6 "done" slowly; status=$? ;;
+        nested | nested-return | nested-noting) # a prompt in a function given to another; only the inner asks for the cursor
+            [[ ${mode} == nested-return ]] && trap 'return 130' INT
+            [[ ${mode} == nested-noting ]] && trap 'noted+=x' INT
+            askAgain() { unset RAYVN_CURSOR_ROW; secureRequest "Inner" answer true 10; }
+            export RAYVN_CURSOR_ROW=5
+            waitFor "Waiting" 6 "done" askAgain; status="$?${noted}" ;;
         subshell) cat <(secureRequest "Passphrase" answer true 10); status=$? ;;
         loop)
             while read -r line; do
@@ -587,6 +594,27 @@ testTrapThatReturnsWhileDrawing() {
     dir="${ makeTempDir; }"
     output="${ askWithKeys "${dir}" silent-return '\003' ''; }"
     assertEqual 'status 130, answer <>, left <>' "${ cat "${dir}/answer"; }" "${output}"
+}
+
+# Ctrl-c at a prompt that a function given to another prompt runs ends both, or neither if the program's trap only notes it
+
+testCtrlCAtNestedPrompt() {
+    local dir output
+    dir="${ makeTempDir; }"
+    output="${ askOnTerminal "${dir}" "bash ask.sh nested" '\003'; }"
+    [[ ! -e ${dir}/answer ]] || fail "must be stopped: ${output}"
+    assertContains 'exiting (ctrl-c)' "${output}"
+    assertContains 'modes: echo icanon' "${output}"
+
+    dir="${ makeTempDir; }"
+    output="${ askOnTerminal "${dir}" "bash ask.sh nested-return" '\003'; }"
+    assertEqual 'status 130, answer <>' "${ cat "${dir}/answer"; }" "${output}"
+    assertContains 'modes: echo icanon' "${output}"
+
+    dir="${ makeTempDir; }"
+    output="${ askOnTerminal "${dir}" "bash ask.sh nested-noting" '\003hunter2\r'; }"
+    assertEqual 'status 0x, answer <hunter2>' "${ cat "${dir}/answer"; }" "${output}"
+    assertContains 'modes: echo icanon' "${output}"
 }
 
 # A spinner's id must reach the caller's variable, and be read from it, whatever its name is. RAYVN_CURSOR_ROW is set as

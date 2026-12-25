@@ -275,6 +275,7 @@ _init_rayvn_prompt() {
     declare -g _promptExtraRows
     declare -g _promptEndRow
     declare -g _promptSignals
+    declare -g _promptNoteSignals=0
     declare -g _promptStopped # the status to end the prompt with, if a caller's trap used return
     declare -g _promptEndCol
     declare -g _promptColumns
@@ -518,13 +519,36 @@ _prompt() {
 _runPrompt() {
     {
         _cursorTypedAhead=()
-        _withPromptTraps _preparePrompt
-        [[ -n ${_promptStopped} ]] || _executePrompt
-        local promptStatus_=$?
-        [[ -n ${_promptStopped} ]] && promptStatus_=${_promptStopped}
-        _forgetTyped
+        # One run by a function given to another prompt, or by a trap at one, shares that one's traps
+
+        (( promptTrapsReplaced_ )) && { _askPrompt; return; }
+
+        local promptStatus_=0 promptTrapsReplaced_=0 promptSignal_
+        local -A promptOwnTraps_=() promptOurTraps_=()
+        _promptSignals=
+        _promptNoteSignals=0
+        _replacePromptTraps
+        promptStatus_=$?
+        (( promptTrapsReplaced_ )) || _promptStopped=${promptStatus_} # a trap that uses return ended it
+        _askPrompt
+        promptStatus_=$?
+        _restorePromptTraps
         return ${promptStatus_}
     } >&${ttyFd}
+}
+
+_askPrompt() {
+    local promptAskStatus_
+    [[ -n ${_promptStopped} ]] || _preparePrompt
+    [[ -n ${_promptStopped} ]] || _executePrompt
+    promptAskStatus_=$?
+    if [[ -n ${_promptStopped} ]]; then
+        promptAskStatus_=${_promptStopped}
+        _restoreTerminalModes
+        cursorShow
+    fi
+    _forgetTyped
+    return ${promptAskStatus_}
 }
 
 # Forgets what was typed at a prompt, which may be a secret
@@ -545,40 +569,56 @@ _dropEarlierKeys() {
     return 0
 }
 
-# Runs a command that draws, with its arguments, so that if one of the caller's traps uses return, it ends the prompt, as
-# it does while a key is read (see _readPromptKey), not just the function that is drawing: that ends too, as it would
-# have, and _promptStopped is set, which one that calls others should check. As in _readPromptKey, the traps see the
-# local variables of these functions. If INT has no trap, e.g. at a prompt run directly in an interactive shell, it makes
-# bash drop all of this without running the rest of it, so nothing is replaced, as it would not be put back.
+# While a prompt is shown, replaces the caller's traps, so that one that uses return ends the prompt, not just the function
+# of ours that it interrupts: that ends too, as it would have, and _promptStopped is set, which one that calls others
+# should check. While _promptNoteSignals is set, ours only note a signal in _promptSignals (see _readPromptKey). The
+# caller's see the local variables of the functions here, so those must not have names that a trap may use: they start
+# with prompt. If INT has no trap, e.g. at a prompt run directly in an interactive shell, it makes bash drop all of this
+# without running the rest of it, so nothing is replaced, as it would not be put back. In a subshell, traps are not
+# inherited.
 
-_withPromptTraps() {
-    local promptSignal_ promptCommandStatus_=0
-    local -A promptOwnTraps_=() promptOurTraps_=()
-    if (( BASHPID == $$ )) && [[ -n ${ trap -p INT; } ]]; then # in a subshell, traps are not inherited
+_replacePromptTraps() {
+    local promptTrap_ promptTrapAgain_
+    if (( BASHPID == $$ )) && [[ -n ${ trap -p INT; } ]]; then
         for promptSignal_ in TERM HUP INT; do
-            promptOwnTraps_[${promptSignal_}]="${ trap -P ${promptSignal_}; }"
-            [[ -n ${promptOwnTraps_[${promptSignal_}]} ]] || continue # none, or ignored
-            promptOurTraps_[${promptSignal_}]="_onPromptSignal ${promptSignal_};"
-            # in this function, it must not end before the traps are put back
-            promptOurTraps_[${promptSignal_}]+=' [[ -z ${_promptStopped} || ${FUNCNAME[0]} == _withPromptTraps ]] ||'
-            promptOurTraps_[${promptSignal_}]+=' return ${_promptStopped}'
-            trap "${promptOurTraps_[${promptSignal_}]}" ${promptSignal_}
+
+            # A trap that runs during the substitution may change its output, so do it until it is the same twice, or
+            # end it, if it uses return
+
+            while true; do
+                promptTrap_="${ trap -P ${promptSignal_}; }" || return
+                promptTrapAgain_="${ trap -P ${promptSignal_}; }" || return
+                [[ ${promptTrap_} == "${promptTrapAgain_}" ]] && break
+            done
+            [[ -n ${promptTrap_} ]] && promptOwnTraps_[${promptSignal_}]="${promptTrap_}" # else none, or ignored
+        done
+        for promptSignal_ in "${!promptOwnTraps_[@]}"; do
+            promptTrap_="if (( _promptNoteSignals )); then _promptSignals+=' ${promptSignal_}'; else"
+            promptTrap_+=" _onPromptSignal ${promptSignal_}; "'[[ -z ${_promptStopped} ]] || return ${_promptStopped}; fi'
+            promptOurTraps_[${promptSignal_}]="${promptTrap_}"
+            trap "${promptTrap_}" ${promptSignal_}
         done
     fi
-    if [[ -z ${_promptStopped} ]]; then
-        "$@"
-        promptCommandStatus_=$?
-    fi
-    for promptSignal_ in TERM HUP INT; do # unless a trap, or the command, has set another
-        [[ -v promptOurTraps_[${promptSignal_}] ]] || continue
-        [[ ${ trap -P ${promptSignal_}; } == "${promptOurTraps_[${promptSignal_}]}" ]] &&
-            trap -- "${promptOwnTraps_[${promptSignal_}]}" ${promptSignal_}
+    promptTrapsReplaced_=1
+}
+
+# Puts the caller's traps back, other than one that a trap, or a function given to the prompt, has set meanwhile. Signals
+# that arrive before all are back are sent again afterwards.
+
+_restorePromptTraps() {
+    _promptSignals=
+    _promptNoteSignals=1
+    for promptSignal_ in "${!promptOurTraps_[@]}"; do
+        _isOurPromptTrap ${promptSignal_} && trap -- "${promptOwnTraps_[${promptSignal_}]}" ${promptSignal_}
     done
-    if [[ -n ${_promptStopped} ]]; then
-        _restoreTerminalModes
-        cursorShow
-    fi
-    return ${promptCommandStatus_}
+    _promptNoteSignals=0
+    for promptSignal_ in ${_promptSignals}; do
+        kill -s ${promptSignal_} ${BASHPID}
+    done
+}
+
+_isOurPromptTrap() {
+    [[ -n ${promptOurTraps_[$1]} && ${ trap -P $1; } == "${promptOurTraps_[$1]}" ]]
 }
 
 _onPromptSignal() {
@@ -771,10 +811,10 @@ _executePrompt() {
 
                 if _readPromptEscapeSequence promptKey_; then
                     case "${promptKey_}" in
-                        'u') [[ -v _promptUpKeyFunction ]] && _withPromptTraps ${_promptUpKeyFunction} ;;    # up arrow
-                        'd') [[ -v _promptDownKeyFunction ]] && _withPromptTraps ${_promptDownKeyFunction} ;;  # down arrow
-                        'l') [[ -v _promptLeftKeyFunction ]] && _withPromptTraps ${_promptLeftKeyFunction} ;;  # left arrow
-                        'r') [[ -v _promptRightKeyFunction ]] && _withPromptTraps ${_promptRightKeyFunction} ;; # right arrow
+                        'u') [[ -v _promptUpKeyFunction ]] && ${_promptUpKeyFunction} ;;    # up arrow
+                        'd') [[ -v _promptDownKeyFunction ]] && ${_promptDownKeyFunction} ;;  # down arrow
+                        'l') [[ -v _promptLeftKeyFunction ]] && ${_promptLeftKeyFunction} ;;  # left arrow
+                        'r') [[ -v _promptRightKeyFunction ]] && ${_promptRightKeyFunction} ;; # right arrow
                         *) ;; # ignore others
                     esac
                     [[ -n ${_promptStopped} ]] && return ${_promptStopped}
@@ -813,13 +853,14 @@ _executePrompt() {
     done
 }
 
-# Reads a key into the named var; fails if none is typed within a number of seconds, or if the prompt must stop, with
-# _promptStopped set. Args: keyVar seconds
+# Reads a key into the named var; fails if none is typed within a number of seconds (with a status over 128), if the
+# terminal is gone, or if the prompt must stop, with _promptStopped set. Args: keyVar seconds
 #
 # Bash runs a trap that a signal triggers during read inside that read, and if its time then runs out, it jumps out of
 # the trap, wherever that is. Our traps first ignore further signals, so a ctrl-c could be lost, and every later one with
-# it. So only note signals while reading, and send them again afterwards, when the traps are as they were just before (a
-# callback, or a trap, may change them). Leave ignored ones ignored. In a subshell, traps are not inherited.
+# it. So only note signals while reading, and send them again afterwards. Our traps can do that; one that is not ours (see
+# _replacePromptTraps, but a callback, or a trap, may also have set another) is replaced meanwhile. Leave ignored ones
+# ignored. In a subshell, traps are not inherited.
 
 _readPromptKey() {
     local -n promptKeyRef_=$1
@@ -836,7 +877,9 @@ _readPromptKey() {
         return
     fi
     _promptSignals=
+    _promptNoteSignals=1
     for promptSignal_ in INT TERM HUP; do
+        _isOurPromptTrap ${promptSignal_} && { promptTraps_[${promptSignal_}]='ours'; continue; }
         promptTraps_[${promptSignal_}]="${ trap -p ${promptSignal_}; }"
         [[ ${promptTraps_[${promptSignal_}]} == "trap -- '' "* ]] && continue
         # INT last, as it may end us
@@ -846,6 +889,7 @@ _readPromptKey() {
     IFS= read -r -u ${_promptKeysFd} -n1 -t $2 promptKeyRef_ 2> /dev/null
     promptReadStatus_=$?
     eval "${promptRestoreTraps_}"
+    _promptNoteSignals=0
     [[ -n ${_promptSignals} ]] && _resendPromptSignals
     [[ -z ${_promptStopped} ]] && return ${promptReadStatus_}
     return 1
@@ -973,7 +1017,7 @@ _hasPromptTimerExpired() {
             return 0
         fi
         _promptTimeoutCheckCount=0
-        [[ -n ${_promptTickFunction} ]] && _withPromptTraps ${_promptTickFunction}
+        [[ -n ${_promptTickFunction} ]] && ${_promptTickFunction}
         [[ -n ${_promptStopped} ]] && return 0
         (( _promptDone )) && return 0 # the tick function succeeded
     fi
