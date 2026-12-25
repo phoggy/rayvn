@@ -2645,7 +2645,8 @@ _restoreTerminalModes() {
     _terminalModesSaved || return 0
     local modes="${_savedTerminalModes}"
     [[ -n ${modes} ]] || read -r modes < "${_rayvnTempDir}/.stty"
-    stty "${modes}" <&${_terminalFd} 2> /dev/null || return # e.g. ended by a ctrl-c, so that it is tried again on exit
+    stty "${modes}" <&${_terminalFd} 2> /dev/null
+    (( $? > 128 )) && return 1 # ended by a signal, e.g. ctrl-c, so try again on exit. On macOS, GNU's fails though it works
     _savedTerminalModes=''
     [[ -n ${_rayvnTempDir} && -e ${_rayvnTempDir}/.stty ]] && { : > "${_rayvnTempDir}/.stty"; } 2> /dev/null
     return 0
