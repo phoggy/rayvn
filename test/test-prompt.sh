@@ -22,6 +22,8 @@ main() {
     testRequestHiddenInput
     testRequestIgnoresLongKeySequences
     testRequestTimeout
+    testEarlySequenceWithPause
+    testTerminalModesAreKeptUntilRestored
 
     # secureRequest tests
     testSecureRequestBasicInput
@@ -796,6 +798,34 @@ testNonVisibleItemCount() {
 # Boot
 
 [[ -t 1 && -t 2 ]] || declare -gx rayvnTest_Force24BitColor=1
+# A sequence typed before the terminal said where its cursor is may arrive in parts, but ESC and a pause is only ESC
+
+testEarlySequenceWithPause() {
+    local sequence
+    declare -ga _cursorTypedAhead=('[' '' B '' x)
+    _readPromptEscapeSequence sequence || fail "not taken as a sequence"
+    assertEqual 'd' "${sequence}"
+    assertEqual ' x' "${_cursorTypedAhead[*]}" "what follows it must be left"
+    declare -ga _cursorTypedAhead=('' '[' B)
+    _readPromptEscapeSequence sequence && fail "must be only ESC"
+    declare -ga _cursorTypedAhead=()
+}
+
+# If the program that puts them back is ended, e.g. by a ctrl-c, they are put back on exit
+
+testTerminalModesAreKeptUntilRestored() {
+    (
+        eval "${ declare -f _restoreTerminalModes | gsed 's/<&${_terminalFd}//'; }" # there is no terminal
+        declare -g _savedTerminalModes='saved' restored=''
+        stty() { return 130; }
+        _restoreTerminalModes && fail "must fail"
+        assertEqual 'saved' "${_savedTerminalModes}"
+        stty() { restored="$1"; }
+        _restoreTerminalModes || fail
+        assertEqual 'saved, now ' "${restored}, now ${_savedTerminalModes}"
+    ) || fail
+}
+
 rayvnTest_ModifiableFunctions=1
 source rayvn.up 'rayvn/prompt' 'rayvn/test'
 main "$@"

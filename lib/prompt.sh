@@ -906,7 +906,10 @@ _readPromptEscapeSequence() {
 
                 local promptCharCode_
                 promptSequenceRef_='?'
-                while _readPromptKey promptChar_ 1; do
+                while true; do
+                    # A pause in what was typed early does not end it
+                    [[ -v _cursorTypedAhead[0] && -z ${_cursorTypedAhead[0]} ]] && _cursorTypedAhead=("${_cursorTypedAhead[@]:1}")
+                    _readPromptKey promptChar_ 1 || break
                     printf -v promptCharCode_ '%d' "'${promptChar_}"
                     (( promptCharCode_ >= 0x20 && promptCharCode_ <= 0x3F )) || break # not a parameter, so the final one
                 done

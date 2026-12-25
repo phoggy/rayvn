@@ -2645,9 +2645,10 @@ _restoreTerminalModes() {
     _terminalModesSaved || return 0
     local modes="${_savedTerminalModes}"
     [[ -n ${modes} ]] || read -r modes < "${_rayvnTempDir}/.stty"
+    stty "${modes}" <&${_terminalFd} 2> /dev/null || return # e.g. ended by a ctrl-c, so that it is tried again on exit
     _savedTerminalModes=''
     [[ -n ${_rayvnTempDir} && -e ${_rayvnTempDir}/.stty ]] && { : > "${_rayvnTempDir}/.stty"; } 2> /dev/null
-    stty "${modes}" <&${_terminalFd} 2> /dev/null
+    return 0
 }
 
 _restoreTerminal() {

@@ -91,6 +91,10 @@ cursorPosition() {
     _cursorKeepsTyped=0
     _terminalModesSaved && wasSaved_=1
     _setTerminalModes -icanon -echo min 1 time 0
+    if (( keepTyped_ )) && [[ -n ${_promptStopped} ]]; then # by a signal, so do not wait for the terminal
+        (( wasSaved_ )) || _restoreTerminalModes
+        return 1
+    fi
     echo -n $'\e[6n' >&${ttyFd}
     while (( EPOCHSECONDS < deadline_ )) && IFS= read -r -d '' -n1 -t $(( deadline_ - EPOCHSECONDS )) char_ <&${ttyFd}; do
         now_=${EPOCHREALTIME/[.,]/}
