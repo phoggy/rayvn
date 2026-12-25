@@ -24,6 +24,7 @@ main() {
     testKeysTypedEarly
     testTrapThatReturnsWhileDrawing
     testCtrlCAtNestedPrompt
+    testTrapThatAsks
     testSpinnerIds
     testNewProjectOnGitHub
 
@@ -509,6 +510,26 @@ main() {
             askAgain() { unset RAYVN_CURSOR_ROW; secureRequest "Inner" answer true 10; }
             export RAYVN_CURSOR_ROW=5
             waitFor "Waiting" 6 "done" askAgain; status="$?${noted}" ;;
+        quit-secret) # nothing asks for the cursor in these
+            export RAYVN_CURSOR_ROW=5
+            trap 'confirm "Quit?" yes no quit; (( quit )) || exit 3' INT
+            secureRequest "Passphrase" answer true 10; status="$? ${quit}" ;;
+        quit-subshell)
+            export RAYVN_CURSOR_ROW=5
+            trap 'quit=$(confirm "Quit?" yes no quit; echo ${quit}); (( quit )) || exit 3' INT
+            secureRequest "Passphrase" answer true 10; status="$? ${quit}" ;;
+        quit-early) # only the first asks for the cursor
+            trap 'RAYVN_CURSOR_ROW=5 confirm "Quit?" yes no quit; (( quit )) || exit 3' INT
+            secureRequest "Passphrase" answer true 10; status="$? ${quit}" ;;
+        quit-request)
+            export RAYVN_CURSOR_ROW=5
+            trap 'confirm "Quit?" yes no quit; (( quit )) || exit 3' INT
+            request "Passphrase" answer true 10; status="$? ${quit}" ;;
+        quit-choose)
+            export RAYVN_CURSOR_ROW=5
+            local fruit=(apple pear plum fig)
+            trap 'confirm "Quit?" yes no quit; (( quit )) || exit 3' INT
+            choose "Passphrase" fruit answer; status="$? ${quit}" ;;
         subshell) cat <(secureRequest "Passphrase" answer true 10); status=$? ;;
         loop)
             while read -r line; do
@@ -615,6 +636,48 @@ testCtrlCAtNestedPrompt() {
     output="${ askOnTerminal "${dir}" "bash ask.sh nested-noting" '\003hunter2\r'; }"
     assertEqual 'status 0x, answer <hunter2>' "${ cat "${dir}/answer"; }" "${output}"
     assertContains 'modes: echo icanon' "${output}"
+}
+
+# If a program's ctrl-c trap asks whether to quit, and the answer is no, the prompt goes on as it was: what is typed is
+# still hidden if it was, and the answer is its own
+
+testTrapThatAsks() {
+    local mode dir output keys
+    # lint-skip-start (an expect script)
+    local script; script="${ makeTempFile; }"
+    cat > "${script}" << 'EOF'
+set timeout 20
+lassign $argv dir mode before after
+cd $dir
+spawn -noecho env -u rayvnTest_NonInteractive bash ask.sh $mode
+# By reading, not with sleep, as in askOnTerminal
+proc settle {} { set timeout 1; expect { NEVER {} timeout {} } }
+if {$mode eq "quit-early"} { expect -ex "\033\[6n" } else { expect Passphrase }
+settle
+send [subst $before]; settle
+send "\003"
+expect Quit; settle
+send "\033\[C\r"
+expect Passphrase
+if {$mode eq "quit-early"} { expect -ex "\033\[6n"; send "\033\[10;1R" }
+settle
+send [subst $after]
+expect eof
+EOF
+    # lint-skip-end
+    for mode in quit-secret quit-request quit-choose quit-subshell quit-early; do
+        dir="${ makeTempDir; }"
+        writeAskScript "${dir}"
+        keys=(hun 'ter2\r')
+        [[ ${mode} == quit-choose ]] && keys=('\033\[B' '\033\[B\r')
+        output="${ expect "${script}" "${dir}" ${mode} "${keys[@]}" 2>&1; }"
+        case ${mode} in
+            quit-choose) assertEqual 'status 0 1, answer <2>' "${ cat "${dir}/answer"; }" "${mode}: ${output}" ;;
+            *) assertEqual 'status 0 1, answer <hunter2>' "${ cat "${dir}/answer"; }" "${mode}: ${output}" ;;
+        esac
+        [[ ${mode} != quit-@(request|choose) && ( ${output} == *hun* || ${output} == *ter2* ) ]] && fail "must stay hidden: ${output}"
+    done
+    return 0
 }
 
 # A spinner's id must reach the caller's variable, and be read from it, whatever its name is. RAYVN_CURSOR_ROW is set as

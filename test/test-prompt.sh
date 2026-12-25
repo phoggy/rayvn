@@ -24,6 +24,7 @@ main() {
     testRequestTimeout
     testEarlySequenceWithPause
     testTerminalModesAreKeptUntilRestored
+    testPromptStateIsAllKeptApart
 
     # secureRequest tests
     testSecureRequestBasicInput
@@ -820,10 +821,26 @@ testTerminalModesAreKeptUntilRestored() {
         stty() { return 130; }
         _restoreTerminalModes && fail "must fail"
         assertEqual 'saved' "${_savedTerminalModes}"
-        stty() { restored="$1"; }
+        stty() { restored="$1"; return 1; } # as GNU's does on macOS, though it works
         _restoreTerminalModes || fail
         assertEqual 'saved, now ' "${restored}, now ${_savedTerminalModes}"
     ) || fail
+}
+
+# All of a prompt's state must be hidden from another that a program's code shows at it
+
+testPromptStateIsAllKeptApart() {
+    local own name names
+    own=" ${ declare -f _withOwnPromptState; } "
+    own="${own//[;$'\n']/ }"
+    names="${ gsed -nE 's/^ *declare -ga? (_[A-Za-z]+).*/\1/p' "${BASH_SOURCE[0]%/*}/../lib/prompt.sh"; }"
+    assertContains '_promptInput' "${names}"
+    for name in ${names}; do
+        case ${name} in
+            _promptKeysFd | _promptCount | _promptSignals | _promptNoteSignals | _promptStopped) ;; # shared
+            *) assertContains " ${name} " "${own}" "_withOwnPromptState must have ${name}" ;;
+        esac
+    done
 }
 
 rayvnTest_ModifiableFunctions=1

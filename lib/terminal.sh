@@ -88,6 +88,8 @@ cursorPosition() {
     local response_='' char_ status_ wasSaved_=0 deadline_=$(( EPOCHSECONDS + 5 )) now_ last_=${EPOCHREALTIME/[.,]/}
     local keepTyped_=${_cursorKeepsTyped}
     local -A pauseBefore_=()
+    local -a typedAhead_=()
+    (( keepTyped_ )) && { typedAhead_=("${_cursorTypedAhead[@]}"); _cursorTypedAhead=(); }
     _cursorKeepsTyped=0
     _terminalModesSaved && wasSaved_=1
     _setTerminalModes -icanon -echo min 1 time 0
@@ -105,6 +107,7 @@ cursorPosition() {
             _readPromptKey char_ 0.1
             status_=$?
             [[ -n ${_promptStopped} ]] && break
+            (( _promptShowAgain )) && break # a trap showed another prompt, which may have had the reply
             (( status_ > 128 )) && continue # none yet
             (( status_ )) && break # the terminal is gone
             char_="${char_:-$'\n'}"
@@ -122,17 +125,19 @@ cursorPosition() {
 
     # Parse ESC[row;colR
 
-    if ! [[ ${response_} =~ ${_cursorParsePattern} ]]; then
+    if [[ ${response_} =~ ${_cursorParsePattern} ]]; then
+        rowRef_=${BASH_REMATCH[1]}
+        colRef_=${BASH_REMATCH[2]}
+    elif ! (( keepTyped_ && _promptShowAgain )); then
         _restoreTerminalModes # a prompt's, since fail may end only a subshell
         fail "this terminal did not say where its cursor is, which is needed to ask for input"
     fi
-    rowRef_=${BASH_REMATCH[1]}
-    colRef_=${BASH_REMATCH[2]}
     (( keepTyped_ )) || return 0
 
     # A prompt reads what was typed before the reply later: each key, and '' for a pause, which tells ESC from a sequence
 
     local i_ typed_="${response_%"${BASH_REMATCH[0]}"}"
+    _cursorTypedAhead=("${typedAhead_[@]}")
     for (( i_ = 0; i_ < ${#typed_}; i_++ )); do
         [[ -v pauseBefore_[${i_}] ]] && _cursorTypedAhead+=('')
         _cursorTypedAhead+=("${typed_:${i_}:1}")

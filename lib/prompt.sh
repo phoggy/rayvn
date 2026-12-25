@@ -225,8 +225,8 @@ _init_rayvn_prompt() {
     [[ ${timeout} =~ ^[0-9]+$ ]] || timeout=30
     declare -gr _defaultPromptTimeout=${timeout}
 
-    # Shared global state (safe since bash is single threaded!).
-    # Only valid during execution of a public function.
+    # A prompt's state is global (safe since bash is single threaded!), and only valid during execution of a public
+    # function. What is added here must be added in _withOwnPromptState too.
 
     # API inputs
 
@@ -274,9 +274,6 @@ _init_rayvn_prompt() {
     declare -g _promptCol
     declare -g _promptExtraRows
     declare -g _promptEndRow
-    declare -g _promptSignals
-    declare -g _promptNoteSignals=0
-    declare -g _promptStopped # the status to end the prompt with, if a caller's trap used return
     declare -g _promptEndCol
     declare -g _promptColumns
     declare -g _promptTimeoutCheckCount
@@ -287,6 +284,16 @@ _init_rayvn_prompt() {
     declare -g _promptDoNotColorChoices
     declare -g _promptMaxChoicesIndex
     declare -g _promptSuccessColor
+    declare -g _promptShowAgain
+    declare -g _promptFinishing
+
+    # What all prompts share
+
+    declare -g _promptKeysFd
+    declare -g _promptCount=0 # how many were shown
+    declare -g _promptSignals
+    declare -g _promptNoteSignals=0
+    declare -g _promptStopped # the status to end the prompt with, if a caller's trap used return
 }
 
 # Asks for a line of text, for request. Args: prompt [cancelOnEmpty] [timeout] [hide]
@@ -435,6 +442,9 @@ _prompt() {
     _promptIgnoreEnter=0
     _promptDone=0
     _promptStopped=
+    _promptShowAgain=0
+    _promptFinishing=0
+    (( _promptCount++ ))
 
     # Set Callback function defaults
 
@@ -519,9 +529,10 @@ _prompt() {
 _runPrompt() {
     {
         _cursorTypedAhead=()
-        # One run by a function given to another prompt, or by a trap at one, shares that one's traps
 
-        (( promptTrapsReplaced_ )) && { _askPrompt; return; }
+        # One shown by a function given to another prompt, or by a trap at one, shares that one's traps, and goes below it
+
+        (( promptTrapsReplaced_ )) && { echo -n $'\r\n\e[J'; _askPrompt; return; }
 
         local promptStatus_=0 promptTrapsReplaced_=0 promptSignal_
         local -A promptOwnTraps_=() promptOurTraps_=()
@@ -544,6 +555,7 @@ _askPrompt() {
     promptAskStatus_=$?
     if [[ -n ${_promptStopped} ]]; then
         promptAskStatus_=${_promptStopped}
+        _promptFinishing=1
         _restoreTerminalModes
         cursorShow
     fi
@@ -622,15 +634,69 @@ _isOurPromptTrap() {
 }
 
 _onPromptSignal() {
-    local promptTrapReturned_=1 promptTrapStatus_
-    _runPromptTrap $1
+    local promptTrapReturned_=1 promptTrapStatus_ promptBefore_="${_promptCount} ${SECONDS} ${EPOCHSECONDS}"
+    _withOwnPromptState _runPromptTrap $1
     promptTrapStatus_=$?
     (( promptTrapReturned_ )) && _promptStopped=${promptTrapStatus_}
+    _afterCallersCode ${promptBefore_}
 }
 
 _runPromptTrap() {
     eval "${promptOwnTraps_[$1]}"
     promptTrapReturned_=0 # our caller's
+}
+
+# Runs code of the caller's at a prompt, with its arguments. That may show another prompt, which must not change the state
+# of this one, so it has its own: local variables hide ours. Those of cursorPosition too.
+
+_withOwnPromptState() {
+    local _promptPlain _promptPlainHint _promptHintSpace _promptResult _promptEcho _promptCancelOnEmpty
+    local _promptTimeoutSeconds _promptClearHint _promptReserveRows _promptCollectInput _promptNumberChoices
+    local _promptChoiceIndex _promptFinalizeArg _promptShowResult _promptTimeoutSucceeds _timedPromptDoneLabel
+    local _timedPromptFormat _timedPromptMinimum _timedPromptShown _promptIgnoreEnter _promptDone _promptInitFunction
+    local _promptPaintFunction _promptUpKeyFunction _promptDownKeyFunction _promptLeftKeyFunction
+    local _promptRightKeyFunction _promptSuccessFunction _promptTickFunction _promptText _promptHint _promptInput
+    local _promptRow _promptCol _promptExtraRows _promptEndRow _promptEndCol _promptColumns _promptTimeoutCheckCount
+    local _promptHasChoices _promptChoicesStartRow _promptChoicesCursor _promptDoNotColorChoices
+    local _promptMaxChoicesIndex _promptSuccessColor _promptShowAgain _promptFinishing _cursorRow _cursorCol
+    local _cursorKeepsTyped
+    local -a _promptChoices _waitForCheck _promptDisplayChoices _cursorTypedAhead
+    "$@"
+}
+
+# After code of the caller's ran at a prompt, which goes on: if that showed another, the terminal's modes are no longer
+# ours, so hide what is typed at once, and have the prompt shown again. One that shows the time left does not start over.
+# If it was in a subshell, we only know that the modes were put back there, as the file that keeps them is empty.
+# Args: _promptCount, SECONDS and EPOCHSECONDS from before it ran
+
+_afterCallersCode() {
+    if (( $1 == _promptCount )); then
+        [[ -n ${_savedTerminalModes} && -e ${_rayvnTempDir}/.stty && ! -s ${_rayvnTempDir}/.stty ]] || return
+        _savedTerminalModes=''
+        (( _promptCount++ )) # for our caller, if it does this too
+    fi
+    (( _promptFinishing )) && return # the modes stay as they are put back
+    if (( _promptIgnoreEnter || _promptTimeoutSucceeds )); then
+        SECONDS=$(( $2 + EPOCHSECONDS - $3 ))
+    else
+        SECONDS=0
+    fi
+    [[ -n ${_promptStopped} ]] && return
+    (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
+    _promptShowAgain=1
+}
+
+# Shows a prompt again, with what was typed so far, below another that was shown meanwhile
+
+_showPromptAgain() {
+    _promptShowAgain=0
+    (( _promptCollectInput && _promptEcho )) && _promptClearHint=1 # shown again too
+    _preparePrompt
+    [[ -n ${_promptStopped} ]] && return
+    if (( _promptCollectInput && _promptEcho )) && [[ -n ${_promptInput} ]]; then
+        _promptClearHint=0
+        _paintAfterPrompt "${_promptInput}"
+    fi
 }
 
 _preparePrompt() {
@@ -654,6 +720,7 @@ _preparePrompt() {
     _cursorKeepsTyped=1 # what is typed until the terminal has said where the cursor is, for _readPromptKey
     reserveRows "${_promptReserveRows}"
     [[ -n ${_promptStopped} ]] && return
+    (( _promptShowAgain )) && return
     _setPromptPosition
 
     # Move the cursor before the hint if it is supposed to be overwritten
@@ -789,6 +856,8 @@ _executePrompt() {
     SECONDS=0 # Reset seconds counter
 
     while true; do
+        (( _promptShowAgain )) && _showPromptAgain
+        [[ -n ${_promptStopped} ]] && return ${_promptStopped}
         _readPromptKey promptKey_ 0.1 && promptGotKey_=1 || promptGotKey_=0
         [[ -n ${_promptStopped} ]] && return ${_promptStopped}
         if (( promptGotKey_ )); then
@@ -906,7 +975,11 @@ _resendPromptSignals() {
         [[ ${promptSignalsSent_} == *" ${promptSignal_} "* ]] && continue
         promptSignalsSent_+="${promptSignal_} "
         [[ -n ${promptTraps_[${promptSignal_}]} ]] || { _restoreTerminalModes; cursorShow; promptTerminalRestored_=1; }
-        [[ -z ${promptTraps_[${promptSignal_}]} && ${promptSignal_} == INT ]] && _forgetTyped
+        if [[ -z ${promptTraps_[${promptSignal_}]} && ${promptSignal_} == INT ]]; then
+            _forgetTyped
+            declare -g _promptInput='' # and that of a prompt that this one was shown at (see _withOwnPromptState)
+            declare -ga _cursorTypedAhead=()
+        fi
         _resendPromptSignal ${promptSignal_}
     done
     if [[ -n ${_promptStopped} ]]; then
@@ -922,10 +995,11 @@ _resendPromptSignals() {
 # prompt, with its status, as it would if it had run in the prompt itself.
 
 _resendPromptSignal() {
-    local promptTrapReturned_=1 promptTrapStatus_
-    _sendPromptSignal $1
+    local promptTrapReturned_=1 promptTrapStatus_ promptBefore_="${_promptCount} ${SECONDS} ${EPOCHSECONDS}"
+    _withOwnPromptState _sendPromptSignal $1 # as a trap that is not ours may run
     promptTrapStatus_=$?
     (( promptTrapReturned_ )) && _promptStopped=${promptTrapStatus_}
+    _afterCallersCode ${promptBefore_}
 }
 
 _sendPromptSignal() {
@@ -1073,6 +1147,7 @@ _finalizePrompt() {
 
     # Restore terminal settings, and the cursor if the prompt hid it (choices, hidden input, countdown, waitFor)
 
+    _promptFinishing=1
     cursorShow
     _restoreTerminalModes
 
@@ -1294,7 +1369,13 @@ _timedPromptSuccess() {
 # waitFor's tick: run the check, and end the prompt if it succeeds, else paint the time left
 
 _waitForTick() {
-    if "${_waitForCheck[@]}"; then
+    local promptCheckStatus_ promptBefore_="${_promptCount} ${SECONDS} ${EPOCHSECONDS}"
+    _withOwnPromptState "${_waitForCheck[@]}"
+    promptCheckStatus_=$?
+    _afterCallersCode ${promptBefore_}
+    (( _promptShowAgain )) && _showPromptAgain
+    [[ -n ${_promptStopped} ]] && return
+    if (( promptCheckStatus_ == 0 )); then
         _timedPromptSuccess
         _promptDone=1
     else
