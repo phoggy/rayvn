@@ -85,11 +85,17 @@ cursorPosition() {
 
     # Read until the reply is complete: it may follow keys typed ahead. A terminal that cannot reply must not hang us.
 
-    local response_='' char_ wasSaved_=0 deadline_=$(( EPOCHSECONDS + 5 ))
+    local response_='' char_ wasSaved_=0 deadline_=$(( EPOCHSECONDS + 5 )) now_ last_=${EPOCHREALTIME/[.,]/}
+    local keepTyped_=${_cursorKeepsTyped}
+    local -A pauseBefore_=()
+    _cursorKeepsTyped=0
     _terminalModesSaved && wasSaved_=1
     _setTerminalModes -icanon -echo min 1 time 0
     echo -n $'\e[6n' >&${ttyFd}
-    while (( EPOCHSECONDS < deadline_ )) && IFS= read -r -n1 -t $(( deadline_ - EPOCHSECONDS )) char_ <&${ttyFd}; do
+    while (( EPOCHSECONDS < deadline_ )) && IFS= read -r -d '' -n1 -t $(( deadline_ - EPOCHSECONDS )) char_ <&${ttyFd}; do
+        now_=${EPOCHREALTIME/[.,]/}
+        (( now_ - last_ >= 100000 )) && pauseBefore_[${#response_}]=1
+        last_=${now_}
         response_+="${char_}"
         [[ ${response_} =~ ${_cursorParsePattern} ]] && break
     done
@@ -103,6 +109,17 @@ cursorPosition() {
     fi
     rowRef_=${BASH_REMATCH[1]}
     colRef_=${BASH_REMATCH[2]}
+    (( keepTyped_ )) || return 0
+
+    # A prompt reads what was typed before the reply later: each key, and '' for a pause, which tells ESC from a sequence
+
+    local i_ typed_="${response_%"${BASH_REMATCH[0]}"}"
+    for (( i_ = 0; i_ < ${#typed_}; i_++ )); do
+        [[ -v pauseBefore_[${i_}] ]] && _cursorTypedAhead+=('')
+        _cursorTypedAhead+=("${typed_:${i_}:1}")
+    done
+    [[ -v pauseBefore_[${i_}] ]] && _cursorTypedAhead+=('')
+    return 0
 }
 
 # ◇ Save the current cursor position. Note: save/restore does not work correctly if scrolling
@@ -283,6 +300,8 @@ PRIVATE_CODE="--+-+-----+-++(-++(---++++(---+( ⚠️ BEGIN 'rayvn/terminal' PRI
 _init_rayvn_terminal() {
     declare -g _cursorRow=
     declare -g _cursorCol=
+    declare -g _cursorKeepsTyped=0 # set by a prompt, for one call of cursorPosition
+    declare -ga _cursorTypedAhead=() # what it kept: keys, and '' for a pause
     declare -gr _cursorParsePattern=$'\e\\[([0-9]+);([0-9]+)R'
 }
 

@@ -275,7 +275,7 @@ _init_rayvn_prompt() {
     declare -g _promptExtraRows
     declare -g _promptEndRow
     declare -g _promptSignals
-    declare -g _promptStopped
+    declare -g _promptStopped # the status to end the prompt with, if a caller's trap used return
     declare -g _promptEndCol
     declare -g _promptColumns
     declare -g _promptTimeoutCheckCount
@@ -433,6 +433,7 @@ _prompt() {
     _promptTimeoutSucceeds=0
     _promptIgnoreEnter=0
     _promptDone=0
+    _promptStopped=
 
     # Set Callback function defaults
 
@@ -516,16 +517,91 @@ _prompt() {
 
 _runPrompt() {
     {
-        # Hide what is typed from before the prompt is shown. Changing the modes later leaves a moment when it is not, and
-        # a long one if the terminal is slow to take output, since GNU's stty waits for that
-
-        (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
-        _preparePrompt
-        _executePrompt
+        _cursorTypedAhead=()
+        _withPromptTraps _preparePrompt
+        [[ -n ${_promptStopped} ]] || _executePrompt
+        local promptStatus_=$?
+        [[ -n ${_promptStopped} ]] && promptStatus_=${_promptStopped}
+        _forgetTyped
+        return ${promptStatus_}
     } >&${ttyFd}
 }
 
+# Forgets what was typed at a prompt, which may be a secret
+
+_forgetTyped() {
+    _promptInput=''
+    _cursorTypedAhead=()
+}
+
+# Drops the keys typed before the prompt is shown, which cannot be meant as its answer, e.g. a second Enter
+
+_dropEarlierKeys() {
+    local ignored
+    (( _promptKeysFd == stdinFd )) && return 0
+    while IFS= read -r -t 0 -u ${_promptKeysFd}; do
+        IFS= read -r -d '' -n1 -t 0.1 -u ${_promptKeysFd} ignored || break
+    done 2> /dev/null
+    return 0
+}
+
+# Runs a command that draws, with its arguments, so that if one of the caller's traps uses return, it ends the prompt, as
+# it does while a key is read (see _readPromptKey), not just the function that is drawing: that ends too, as it would
+# have, and _promptStopped is set, which one that calls others should check. As in _readPromptKey, the traps see the
+# local variables of these functions. If INT has no trap, e.g. at a prompt run directly in an interactive shell, it makes
+# bash drop all of this without running the rest of it, so nothing is replaced, as it would not be put back.
+
+_withPromptTraps() {
+    local promptSignal_ promptCommandStatus_=0
+    local -A promptOwnTraps_=() promptOurTraps_=()
+    if (( BASHPID == $$ )) && [[ -n ${ trap -p INT; } ]]; then # in a subshell, traps are not inherited
+        for promptSignal_ in TERM HUP INT; do
+            promptOwnTraps_[${promptSignal_}]="${ trap -P ${promptSignal_}; }"
+            [[ -n ${promptOwnTraps_[${promptSignal_}]} ]] || continue # none, or ignored
+            promptOurTraps_[${promptSignal_}]="_onPromptSignal ${promptSignal_};"
+            # in this function, it must not end before the traps are put back
+            promptOurTraps_[${promptSignal_}]+=' [[ -z ${_promptStopped} || ${FUNCNAME[0]} == _withPromptTraps ]] ||'
+            promptOurTraps_[${promptSignal_}]+=' return ${_promptStopped}'
+            trap "${promptOurTraps_[${promptSignal_}]}" ${promptSignal_}
+        done
+    fi
+    if [[ -z ${_promptStopped} ]]; then
+        "$@"
+        promptCommandStatus_=$?
+    fi
+    for promptSignal_ in TERM HUP INT; do # unless a trap, or the command, has set another
+        [[ -v promptOurTraps_[${promptSignal_}] ]] || continue
+        [[ ${ trap -P ${promptSignal_}; } == "${promptOurTraps_[${promptSignal_}]}" ]] &&
+            trap -- "${promptOwnTraps_[${promptSignal_}]}" ${promptSignal_}
+    done
+    if [[ -n ${_promptStopped} ]]; then
+        _restoreTerminalModes
+        cursorShow
+    fi
+    return ${promptCommandStatus_}
+}
+
+_onPromptSignal() {
+    local promptTrapReturned_=1 promptTrapStatus_
+    _runPromptTrap $1
+    promptTrapStatus_=$?
+    (( promptTrapReturned_ )) && _promptStopped=${promptTrapStatus_}
+}
+
+_runPromptTrap() {
+    eval "${promptOwnTraps_[$1]}"
+    promptTrapReturned_=0 # our caller's
+}
+
 _preparePrompt() {
+
+    # Hide what is typed from before the prompt is shown. Changing the modes later leaves a moment when it is not, and
+    # a long one if the terminal is slow to take output, since GNU's stty waits for that
+
+    (( _promptKeysFd == stdinFd )) || _setTerminalModes cbreak -echo
+    [[ -n ${_promptStopped} ]] && return
+    _dropEarlierKeys
+    [[ -n ${_promptStopped} ]] && return
 
     # Initialize/show hint and prompt
 
@@ -535,7 +611,9 @@ _preparePrompt() {
 
     # Reserve rows below prompt and set prompt row/col
 
+    _cursorKeepsTyped=1 # what is typed until the terminal has said where the cursor is, for _readPromptKey
     reserveRows "${_promptReserveRows}"
+    [[ -n ${_promptStopped} ]] && return
     _setPromptPosition
 
     # Move the cursor before the hint if it is supposed to be overwritten
@@ -550,6 +628,7 @@ _preparePrompt() {
 
         cursorHide
         _preparePromptChoices
+        [[ -n ${_promptStopped} ]] && return
         _promptChoicesStartRow=$(( _cursorRow + 2 )) # ignored in confirm()
 
     elif (( _promptEcho == 0 )); then
@@ -646,6 +725,7 @@ _preparePromptChoices() {
         # No, so color the display choices and the finalized prompt
 
         for (( promptIndex=0; promptIndex <= _promptMaxChoicesIndex; promptIndex++  )); do
+            [[ -n ${_promptStopped} ]] && return
             _promptDisplayChoices[${promptIndex}]="${ show primary "${_promptChoices[${promptIndex}]}"; }"
         done
         _promptSuccessColor='primary'
@@ -657,6 +737,7 @@ _preparePromptChoices() {
         local number
         local places; places=${ numericPlaces $(( _promptMaxChoicesIndex + 1 )) 1; }
         for (( promptIndex=0; promptIndex <= _promptMaxChoicesIndex; promptIndex++ )); do
+            [[ -n ${_promptStopped} ]] && return
             number="${ padNumber $(( ${promptIndex} +1 )) ${places} ; }"
             _promptDisplayChoices[${promptIndex}]="${ show dim "${number}." "${_promptDisplayChoices[${promptIndex}]}"; }"
         done
@@ -665,7 +746,6 @@ _preparePromptChoices() {
 
 _executePrompt() {
     local promptKey_ promptGotKey_ # a trap, or a function given to waitFor, sees these
-    _promptStopped= # see _readPromptKey
     SECONDS=0 # Reset seconds counter
 
     while true; do
@@ -691,12 +771,13 @@ _executePrompt() {
 
                 if _readPromptEscapeSequence promptKey_; then
                     case "${promptKey_}" in
-                        'u') [[ -v _promptUpKeyFunction ]] && ${_promptUpKeyFunction} ;;       # up arrow
-                        'd') [[ -v _promptDownKeyFunction ]] && ${_promptDownKeyFunction} ;;   # down arrow
-                        'l') [[ -v _promptLeftKeyFunction ]] && ${_promptLeftKeyFunction} ;;   # left arrow
-                        'r') [[ -v _promptRightKeyFunction ]] && ${_promptRightKeyFunction} ;; # right arrow
+                        'u') [[ -v _promptUpKeyFunction ]] && _withPromptTraps ${_promptUpKeyFunction} ;;    # up arrow
+                        'd') [[ -v _promptDownKeyFunction ]] && _withPromptTraps ${_promptDownKeyFunction} ;;  # down arrow
+                        'l') [[ -v _promptLeftKeyFunction ]] && _withPromptTraps ${_promptLeftKeyFunction} ;;  # left arrow
+                        'r') [[ -v _promptRightKeyFunction ]] && _withPromptTraps ${_promptRightKeyFunction} ;; # right arrow
                         *) ;; # ignore others
                     esac
+                    [[ -n ${_promptStopped} ]] && return ${_promptStopped}
                     (( _promptTimeoutSucceeds )) || SECONDS=0 # Reset timer, unless it is a countdown
                 elif [[ -n ${_promptStopped} ]]; then
                     return ${_promptStopped}
@@ -725,6 +806,7 @@ _executePrompt() {
         fi
 
         if _hasPromptTimerExpired; then
+            [[ -n ${_promptStopped} ]] && return ${_promptStopped}
             (( _promptTimeoutSucceeds || _promptDone )) && return 0
             return "${_promptCanceledOnTimeoutError}"
         fi
@@ -743,6 +825,12 @@ _readPromptKey() {
     local -n promptKeyRef_=$1
     local promptReadStatus_ promptRestoreTraps_='' promptSignal_
     local -A promptTraps_=()
+    if (( ${#_cursorTypedAhead[@]} )); then
+        promptKeyRef_="${_cursorTypedAhead[0]}"
+        _cursorTypedAhead=("${_cursorTypedAhead[@]:1}")
+        [[ -n ${promptKeyRef_} ]] # else a pause
+        return
+    fi
     if (( BASHPID != $$ )); then
         IFS= read -r -u ${_promptKeysFd} -n1 -t $2 promptKeyRef_ 2> /dev/null
         return
@@ -774,6 +862,7 @@ _resendPromptSignals() {
         [[ ${promptSignalsSent_} == *" ${promptSignal_} "* ]] && continue
         promptSignalsSent_+="${promptSignal_} "
         [[ -n ${promptTraps_[${promptSignal_}]} ]] || { _restoreTerminalModes; cursorShow; promptTerminalRestored_=1; }
+        [[ -z ${promptTraps_[${promptSignal_}]} && ${promptSignal_} == INT ]] && _forgetTyped
         _resendPromptSignal ${promptSignal_}
     done
     if [[ -n ${_promptStopped} ]]; then
@@ -881,7 +970,8 @@ _hasPromptTimerExpired() {
             return 0
         fi
         _promptTimeoutCheckCount=0
-        [[ -n ${_promptTickFunction} ]] && ${_promptTickFunction}
+        [[ -n ${_promptTickFunction} ]] && _withPromptTraps ${_promptTickFunction}
+        [[ -n ${_promptStopped} ]] && return 0
         (( _promptDone )) && return 0 # the tick function succeeded
     fi
     return ${_promptCanceledOnTimeoutError}
@@ -1026,6 +1116,7 @@ _choosePaint() {
         local row=${_promptChoicesStartRow}
 
         for (( offset=0; offset < totalVisibleItems; offset++ )); do
+            [[ -n ${_promptStopped} ]] && return
             local promptIndex=$(( (windowStart + offset) % (_promptMaxChoicesIndex + 1) ))
 
             cursorTo ${row} 0

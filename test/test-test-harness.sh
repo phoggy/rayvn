@@ -11,6 +11,8 @@ main() {
     testNameWithoutTests
     testResultsShown
     testAssertionsFail
+    testKilledRunEndsItsTests
+    testEndProcessTrees
 
     return 0
 }
@@ -161,6 +163,62 @@ _writeDemoProject() {
 _runDemoTests() {
     local dir="$1"; shift
     HOME="${dir}/home" PATH="${dir}/demo/bin:${PATH}" rayvn test "$@" 2>&1
+}
+
+# A run that is killed, here with no terminal, whose ctrl-c would reach them all, must take its tests with it: one that
+# cleans up is given the time to, and one that ignores the signal, and what it started, is killed
+
+testKilledRunEndsItsTests() {
+    local dir pid i name; dir="${ makeTempDir; }"
+    mkdir -p "${dir}/demo/test" "${dir}/demo/bin" "${dir}/home"
+    printf "projectName='demo'\n" > "${dir}/demo/rayvn.pkg"
+    printf '%s\n' '#!/usr/bin/env bash' "trap 'sleep 1; touch ${dir}/cleaned; exit 1' TERM" "echo \$\$ > '${dir}/polite'" \
+        'while :; do sleep 0.2; done' > "${dir}/demo/test/test-polite.sh"
+    printf '%s\n' '#!/usr/bin/env bash' "trap '' TERM" 'sleep 60 &' "echo \$! > '${dir}/child'" \
+        "echo \$\$ > '${dir}/stubborn'" 'sleep 2' '(trap - TERM; exec sleep 61) &' "echo \$! > '${dir}/late'" 'wait' > "${dir}/demo/test/test-stubborn.sh"
+    chmod +x "${dir}/demo/test/"*.sh
+    HOME="${dir}/home" rayvnTest_ModifiableFunctions=1 bash -c '
+        source rayvn.up "rayvn/test-harness"
+        eval "real${ declare -f _endProcessTrees; }"
+        _endProcessTrees() { real_endProcessTrees 3 "${@:2}"; } # rather than 15 seconds
+        _addRayvnProject demo "$1"
+        projects=(demo) matches=()
+        executeTests projects matches' run-demo "${dir}/demo" > "${dir}/output" 2>&1 < /dev/null &
+    pid=$!
+    for (( i = 0; i < 100; i++ )); do
+        [[ -s ${dir}/polite && -s ${dir}/stubborn ]] && break
+        sleep 0.1
+    done
+    [[ -s ${dir}/polite && -s ${dir}/stubborn ]] || fail "the tests did not start: ${ cat "${dir}/output"; }"
+    kill "${pid}"
+    wait "${pid}"
+    assertFileExists "${dir}/cleaned"
+    for name in polite stubborn child late; do
+        kill -0 "${ cat "${dir}/${name}"; }" 2> /dev/null && fail "${name} is still running"
+    done
+    return 0
+}
+
+# Without ps, which a small system can lack, the given processes are still ended, but never those of others
+
+testEndProcessTrees() {
+    local other mine
+    other="${ bash -c 'sleep 30 > /dev/null & echo $!'; }" # its parent has gone, so it is not ours
+    sleep 30 & mine=$!
+    _endProcessTrees 1 ${mine} ${other}
+    kill -0 ${mine} 2> /dev/null && fail "still running"
+    kill -0 ${other} 2> /dev/null || fail "one that is not ours was ended"
+    kill ${other}
+    sleep 30 & mine=$!
+    ( ps() { return 127; }; _endProcessTrees 1 ${mine} )
+    kill -0 ${mine} 2> /dev/null && fail "still running, without ps"
+
+    # One that ended, but that its parent has not waited for, is not running
+
+    sleep 30 & mine=$!
+    assertEqual "${mine}" "${ ( ps() { echo "${mine} 1 S"; echo "1 0 Z"; }; _processTrees tree '' ${mine} 1; echo "${tree[*]}" ); }"
+    kill ${mine}
+    return 0
 }
 
 source rayvn.up 'rayvn/test' 'rayvn/test-harness'

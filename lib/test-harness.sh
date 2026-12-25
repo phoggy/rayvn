@@ -699,10 +699,7 @@ _startNixTask() {
 
 _cancelAllTasks() {
     (( BASHPID == _testManagerPid )) || return 0
-    local pid
-    for pid in "${_taskPids[@]}"; do
-        kill "${pid}" 2> /dev/null
-    done
+    _endProcessTrees 15 "${_taskPids[@]}"
     wait "${_taskPids[@]}" 2> /dev/null
     _taskPids=()
     _shutdownSpinnerServer
@@ -925,11 +922,7 @@ _withTestTimeLimit() {
     pid=$!
     while kill -0 "${pid}" 2> /dev/null; do
         if (( EPOCHSECONDS >= deadline )); then
-            local -a tree=()
-            _processTree "${pid}" tree
-            kill -TERM "${tree[@]}" 2> /dev/null
-            sleep 2
-            kill -KILL "${tree[@]}" 2> /dev/null
+            _endProcessTrees 2 "${pid}"
             wait "${pid}" 2> /dev/null
             echo
             echo "🔺 Timed out after ${ plural ${_testTimeoutMinutes} minute; }, so it was stopped (see rayvn test --timeout)."
@@ -942,19 +935,57 @@ _withTestTimeLimit() {
     return ${status}
 }
 
-# Sets the named array to a process's id and those of all of its descendants. Args: pid treeRef
-_processTree() {
-    local -n treeRef_=$2
-    local -a pending=("$1")
-    local pid child
-    while (( ${#pending[@]} )); do
-        pid=${pending[0]}
-        pending=("${pending[@]:1}")
-        treeRef_+=("${pid}")
-        for child in ${ pgrep -P "${pid}" 2> /dev/null; }; do
-            pending+=("${child}")
+# Asks child processes of this shell, and all of their descendants, to end, and kills those that have not within a number
+# of seconds. They are listed again while waiting, since e.g. a test that ignores the signal may start more. Ids that are
+# not (or no longer) those of our children are ignored: another program may have one by now. Args: seconds pid...
+
+_endProcessTrees() {
+    local deadline=$(( EPOCHSECONDS + $1 )) pid parent=${BASHPID}
+    local -a running=()
+    local -A asked=()
+    _processTrees running "${parent}" "${@:2}"
+    while (( ${#running[@]} )); do
+        if (( EPOCHSECONDS > deadline )); then
+            kill -KILL "${running[@]}" 2> /dev/null
+            return 0
+        fi
+        for pid in "${running[@]}"; do
+            [[ -v asked[${pid}] ]] || kill -TERM "${pid}" 2> /dev/null
+            asked[${pid}]=1
         done
+        sleep 0.2
+        _processTrees running '' "${running[@]}"
     done
+}
+
+# Sets the named array to the ids of the given processes that are running, if their parent is the given one (or whatever
+# it is, if ''), and of all of their descendants, other than those that have ended but were not waited for (zombies, which
+# stay in a container whose first process does not wait for them). Without ps, only to those given that are running.
+# Args: treeRef parent pid...
+
+_processTrees() {
+    local -n treeRef_=$1
+    local pid
+    mapfile -t treeRef_ < <(ps -A -o pid=,ppid=,stat= 2> /dev/null | gawk -v parent="$2" -v pids="${*:3}" '
+        $3 ~ /^Z/ { next }
+        { parentOf[$1] = $2; children[$2] = children[$2] " " $1 }
+        END {
+            count = split(pids, pending, " ")
+            for (i = 1; i <= count; i++) {
+                if (NR && (!(pending[i] in parentOf) || (parent != "" && parentOf[pending[i]] != parent))) continue
+                queue[++last] = pending[i]
+                seen[pending[i]] = 1
+            }
+            for (i = 1; i <= last; i++) {
+                print queue[i]
+                count = split(children[queue[i]], pending, " ")
+                for (j = 1; j <= count; j++) if (!seen[pending[j]]++) queue[++last] = pending[j]
+            }
+        }')
+    for pid in "${!treeRef_[@]}"; do
+        kill -0 "${treeRef_[${pid}]}" 2> /dev/null || unset "treeRef_[${pid}]"
+    done
+    treeRef_=("${treeRef_[@]}")
 }
 
 # Adds to the named array the env assignments that give a test its own temp HOME, with the XDG base directories in it, so

@@ -21,6 +21,8 @@ main() {
     testExitLeavesTerminalModesAlone
     testBackgroundExitIsNotStopped
     testCtrlCInRayvnShell
+    testKeysTypedEarly
+    testTrapThatReturnsWhileDrawing
     testSpinnerIds
     testNewProjectOnGitHub
 
@@ -363,6 +365,27 @@ expect {
     timeout { puts "no modes" }
 }
 
+# Nor may ctrl-c while a list is drawn leave our traps in place of its own
+
+send "trap 'echo mi\"\"ne' TERM; many=(\$(seq 1 20000)); choose Item many picked\r"
+expect {
+    -ex "\033\[6n" { send "\033\[10;1R" }
+    timeout { puts "no list"; exit 1 }
+}
+after 200
+send "\003"
+set timeout 1
+expect {
+    NEVER {}
+    timeout {}
+}
+set timeout 20
+send "trap -p TERM INT | sed 's/^/trap=/'; echo lis''ted\r"
+expect {
+    "listed" {}
+    timeout { puts "no traps" }
+}
+
 # What runs at each of the shell's prompts must not count as a failed command, which would end it here
 
 send "set -e\r"
@@ -382,6 +405,8 @@ EOF
     assertContains 'mode=echo' "${output}" "ctrl-c at a prompt run by the shell must leave echo on"
     assertContains 'still-here' "${output}" "set -e must not end the rayvn shell at its next prompt"
     assertContains 'between=echo' "${output}" "ctrl-c between two reads of a key must leave echo on"
+    assertContains "trap=trap -- 'echo mi\"\"ne' SIGTERM" "${output}" "ctrl-c while drawing must put back the traps"
+    [[ ${output} != *'trap=trap -- '*' SIGINT'* ]] || fail "ctrl-c while drawing left a trap: ${output}"
     assertContains 'Left the rayvn shell' "${output}" "ctrl-c must not end the rayvn shell, or rayvn"
 }
 
@@ -463,6 +488,20 @@ main() {
         child) bash -c 'stty -echo; printf "\e[6n"; sleep 20' ;;
         quiet) addExitHandler "echo > exited"; sleep 2; return 0 ;;
         choose) local fruit=(apple pear); choose "Fruit" fruit answer; status=$? ;;
+        after-a-while) sleep 1; echo ready; sleep 1; secureRequest "Passphrase" answer true 10; status=$? ;;
+        long-list)
+            trap 'return 130' INT
+            local items; mapfile -t items < <(seq 1 20000)
+            choose "Item" items answer false 0 0 0 4; status=$? ;;
+        silent-return)
+            trap 'return 130' INT
+            secureRequest "Passphrase" answer true 10; status=$?
+            echo "status ${status}, answer <${answer}>, left <${_promptInput}>" >> answer
+            return 0 ;;
+        slow-check)
+            trap 'return 130' INT
+            slowly() { echo -n checking; sleep 1; return 1; }
+            waitFor "Waiting" 6 "done" slowly; status=$? ;;
         subshell) cat <(secureRequest "Passphrase" answer true 10); status=$? ;;
         loop)
             while read -r line; do
@@ -477,6 +516,77 @@ main() {
 source rayvn.up 'rayvn/core' 'rayvn/prompt'
 main "$@"
 EOF
+}
+
+# Runs ask.sh in a mode on a terminal that says where its cursor is, typing keys once it shows some text, before the
+# terminal's reply. Outputs what it shows. Args: dir mode text keysBeforeReply keysAfter [earlyText earlyKeys]
+
+askWithKeys() {
+    writeAskScript "$1"
+    # lint-skip-start (an expect script)
+    cat > "$1/keys.exp" << 'EOF'
+set timeout 25
+lassign $argv dir mode before after earlyText earlyKeys
+cd $dir
+spawn -noecho env -u rayvnTest_NonInteractive bash ask.sh $mode
+if {$earlyText ne ""} {
+    expect $earlyText
+    send [subst -nocommands -novariables $earlyKeys]
+}
+expect -ex "\033\[6n"
+send [subst -nocommands -novariables $before]
+if {$mode eq "silent-return"} { expect eof; exit }
+after 200
+send "\033\[10;1R"
+if {$mode eq "slow-check"} { expect "checking" } else { expect -ex "\033\[?25l" }
+after 200
+send [subst -nocommands -novariables $after]
+expect eof
+EOF
+    # lint-skip-end
+    expect "$1/keys.exp" "$@" 2>&1
+}
+
+# What is typed once a prompt is shown, but before the terminal has said where its cursor is (e.g. on a slow
+# connection), is part of the answer, but not what was typed before that
+
+testKeysTypedEarly() {
+    local dir output; dir="${ makeTempDir; }"
+    output="${ askWithKeys "${dir}" secret 'hunt' 'er2\r'; }"
+    assertEqual 'status 0, answer <hunter2>' "${ cat "${dir}/answer"; }" "${output}"
+
+    dir="${ makeTempDir; }"
+    output="${ askWithKeys "${dir}" secret 'all\r' ''; }"
+    assertEqual 'status 0, answer <all>' "${ cat "${dir}/answer"; }" "with Enter: ${output}"
+
+    dir="${ makeTempDir; }"
+    output="${ askWithKeys "${dir}" choose '\033\[B' '\r'; }"
+    assertEqual 'status 0, answer <1>' "${ cat "${dir}/answer"; }" "an arrow key: ${output}"
+
+    dir="${ makeTempDir; }"
+    output="${ askWithKeys "${dir}" secret '\033' '\r'; }"
+    assertEqual 'status 130, answer <>' "${ cat "${dir}/answer"; }" "ESC, a pause and Enter: ${output}"
+
+    dir="${ makeTempDir; }"
+    output="${ askWithKeys "${dir}" after-a-while 'mine' '\r' ready 'old\rolder'; }"
+    assertEqual 'status 0, answer <mine>' "${ cat "${dir}/answer"; }" "not what was typed before: ${output}"
+}
+
+# A ctrl-c trap that uses return ends the prompt, also while it draws a long list, or runs the function given to waitFor
+
+testTrapThatReturnsWhileDrawing() {
+    local dir mode output
+    for mode in long-list slow-check; do
+        dir="${ makeTempDir; }"
+        output="${ askWithKeys "${dir}" ${mode} '' '\003'; }"
+        assertContains 'status 130,' "${ cat "${dir}/answer"; }" "${mode}: ${output}"
+    done
+
+    # Before the terminal says where its cursor is, even if it never does
+
+    dir="${ makeTempDir; }"
+    output="${ askWithKeys "${dir}" silent-return '\003' ''; }"
+    assertEqual 'status 130, answer <>, left <>' "${ cat "${dir}/answer"; }" "${output}"
 }
 
 # A spinner's id must reach the caller's variable, and be read from it, whatever its name is. RAYVN_CURSOR_ROW is set as
