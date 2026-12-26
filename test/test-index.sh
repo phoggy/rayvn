@@ -27,6 +27,7 @@ main() {
     testSyncSharedPagesFiles
     testRefreshProjectCliPage
     testViewHelp
+    testJekyllOutput
     testAddFunctionTables
     testLibraryAudience
     testHomeCategoryIntros
@@ -346,7 +347,7 @@ testSyncSharedPagesFiles() {
 }
 
 # ============================================================================
-# _showViewHelp
+# _showJekyllOutput, _showViewHelp
 # ============================================================================
 
 testViewHelp() {
@@ -354,6 +355,19 @@ testViewHelp() {
     local output; output="${ _showViewHelp 0; }"
     assertContains 'reload the page in your browser' "${output}"
     assertContains 'then run it again' "${output}"
+}
+
+testJekyllOutput() {
+    local input output expected
+    input=$'Configuration file: x\n Incremental build: disabled. Enable with --incremental\n      Generating... \n'
+    input+=$'LiveReload address: http://127.0.0.1:35729\n    Server address: http://127.0.0.1:4000/demo/\n'
+    input+=$'  Server running... press ctrl-c to stop.\n      Regenerating: a\\b [x]\nlast'
+    output="${ ( _showJekyllOutput 1 ) <<< "${input}"; }"
+    output="${ stripAnsi "${output}"; }"
+    expected=$'Configuration file: x\n      Generating... \n    Server address: http://127.0.0.1:4000/demo/\n'
+    expected+=$'  Server running... press ctrl-c to stop.\n\nTo see your changes\n'
+    assertEqual "${expected}" "${output:0:${#expected}}"
+    assertContains $'\n      Regenerating: a\\b [x]\nlast' "${output}" "the rest must be shown as it is"
 }
 
 # ============================================================================

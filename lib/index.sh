@@ -209,15 +209,7 @@ runPages() {
         local reloadPort=$(( port + 31729 ))
         local -a reloadArgs=()
         (( reloadPort <= 65535 )) && ! _portInUse "${reloadPort}" && reloadArgs=(--livereload --livereload-port "${reloadPort}")
-        echo
-        _showViewHelp ${#reloadArgs[@]}
-        echo
-
-        # Leave out Jekyll's suggestion to use --incremental: it saves little here, and leaves the menus of other pages out
-        # of date. Ctrl-c is for Jekyll, whose last output must still be shown.
-
-        bundle exec jekyll serve --port "${port}" "${reloadArgs[@]}" \
-            > >(trap '' INT; exec grep --line-buffered -v 'Incremental build: disabled')
+        bundle exec jekyll serve --port "${port}" "${reloadArgs[@]}" > >(_showJekyllOutput ${#reloadArgs[@]})
     fi
 }
 
@@ -281,6 +273,23 @@ viewSites() {
     _writeSitesServer "${serveDir}/serve.rb"
     cd "${dirs[0]}" || fail # for its bundle, which has webrick
     bundle exec ruby "${serveDir}/serve.rb" "${serveDir}" "${port}" 2> "${serveDir}/server.log"
+}
+
+# Shows the output of 'jekyll serve', read from stdin, as it comes: with the site's address highlighted, followed by how to
+# see changes once it is ready, and without two lines that are of no use here. One suggests --incremental, which saves
+# little, and leaves the menus of other pages out of date; the other is an address that only the browser uses.
+# Args: reloads (see _showViewHelp)
+_showJekyllOutput() {
+    trap '' INT # ctrl-c is for Jekyll, whose last output must still be shown
+    local line
+    while IFS= read -r line || [[ -n ${line} ]]; do
+        case ${line} in
+            *'Incremental build: disabled'* | *'LiveReload address:'*) ;;
+            *'Server address: '*) show "${line%%http*}" glue bold url "http${line#*http}" ;;
+            *'Server running...'*) echo "${line}"; echo; _showViewHelp "$1"; echo ;;
+            *) echo "${line}" ;;
+        esac
+    done
 }
 
 # Says what to do to see a change while a site is served. Args: reloads (not 0 if the browser reloads by itself)
