@@ -212,7 +212,12 @@ runPages() {
         echo
         _showViewHelp ${#reloadArgs[@]}
         echo
-        bundle exec jekyll serve --port "${port}" "${reloadArgs[@]}"
+
+        # Leave out Jekyll's suggestion to use --incremental: it saves little here, and leaves the menus of other pages out
+        # of date. Ctrl-c is for Jekyll, whose last output must still be shown.
+
+        bundle exec jekyll serve --port "${port}" "${reloadArgs[@]}" \
+            > >(trap '' INT; exec grep --line-buffered -v 'Incremental build: disabled')
     fi
 }
 
