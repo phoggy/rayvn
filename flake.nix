@@ -80,6 +80,13 @@ EOF
                 --prefix PATH : "$out/bin:${pkgs.lib.makeBinPath runtimeDeps}"
             done
 
+            # A user's own script starts with rayvn-bash, so wrap that too, or the script would have only the system's
+            # tools. What rayvn needs to load (e.g. bash 5.3) goes before those; the rest goes last, so that a script, or
+            # a project that wraps its own, keeps the versions of its choice.
+            wrapProgram "$out/bin/rayvn-bash" \
+              --prefix PATH : "$out/bin:${pkgs.lib.makeBinPath [ pkgs.bash pkgs.gawk pkgs.gnused pkgs.gnugrep ]}" \
+              --suffix PATH : "${pkgs.lib.makeBinPath runtimeDeps}"
+
             # Wrap rayvn.up — it's sourced not executed, so we create a
             # wrapper script that sets up the environment then sources the real file.
             # However, rayvn.up uses BASH_SOURCE to resolve paths, so wrapping

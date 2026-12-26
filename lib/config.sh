@@ -137,6 +137,7 @@ configValue() {
         return 0
     fi
     [[ ${type_} == path && ( ${value_} == '~' || ${value_} == '~/'* ) ]] && value_="${HOME}${value_:1}"
+    [[ ${type_} == number && ${value_} =~ ^(-?)0+([0-9]+)$ ]] && value_="${BASH_REMATCH[1]}${BASH_REMATCH[2]}" # not octal
     if [[ -n ${resultVar_} ]]; then
         local -n resultRef_="${resultVar_}"
         resultRef_="${value_}"
@@ -221,7 +222,8 @@ setConfigValue() {
         (( $# == 1 )) || fail "setting ${name} takes one value"
         value="$1"
         [[ ${type} == bool ]] && _cfgBool "${value}" value
-        _cfgValidSettingValue "${type}" "${value}" || fail "setting ${name}: not a valid ${type}: '${value}'"
+        _cfgValidSettingValue "${type}" "${value}" ||
+            fail "setting ${name}: not a valid ${type}: '${value}'${ [[ ${type} == number ]] && _leadingZeroNote "${value}"; }"
     fi
     _cfgLoadConfig "${project}"
     _configValues[${project}/${name}]="${value}"
@@ -797,7 +799,7 @@ _cfgResolveSetting() {
 
 _cfgValidSettingValue() {
     case $1 in
-        number) [[ $2 =~ ^-?[0-9]+$ ]] ;;
+        number) [[ $2 =~ ^-?(0|[1-9][0-9]*)$ ]] ;; # not 010, which arithmetic takes as octal
         bool) [[ $2 == true || $2 == false ]] ;;
         text | path) [[ $2 != *$'\n'* ]] ;;
         *) return 0 ;;

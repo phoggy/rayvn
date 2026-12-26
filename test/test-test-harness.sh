@@ -9,6 +9,7 @@ main() {
     testSlotCount
     testExcludedByName
     testNameWithoutTests
+    testPathWithSpace
     testResultsShown
     testAssertionsFail
     testKilledRunEndsItsTests
@@ -141,6 +142,21 @@ testAssertionsFail() {
         ( assertInRange "${args}" 0 10 ) &> /dev/null && fail "not in the range: '${args}'"
     done
     return 0
+}
+
+# In a project whose path has a space, each test has its own name and log, and can be run by name
+
+testPathWithSpace() {
+    local dir output; dir="${ makeTempDir; }/My Projects"
+    mkdir "${dir}" || fail
+    _writeDemoProject "${dir}" alpha 'echo alpha ran' beta 'echo beta ran; exit 1'
+    output="${ _runDemoTests "${dir}" demo; }" && fail "beta must fail"
+    output="${ stripAnsi "${output}"; }"
+    assertContains 'demo test alpha' "${output}"
+    assertContains 'demo test beta' "${output}"
+    assertInFile 'alpha ran' "${dir}/home/.config/rayvn/tests/demo-alpha.log"
+    assertInFile 'beta ran' "${dir}/home/.config/rayvn/tests/demo-beta.log"
+    output="${ _runDemoTests "${dir}" demo alpha; }" || fail "alpha alone must pass: ${output}"
 }
 
 # Args: dir [testName command]...

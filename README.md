@@ -120,8 +120,8 @@ rayvn provides two tools for working with projects:
 `cd` to the desired parent directory, then:
 
 ```bash
-rayvn new project my-name          # creates the project and a GitHub repo (after prompt)
-rayvn new project my-name --local  # local git repo only, no GitHub
+rayvn new project myproject          # creates the project and a GitHub repo (after prompt)
+rayvn new project myproject --local  # local git repo only, no GitHub
 ```
 
 From within the project, scaffold new components:
@@ -460,6 +460,10 @@ Otherwise, a mode-600 temp directory on disk is used, and callers are told so, t
 Homebrew and Nix installations include bash completions automatically. To activate them,
 ensure [bash-completion](https://github.com/scop/bash-completion) is configured in your shell
 (typically via your package manager).
+
+If a line that turns on tab completion is missing from your `~/.bash_profile`, `~/.bashrc` or `~/.zshrc`, the first
+program built with rayvn that you run in a terminal shows you the lines and asks whether to add them. It asks only once,
+and changes nothing unless you say yes. To be asked again, delete `~/.config/rayvn/.completions-offered`.
 
 If you cloned the repo, add to `~/.bash_profile`:
 

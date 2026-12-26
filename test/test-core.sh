@@ -122,6 +122,9 @@ main() {
     testSubshellLeavesNoTempDir
     testUsePrivateDir
     testProcessIsGone
+    testReadOnlyLeftoversAreRemoved
+    testIsInstalled
+    testAssertIntegers
     testCaptureSecret
     testListRayvnProjects
     testDownloadsDir
@@ -1898,6 +1901,58 @@ testProcessIsGone() {
     _processIsGone 1 && fail "another user's process is not gone"
     ( exit 0 ) & wait $!
     _processIsGone $! || fail "a finished process is gone"
+    (( onLinux )) || return 0 # on macOS the message is always in English
+    ( kill() { echo "kill: ($2) - Aucun processus ayant ce numéro" >&2; return 1; }; _processIsGone $! ) ||
+        fail "a finished process is gone, whatever the language"
+    ( kill() { echo "kill: ($2) - Opération non permise" >&2; return 1; }; _processIsGone $$ ) && fail "this one is not"
+    return 0
+}
+
+# A directory in the session's that its owner cannot write in, e.g. unpacked from a read-only tree, is removed too, by
+# the program that made it or, if that was killed, by the next one
+
+testReadOnlyLeftoversAreRemoved() {
+    local dir how; dir="${ makeTempDir; }"
+    for how in 'exit 0' 'kill -KILL $$'; do
+        env RAYVN_TMP_PATH=/nonexistent-rayvn-tmp TMPDIR="${dir}" bash -c 'source rayvn.up
+            sub="${ makeTempDir; }"; mkdir "${sub}/in" && echo secret > "${sub}/in/file"
+            : > "$1/elsewhere"; chmod 400 "$1/elsewhere"; ln "$1/elsewhere" "${sub}/link" 2> /dev/null # which can be on another disk
+            chmod 500 "${sub}/in" "${sub}"; echo "${_rayvnTempDir}" > "$1/session"
+            '"${how}" program "${dir}" > /dev/null 2>&1
+        [[ ${how} == exit* || -d ${ cat "${dir}/session"; } ]] || fail "a killed program cannot clean up"
+        [[ ${how} == exit* ]] ||
+            env RAYVN_TMP_PATH=/nonexistent-rayvn-tmp TMPDIR="${dir}" bash -c 'source rayvn.up' > /dev/null 2>&1
+        [[ ! -e ${ cat "${dir}/session"; } ]] || fail "must be removed after: ${how}"
+        [[ -n ${ find "${dir}/elsewhere" -perm 400; } ]] || fail "a file elsewhere must keep its mode"
+        rm -f "${dir}/elsewhere"
+    done
+}
+
+# With Nix, a tool that is only on a program's own PATH, straight from the store, is not one the user can run
+
+testIsInstalled() {
+    _isInstalled ls || fail "ls is installed"
+    _isInstalled no-such-command && fail "no such command"
+    type() { printf '%s\n' "${typeOutput[@]}"; }
+    local typeOutput=(/nix/store/abc-rayvn/bin/rayvn)
+    _isInstalled rayvn && fail "only in the store"
+    typeOutput+=(/home/alex/.nix-profile/bin/rayvn)
+    _isInstalled rayvn || fail "in the profile too"
+    unset -f type
+}
+
+# Bash arithmetic would take a number with a leading 0 as octal, or fail
+
+testAssertIntegers() {
+    local value
+    for value in 0 7 10 305; do assertPositiveInt "${value}"; assertInt "${value}"; assertInt "-${value}"; done
+    for value in '' 030 08 00 -5 1.5 x; do
+        ( assertPositiveInt "${value}" ) > /dev/null 2>&1 && fail "must be refused: '${value}'"
+    done
+    for value in '' 030 -08 00 1.5 x; do
+        ( assertInt "${value}" ) > /dev/null 2>&1 && fail "must be refused: '${value}'"
+    done
+    assertContains 'without a leading 0' "${ ( assertPositiveInt 030 ) 2>&1; }"
 }
 
 # captureSecret stores a command's output without giving it a file to write to, and passes on its status

@@ -22,6 +22,7 @@ main() {
     testLintFixesStrictMode
     testLintFixesCommandSub
     testLintKeepsUnsafeCommandSub
+    testLintKeepsCommandSubOfFunction
     testLintSingleFile
     testLintUnregisteredProject
     testLintDetectsImplicitGlobal
@@ -169,6 +170,45 @@ testLintKeepsUnsafeCommandSub() {
     assertFalse "runLint --fix leaves a \$( ) that changes shell state" runLint --fix "${lintTestProject}" 2> /dev/null
     assertInFile 'dir="$( cd "$1" && pwd )"' "${file}"
 }
+
+# lint-skip-start (fixtures)
+# In ${ ...; }, what a function does to its shell would reach the caller, so --fix leaves it, and says why
+
+testLintKeepsCommandSubOfFunction() {
+    local text file after output out; out="${ makeTempFile; }"
+    local functions=$'inDir() { cd / && pwd; }\ndies() { exit 3; }\n'
+    for text in 'x=$(inDir)' 'x=$(dies) || echo handled' 'x=$( ls | inDir )' 'x=$(true && inDir)' 'x=$(if inDir; then ls; fi)' \
+                'x=$(ls "$(inDir)")' 'x=$("${cmd}" a)' 'x=$(${cmd})' 'x=`inDir`' 'x=$(! inDir)' 'x=$( { inDir; } )' \
+                'x=$(ls "${ inDir; }")' 'x=$(makeTempDir)' 'x=$(> /dev/null inDir)' 'x=$(2>&1 inDir)' 'x=$(time -p inDir)' \
+                $'x=$(\'inDir\')' 'x=$("inDir")' 'x=$(\inDir)' 'x=$(in.dir)' \
+                'x=$(inDir>/dev/null)' 'x=$(inDir</dev/null)' 'x=$(2> "${log}" inDir)' 'x=$(ls 2>&1 | inDir)' \
+                'x=$(&> /dev/null inDir)' 'x=$(cat <(inDir))'; do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        file="${ _writeLintFixture "function.sh" "${functions}"$'in.dir() { cd /; }\nmyFunc() {\n    local x cmd=ls\n    '"${text}"$'\n}'; }"
+        runLint --fix "${lintTestProject}" > "${out}" 2>&1 && fail "must be reported: ${text}"
+        output="${ stripAnsi "${ cat "${out}"; }"; }"
+        readFile "${file}" after
+        [[ ${after} != *'x=${'* && ${after// /} == *"${text// /}"* ]] || # a space may be added, after a < or >
+            fail "must be left as it is: ${text}: ${after}"
+        assertContains 'by hand: it runs, or may run, a function' "${output}" "for: ${text}"
+    done
+    for text in 'x=$(ls inDir)' 'x=$(echo "a; inDir")' "x=\$(echo 'a | inDir')" 'x=$(ls "$x" inDir | wc -l)' 'x=$(echo "${x}" "$x")'; do
+        rm -f "${lintTestRoot}"/lib/*.sh
+        file="${ _writeLintFixture "function.sh" "${functions}"$'myFunc() {\n    local x\n    '"${text}"$'\n}'; }"
+        runLint --fix "${lintTestProject}" > "${out}" 2>&1 || fail "must be fixed: ${text}: ${ cat "${out}"; }"
+        assertInFile 'x=${ ' "${file}"
+    done
+
+    # One from a file that it sources is not known, so only what is known to be a command is converted
+
+    rm -f "${lintTestRoot}"/lib/*.sh
+    file="${ _writeLintFixture "function.sh" $'myFunc() {\n    local x\n    source "$1/helpers.sh"\n    x=$(ls 2>&1 | wc -l)\n    x=$(inRoot)\n    x=$(inRoot>/dev/null)\n}'; }"
+    runLint --fix "${lintTestProject}" > "${out}" 2>&1 && fail "must be reported"
+    assertInFile 'x=${ ls 2>&1 | wc -l; }' "${file}"
+    assertInFile 'x=$(inRoot>' "${file}"
+    assertInFile 'x=$(inRoot)' "${file}"
+}
+# lint-skip-end
 
 testLintSingleFile() {
     rm -f "${lintTestRoot}"/lib/*.sh

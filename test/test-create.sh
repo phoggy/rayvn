@@ -13,6 +13,9 @@ main() {
     testNewLibrary
     testNewLibraryInRenamedCheckout
     testNewTest
+    testNewHyphenatedNames
+    testNewRefusesBadNames
+    testNewTestFromReadOnlyTemplate
     testNewFromDependency
     testNewFromOwnTemplate
     testNewUnknownType
@@ -264,6 +267,66 @@ testNewTest() {
         [[ -n "${tracked}" ]] || fail "test-mytest.sh should be git tracked"
 
     ) || exit 1
+}
+
+# The README's own examples: a library's functions are named in camelCase, and it loads
+
+testNewHyphenatedNames() {
+    (
+        cd "${workDir}/testproj" || exit 1
+        local output; output="${ rayvn new script my-script 2>&1; }" || fail "${output}"
+        output="${ rayvn new test my-test 2>&1; }" || fail "${output}"
+        output="${ rayvn new library my-lib 2>&1; }" || fail "${output}"
+        output="${ rayvn new library my_other 2>&1; }" || fail "${output}"
+        assertInFile 'myMyLibLibraryFunction()' lib/my-lib.sh
+        assertInFile '_init_testproj_my-lib()' lib/my-lib.sh
+        assertInFile 'myMyOtherLibraryFunction()' lib/my_other.sh
+        printf '%s\n' '#!/usr/bin/env rayvn-bash' "source rayvn.up 'testproj/my-lib' 'testproj/my_other'" \
+            myMyLibLibraryFunction myMyOtherLibraryFunction > bin/uses-libs
+        chmod +x bin/uses-libs
+        PATH="${PWD}/bin:${PATH}"
+        output="${ uses-libs 2>&1; }" || fail "the libraries must load: ${output}"
+        assertContains '_myMyLibPrivateFunction here!' "${output}"
+        assertContains '_myMyOtherPrivateFunction here!' "${output}"
+        output="${ rayvn lint testproj/my-lib testproj/my_other 2>&1; }" || fail "a new library must pass lint: ${output}"
+    ) || fail
+}
+
+testNewRefusesBadNames() {
+    (
+        cd "${workDir}/testproj" || exit 1
+        local kind name output before
+        before="${ find "${workDir}" -not -path '*/.git/*' | sort; }"
+        for kind in script library test; do
+            for name in 'two words' sub/dir ../../escape .hidden 'x;y'; do
+                output="${ rayvn new "${kind}" "${name}" 2>&1; }" && fail "rayvn new ${kind} '${name}' must fail"
+                assertContains 'NAME must be letters, digits' "${ stripAnsi "${output}"; }"
+            done
+        done
+        cd "${workDir}" || exit 1
+        output="${ rayvn new project rayvn --local 2>&1; }" && fail "a project cannot have the name of another"
+        assertContains 'there is a rayvn project named rayvn already' "${ stripAnsi "${output}"; }"
+        mkdir -p "${workDir}/named/bin" && printf "projectName='noexec'\n" > "${workDir}/named/rayvn.pkg" || fail
+        output="${ PATH="${workDir}/named/bin:${PATH}" rayvn new project noexec --local 2>&1; }" &&
+            fail "nor of one without an executable of its name"
+        rm -r "${workDir}/named" || fail
+        output="${ rayvn new project my-name --local 2>&1; }" && fail "a project's name cannot have a hyphen"
+        assertContains "must be letters, digits and '_'" "${ stripAnsi "${output}"; }"
+        assertEqual "${before}" "${ find "${workDir}" -not -path '*/.git/*' | sort; }" "nothing must be made"
+    ) || fail
+}
+
+# As in the Nix store: the new test must be writable
+
+testNewTestFromReadOnlyTemplate() {
+    (
+        local copy="${workDir}/installed"
+        mkdir "${copy}" && cp -R "${rayvnHome}/bin" "${rayvnHome}/lib" "${rayvnHome}/etc" "${rayvnHome}/rayvn.pkg" "${copy}" || fail
+        chmod 444 "${copy}/etc/templates/"* || fail
+        cd "${workDir}/testproj" || exit 1
+        local output; output="${ PATH="${copy}/bin:${PATH}" rayvn new test editable 2>&1; }" || fail "${output}"
+        [[ -w test/test-editable.sh && -x test/test-editable.sh ]] || fail "the new test must be writable and executable"
+    ) || fail
 }
 
 # Makes a rayvn project NAME in workDir that offers the kind widget, puts its bin on PATH, and adds it to testproj's

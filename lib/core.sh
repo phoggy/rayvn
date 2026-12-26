@@ -732,16 +732,17 @@ assertIsInteractive() {
     (( isInteractive )) || fail "must be run interactively"
 }
 
-# ◇ Fail if the given argument is not a positive or negative integer.
+# ◇ Fail if the given argument is not a positive or negative integer. One with a leading 0 is refused, since bash
+#   arithmetic would take it as octal: 030 as 24.
 
 assertInt() {
-    [[ $1 =~ ^-?[0-9]+$ ]] || fail "$1 must be a positive or negative integer"
+    [[ $1 =~ ^-?(0|[1-9][0-9]*)$ ]] || fail "'$1' must be a positive or negative integer${ _leadingZeroNote "$1"; }"
 }
 
-# ◇ Fail if the given argument is not a positive integer.
+# ◇ Fail if the given argument is not a positive integer or 0. A leading 0 is refused, as assertInt does.
 
 assertPositiveInt() {
-    [[ -z "${1//[0-9]/}" ]] || fail "$1 must be a positive integer"
+    [[ $1 =~ ^(0|[1-9][0-9]*)$ ]] || fail "'$1' must be a positive integer${ _leadingZeroNote "$1"; }"
 }
 
 # ◇ Fail if the given argument is not "true", "false", 1 or 0.
@@ -1954,6 +1955,7 @@ _init_rayvn_core() {
 
     if _setLocale en_US.UTF-8 C.UTF-8 "${LC_ALL:-}" "${LC_CTYPE:-}" "${LANG:-}"; then
         declare -grx LC_ALL LANG="${LC_ALL}"
+        unset LANGUAGE # on Linux it would still choose the language of messages, including those that programs match
         declare -gr _hasUTF8=1
     else
         echo "Warning: UTF-8 locale not detected. Unicode may not render correctly." >&2
@@ -2163,7 +2165,9 @@ _init_theme() {
         _setTheme ${index}
         require 'rayvn/config'
         sourceConfigFile "${_themeConfigFile}" theme # _setTheme only saves it: load it, so this run has its colors too
-        echo -e "\nUsing default theme '${_themeNames[${index}]}'. Run 'rayvn theme' to change.\n"
+        local hint=''
+        _isInstalled rayvn && hint=" Run 'rayvn theme' to change."
+        echo -e "\nUsing default theme '${_themeNames[${index}]}'.${hint}\n"
     else
         index="${theme[1]}"
         [[ ${index} =~ ^(0|[1-9][0-9]{0,3})$ ]] || index=0 # it is used in arithmetic, which can run commands
@@ -2565,10 +2569,42 @@ _detachOrphanedRamDisks() {
     return ${result}
 }
 
-# Succeeds only if there is no such process: being refused (another user's, or in a sandbox) does not mean that.
+# Succeeds only if there is no such process: being refused (another user's, or in a sandbox) does not mean that. On
+# Linux, the message that says which it was can be in another language.
 
 _processIsGone() {
-    [[ ${ kill -0 "$1" 2>&1; } == *'No such process'* ]]
+    kill -0 "$1" 2> /dev/null && return 1
+    if [[ -d /proc/self ]]; then
+        [[ ! -d /proc/$1 ]]
+    else
+        [[ ${ kill -0 "$1" 2>&1; } == *'No such process'* ]]
+    fi
+}
+
+# Removes a session temp directory, with any directory in it that its owner cannot write in, e.g. one unpacked with the
+# modes of a read-only tree. Only directories are changed: a file can be a hard link to one elsewhere.
+
+_removeSessionDir() {
+    rm -rf -- "$1" 2> /dev/null && return 0
+    find "$1" -type d ! -perm -700 -exec chmod u+rwx {} \; 2> /dev/null # each before find reads what is in it
+    rm -rf -- "$1" 2> /dev/null
+}
+
+# Prints what is wrong with a number that is one but for its leading 0, for assertInt and assertPositiveInt.
+
+_leadingZeroNote() {
+    [[ $1 =~ ^-?0[0-9]+$ ]] && echo ', without a leading 0'
+}
+
+# Succeeds if the user can run a command by name. With Nix, a program's own PATH also has the tools it was built with,
+# straight from the store, which the user's does not. Args: command
+
+_isInstalled() {
+    local path
+    while IFS= read -r path; do
+        [[ ${path} == /nix/store/* ]] || return 0
+    done < <(type -aP -- "$1")
+    return 1
 }
 
 # Makes sure that a directory exists, is this user's and is closed to others, so that no one else can have put
@@ -2615,7 +2651,7 @@ _cleanupOrphanedTempDirs() {
                 [[ -n ${ find "${dir}" -maxdepth 0 -mmin +60 2> /dev/null; } ]] || continue
             fi
             _detachOrphanedRamDisks "${dir}" || continue
-            rm -rf -- "${dir}" 2> /dev/null
+            _removeSessionDir "${dir}"
         done
     done
 
@@ -2759,7 +2795,8 @@ _onRayvnExit() {
 
     if [[ -n ${_rayvnTempDir} ]] && (( BASHPID == _rayvnTempDirOwner )); then
         _detachRamDisks # first, since they are mounted in it
-        rm -rf -- "${_rayvnTempDir}" "${_diskTempBase}/${_rayvnTempDir##*/}-disk" &> /dev/null
+        _removeSessionDir "${_rayvnTempDir}"
+        _removeSessionDir "${_diskTempBase}/${_rayvnTempDir##*/}-disk"
     fi
     exit ${exitStatus}
 }

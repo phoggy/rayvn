@@ -832,6 +832,7 @@ _preparePromptChoices() {
 
         # No, so color the display choices and the finalized prompt
 
+        local promptIndex
         for (( promptIndex=0; promptIndex <= _promptMaxChoicesIndex; promptIndex++  )); do
             [[ -n ${_promptStopped} ]] && return
             _promptDisplayChoices[${promptIndex}]="${ show primary "${_promptChoices[${promptIndex}]}"; }"
@@ -842,7 +843,7 @@ _preparePromptChoices() {
     # Number the choices if we are supposed to
 
     if (( _promptNumberChoices && _promptMaxChoicesIndex )); then
-        local number
+        local number promptIndex
         local places; places=${ numericPlaces $(( _promptMaxChoicesIndex + 1 )) 1; }
         for (( promptIndex=0; promptIndex <= _promptMaxChoicesIndex; promptIndex++ )); do
             [[ -n ${_promptStopped} ]] && return
@@ -1236,7 +1237,7 @@ _choosePaint() {
     # Check if we need full repaint (window scrolled) or just cursor move
     if (( windowStart != previousWindowStart )); then
         # Window scrolled - redraw all items without clearing all to reduce flicker
-        local row=${_promptChoicesStartRow}
+        local row=${_promptChoicesStartRow} offset
 
         for (( offset=0; offset < totalVisibleItems; offset++ )); do
             [[ -n ${_promptStopped} ]] && return

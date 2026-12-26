@@ -8,6 +8,7 @@ main() {
     init "$@"
 
     testNixBuild
+    testNewScriptWithSystemTools
     testNixProfileInstall
 
     return 0
@@ -53,6 +54,24 @@ testNixBuild() {
         assertFileDoesNotExist "${storePath}/bin/rayvn-tmp"
     fi
     echo "nix build layout verified"
+}
+
+# A new script must run where, besides rayvn, there is only what the system has: no bash 5.3, gawk or, on macOS, GNU sed
+
+testNewScriptWithSystemTools() {
+    local store; store="${ nix build "path:${rayvnHome}" --no-link --print-out-paths 2> /dev/null; }" || fail
+    local dir; dir="${ makeTempDir; }"
+    local -a clean=(env -i HOME="${dir}" TMPDIR="${dir}" PATH="${dir}/greet/bin:${store}/bin:/usr/bin:/bin" GIT_CONFIG_GLOBAL="${dir}/gitconfig")
+    printf '[user]\n\tname = Alex\n\temail = alex@example.com\n' > "${dir}/gitconfig"
+    (
+        cd "${dir}" || fail
+        local output
+        output="${ "${clean[@]}" "${store}/bin/rayvn" new project greet --local 2>&1; }" || fail "${output}"
+        output="${ "${clean[@]}" "${dir}/greet/bin/greet" 2>&1; }" || fail "a new script must run: ${output}"
+        cd greet || fail
+        output="${ "${clean[@]}" "${store}/bin/rayvn" new test editable 2>&1; }" || fail "${output}"
+        [[ -w test/test-editable.sh ]] || fail "a new test must be writable"
+    ) || fail
 }
 
 testNixProfileInstall() {

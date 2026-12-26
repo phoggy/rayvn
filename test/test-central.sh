@@ -8,6 +8,7 @@ main() {
 
     testPublicGitHubUrl
     testRegister
+    testRegisterAfterFailedClone
 
     return 0
 }
@@ -84,6 +85,35 @@ testRegister() {
         output="${ rayvn register taken 2>&1; }" && fail "a name that is taken must be refused"
         assertContains "is taken, registered to https://github.com/bob/taken" "${output}"
         [[ ! -e ${home}/body ]] || fail "an issue was created"
+    ) || fail
+}
+
+# The first time, without a network, the clone fails: the next time, with one, it must work
+
+testRegisterAfterFailedClone() {
+    (
+        local home fakeBin project; home="${ makeTempDir; }"; fakeBin="${ makeTempDir; }"; project="${ makeTempDir; }"
+        export HOME="${home}" XDG_CONFIG_HOME="${home}/.config" GIT_ALLOW_PROTOCOL=file
+        git config --global user.name Alex && git config --global user.email alex@example.com || fail
+        git init -q --initial-branch=main "${home}/registry" || fail
+        git -C "${home}/registry" commit -qm first --allow-empty || fail
+        printf '#!/usr/bin/env bash\necho https://github.com/rayvn-central/registry/issues/1\n' > "${fakeBin}/gh"
+        chmod +x "${fakeBin}/gh"
+        PATH="${fakeBin}:${PATH}"
+        cd "${project}" && git init -q --initial-branch=main || fail
+        git remote add origin https://github.com/alex/fresh.git || fail
+        printf "projectName='fresh'\nprojectDescription='Something new'\n" > rayvn.pkg
+
+        local output i
+        for i in 1 2; do # https is not allowed here, so nothing is sent
+            output="${ rayvn register fresh 2>&1; }" && fail "it must fail without the registry"
+            assertContains 'could not clone the registry: check your network connection' "${output}"
+        done
+        git config --global url."${home}/registry".insteadOf https://github.com/rayvn-central/registry || fail
+        output="${ rayvn register fresh 2>&1; }" || fail "it must work once the registry can be cloned: ${output}"
+        assertContains 'registry/issues/1' "${output}"
+        output="${ rayvn register fresh 2>&1; }" || fail "and again: ${output}"
+        [[ ${output} != *Cloning* ]] || fail "it must be cloned only once"
     ) || fail
 }
 

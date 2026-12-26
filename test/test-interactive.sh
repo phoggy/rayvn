@@ -25,6 +25,8 @@ main() {
     testTrapThatReturnsWhileDrawing
     testCtrlCAtNestedPrompt
     testTrapThatAsks
+    testPromptsLeaveVariablesAlone
+    testCompletionOffer
     testSpinnerIds
     testNewProjectOnGitHub
 
@@ -465,6 +467,12 @@ main() {
     local mode="$1" answer='' status line
     case "${mode}" in
         secret) secureRequest "Passphrase" answer true 10; status=$? ;;
+        choose-with-globals)
+            declare -g offset=4096 promptIndex=7
+            local colors=(red green)
+            choose "Color" colors answer; status=$?
+            echo "status ${status}, answer <${answer}>, offset ${offset}, promptIndex ${promptIndex}" > answer
+            return 0 ;;
         no-session-dir) rm -rf "${_rayvnTempDir}"; secureRequest "Passphrase" answer true 10; status=$? ;;
         return-trap)
             trap 'return 130' INT
@@ -573,6 +581,109 @@ expect eof
 EOF
     # lint-skip-end
     expect "$1/keys.exp" "$@" 2>&1
+}
+
+# choose must not change variables of the program that have everyday names
+
+testPromptsLeaveVariablesAlone() {
+    local dir output; dir="${ makeTempDir; }"
+    output="${ askWithKeys "${dir}" choose-with-globals '' '\r'; }"
+    assertEqual 'status 0, answer <0>, offset 4096, promptIndex 7' "${ cat "${dir}/answer"; }" "${output}"
+}
+
+# Runs a rayvn program at a terminal with a new home, in which the caller has put files, answering the offer to turn on tab
+# completion, if there is one, with keys. Outputs what it shows. Args: home keys [command]
+
+runInHome() {
+    local home="$1"
+    printf '%s\n' '#!/usr/bin/env bash' 'confirm() { echo "my own confirm"; }' "source rayvn.up 'rayvn/core'" \
+        'echo "program ran: ${ confirm; }"' > "${home}/program"
+    # lint-skip-start (an expect script)
+    cat > "${home}/offer.exp" << 'EOF'
+set timeout 25
+lassign $argv home keys command
+spawn -noecho env -u rayvnTest_NonInteractive -u rayvnIsUp -u _rayvnGlobalMaps HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share bash -c "stty rows 40 cols 120; $command"
+expect {
+    -ex "\033\[6n" {
+        after 200
+        send "\033\[10;1R"
+        expect -ex "\033\[?25l"
+        after 200
+        send [subst -nocommands -novariables $keys]
+        exp_continue
+    }
+    eof
+}
+puts "exit=[lindex [wait] 3]"
+EOF
+    # lint-skip-end
+    stripAnsi "${ expect "${home}/offer.exp" "${home}" "$2" "${3:-bash ${home}/program}" 2>&1; }"
+}
+
+# Shell start-up files are changed only if the user says yes, having seen the lines; they are asked once
+
+testCompletionOffer() {
+    local home output before answer
+    local offered='.config/rayvn/.completions-offered'
+
+    # No, by Enter alone, ESC or an answer
+
+    for answer in '\r' '\033'; do
+        home="${ makeTempDir; }"
+        echo 'alias ll="ls -l"' > "${home}/.zshrc"; before="${ cat "${home}/.zshrc"; }"
+        output="${ runInHome "${home}" "${answer}"; }"
+        assertContains 'In ~/.zshrc:' "${output}"
+        assertContains 'autoload -Uz compinit && compinit' "${output}"
+        assertContains 'Nothing was changed' "${output}"
+        assertContains 'program ran: my own confirm' "${output}" "the program must run, with its own functions"
+        assertEqual "${before}" "${ cat "${home}/.zshrc"; }" "must not be changed"
+        assertEqual no "${ cat "${home}/${offered}"; }"
+        output="${ runInHome "${home}" "${answer}"; }"
+        [[ ${output} != *'Tab completion'* ]] || fail "asked again: ${output}"
+        assertContains 'program ran' "${output}"
+    done
+
+    # Yes
+
+    home="${ makeTempDir; }"
+    printf 'alias ll="ls -l"' > "${home}/.zshrc" # no newline at the end
+    mkdir -p "${home}/.local/share/rayvn/zsh-completions" && : > "${home}/.local/share/rayvn/zsh-completions/_demo" || fail
+    output="${ runInHome "${home}" '\033\[D\r'; }"
+    assertContains 'Added to ~/.zshrc' "${output}"
+    assertEqual $'alias ll="ls -l"\n# Tab completion (added by rayvn)\nfpath=("${XDG_DATA_HOME:-$HOME/.local/share}/rayvn/zsh-completions" $fpath)\nautoload -Uz compinit && compinit' \
+        "${ cat "${home}/.zshrc"; }"
+    assertEqual yes "${ cat "${home}/${offered}"; }"
+    local configWithTheme="${home}/.config/rayvn"
+
+    # Ctrl-c ends the program too, and is a no
+
+    home="${ makeTempDir; }"
+    : > "${home}/.zshrc"
+    output="${ runInHome "${home}" '\003'; }"
+    [[ ${output} != *'program ran'* && ! -s ${home}/.zshrc && ${ cat "${home}/${offered}"; } == no ]] ||
+        fail "after ctrl-c: ${output}"
+
+    # Nothing to ask: no start-up file, or one that has it, or that cannot be changed; nor when its input is not a terminal
+
+    home="${ makeTempDir; }"
+    output="${ runInHome "${home}" ''; }"
+    [[ ${output} == *'program ran'* && ${output} != *'Tab completion'* ]] || fail "no start-up files: ${output}"
+    [[ ! -e ${home}/.zshrc && ! -e ${home}/.bashrc ]] || fail "made a start-up file"
+    home="${ makeTempDir; }"
+    echo 'source $ZSH/oh-my-zsh.sh' > "${home}/.zshrc"
+    output="${ runInHome "${home}" ''; }"
+    [[ ${output} == *'program ran'* && ${output} != *'Tab completion'* ]] || fail "oh-my-zsh: ${output}"
+    home="${ makeTempDir; }"
+    : > "${home}/.zshrc"
+    mkdir -p "${home}/.config/rayvn" && cp "${configWithTheme}/current.theme" "${home}/.config/rayvn" || fail
+    chmod 500 "${home}/.config/rayvn"
+    output="${ runInHome "${home}" ''; }"
+    chmod 700 "${home}/.config/rayvn"
+    (( UID == 0 )) || [[ ${output} != *'Tab completion'* && ${output} != *'ermission denied'* ]] || fail "cannot be saved: ${output}"
+    home="${ makeTempDir; }"
+    : > "${home}/.zshrc"
+    output="${ runInHome "${home}" '' "bash ${home}/program < /dev/null"; }"
+    [[ ${output} == *'program ran'* && ${output} != *'Tab completion'* ]] || fail "input not a terminal: ${output}"
 }
 
 # What is typed once a prompt is shown, but before the terminal has said where its cursor is (e.g. on a slow

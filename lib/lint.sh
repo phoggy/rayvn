@@ -352,11 +352,50 @@ _init_rayvn_lint() {
     #
     # Old-style command substitutions, $(...) and `...`, are converted to ${ ...; } only when that is safe: ${ ...; } runs
     # the command in the current shell rather than a subshell, so a command that changes the state of the shell (cd, exit, an
-    # assignment, set, read, ...) would change that of the caller. Each must also end on the same line, and a backquoted one
-    # must have no backslashes. A line that cannot be converted entirely is left as it is.
+    # assignment, set, read, ...) would change that of the caller. A function can do any of these, so one that runs a function
+    # (named in functions), or may do so, is left too, and the dry run prints its line as "LINE by hand".
+    # Each must also end on the same line, and a backquoted one must have no backslashes. A line that cannot be converted
+    # entirely is left as it is.
 
     # lint-skip-start (a gawk program)
     declare -gr _lintFixer='
+    # Whether a command in b is, or may be, a function: one of the functions, one named by a variable or in quotes, or, if
+    # commandsFile is a file of the names of the commands there are, not one of those
+    function runsFunction(b,    i, n, c, c2, sp, st, atCommand, w, names) {
+        if (!namesRead) { n = split(functions, names, " "); for (i = 1; i <= n; i++) isFunction[names[i]] = 1
+            while (commandsFile != "" && (getline w < commandsFile) > 0) isCommand[w] = 1
+            namesRead = 1 }
+        n = length(b); sp = 1; st[1] = "C"; atCommand = 1
+        for (i = 1; i <= n; i++) {
+            c = substr(b, i, 1); c2 = substr(b, i, 2)
+            if (atCommand && st[sp] == "C" && c ~ /[\\\047"]/) return 1
+            if (c == "\\") { i++; atCommand = 0; continue }
+            if (c2 == "$(" || c2 == "${") {
+                if (atCommand && st[sp] == "C") return 1
+                st[++sp] = (c2 == "$(" || substr(b, i + 2, 1) ~ /[[:space:]|]/) ? "C" : "B"; atCommand = st[sp] == "C"; i++
+                continue
+            }
+            if (st[sp] == "B") { if (c == "}") sp--; else if (c == "\"") st[++sp] = "D"; continue }
+            if (st[sp] == "D") { if (c == "\"") sp--; continue }
+            if (match(substr(b, i), /^([0-9]*|&)[<>]+[&|]?[[:space:]]*/)) { # a redirection
+                i += RLENGTH - 1
+                if (match(substr(b, i + 1), /^[^[:space:];&|(){}`"$<>]+/)) i += RLENGTH
+                else if (atCommand && substr(b, i + 1, 1) != "(") return 1 # not to a plain name, so do not look for its end
+                continue
+            }
+            if (c == "\"") { st[++sp] = "D"; continue }
+            if (c ~ /[;&|(`!\n]/) { if (c == "(") st[++sp] = "C"; atCommand = 1; continue }
+            if (c ~ /[)}]/) { if (sp > 1) sp--; atCommand = 0; continue }
+            if (c ~ /[[:space:]]/ || !atCommand) continue
+            if (c == "$") return 1
+            if (c == "{") { st[++sp] = "C"; continue }
+            match(substr(b, i), /^[^[:space:];&|(){}`"$<>]+/)
+            w = substr(b, i, RLENGTH); i += RLENGTH - 1
+            if (w in isFunction || (commandsFile != "" && w !~ /\// && !(w in isCommand))) return 1
+            atCommand = w ~ /^(if|then|elif|else|while|until|do|time|-p)$/
+        }
+        return 0
+    }
     function unsafe(body,    b) {
         b = body
         gsub(/\047[^\047]*\047/, "\047\047", b)
@@ -368,6 +407,7 @@ _init_rayvn_lint() {
         if (b ~ /printf[[:space:]].*-v/) return 1
         if (b ~ /(^|[^&>|])&([^&>]|$)/) return 1
         if (b ~ /(^|[[:space:];])#/) return 1
+        if (runsFunction(b)) { byHand = 1; return 1 }
         return 0
     }
     function wrap(body) {
@@ -527,11 +567,11 @@ _init_rayvn_lint() {
     END {
         count = sp > 0 ? 0 : split(targets, target, " ") # when it lost its way, what seems code can be text
         for (k = 1; k <= count; k++) {
-            t = target[k]; line = fixed(t)
+            t = target[k]; byHand = 0; line = fixed(t)
             if (fix == "STRICT_MODE") { # the whole line goes, so it must have nothing else
                 deleted[t] = !isContinued(t) && codes[t] ~ /^[ \t]*set([ \t]+-[a-zA-Z]+([ \t]+pipefail)?)+[ \t]*$/
             }
-            if (dryRun) { if (deleted[t] || line != lines[t]) print t }
+            if (dryRun) { if (deleted[t] || line != lines[t]) print t; else if (byHand) print t " by hand" }
             else lines[t] = line
         }
         if (!dryRun) for (j = 1; j <= FNR; j++) if (!deleted[j]) print lines[j]
@@ -825,16 +865,10 @@ _lintShadowedFunctions() {
     mapfile -t defs < <(gawk "${_lintScriptFunctionsScript}" "${file_}")
     (( ${#defs[@]} )) || return 0
 
-    local -A projects=([rayvn]=1)
-    local key project
-    for key in "${!_rayvnProjects[@]}"; do
-        [[ ${key} == *::project && ${_rayvnProjects[${key}]} == "${projectRoot_}" ]] && projects[${key%::project}]=1
-    done
-    for project in ${ grep -oE "['\"][a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+['\"]" "${file_}" | tr -d "'\"" | cut -d/ -f1 | sort -u; }; do
-        [[ -n ${_rayvnProjects[${project}::project]:-} ]] && projects[${project}]=1
-    done
+    local -A projects=()
+    _lintProjectsUsed "${file_}" "${projectRoot_}" projects
 
-    local def lineNum name library
+    local project def lineNum name library
     for def in "${defs[@]}"; do
         lineNum=${def%% *}
         name=${def#* }
@@ -846,6 +880,49 @@ _lintShadowedFunctions() {
             break
         done
     done
+}
+
+# Adds the projects whose libraries a file can use as keys: its own, rayvn, and those it names in quoted PROJECT/LIBRARY
+# args. Args: file projectRoot projectsRef
+
+_lintProjectsUsed() {
+    local file_=$1 projectRoot_=$2
+    local -n usedProjectsRef_=$3
+    local key_ project_
+    usedProjectsRef_[rayvn]=1
+    for key_ in "${!_rayvnProjects[@]}"; do
+        [[ ${key_} == *::project && ${_rayvnProjects[${key_}]} == "${projectRoot_}" ]] && usedProjectsRef_[${key_%::project}]=1
+    done
+    for project_ in ${ grep -oE "['\"][a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+['\"]" "${file_}" | tr -d "'\"" | cut -d/ -f1 | sort -u; }; do
+        [[ -n ${_rayvnProjects[${project_}::project]:-} ]] && usedProjectsRef_[${project_}]=1
+    done
+}
+
+# Prints the names of the functions that a file's commands can be: those it defines, and those of the libraries it can
+# use, but not rayvn's echo, which does only what bash's does. Args: file
+
+_lintFunctionsUsed() {
+    local file_=$1
+    local -A projects_=()
+    local project_ key_
+    gawk 'match($0, /^[[:space:]]*(function[[:space:]]+)?([^[:space:]()$"=;&|<>]+)[[:space:]]*\(\)/, m) { print m[2]; next }
+          match($0, /^[[:space:]]*function[[:space:]]+([^[:space:]()$"=;&|<>]+)/, m) { print m[1] }' "${file_}"
+    _lintProjectsUsed "${file_}" "${file_%/*/*}" projects_
+    for project_ in "${!projects_[@]}"; do _lintLoadLibraryFunctions "${project_}"; done
+    for key_ in "${!_lintLibraryFunctions[@]}"; do
+        [[ -v projects_[${key_%%::*}] && ${key_} != rayvn::echo ]] && echo "${key_#*::}"
+    done
+}
+
+# If a file sources another, other than rayvn.up, whose functions are not known, prints the path of a file with the names
+# of all the commands there are, so that any other can be taken for one. Args: file
+
+_lintCommandsIfSourcing() {
+    grep -E '(^|[;&|{[:space:]])(source|\.)[[:space:]]+[^[:space:]]' "$1" | grep -vE '^[[:space:]]*#|rayvn\.up' > /dev/null || return 0
+    local commandsFile="${_lintViewsDir}/commands"
+    [[ -s ${commandsFile} ]] ||
+        "${BASH}" --norc --noprofile -c 'compgen -k; compgen -b; compgen -c' > "${commandsFile}" || fail
+    echo "${commandsFile}"
 }
 
 # Adds the functions that a project's libraries define to _lintLibraryFunctions, as PROJECT::NAME -> PROJECT/LIBRARY, once.
@@ -1115,21 +1192,37 @@ _lintRunChecks() {
     _lintGawkCheck "${implicitGlobalsScript}" "${_lintViewsDir}/code" \
         'implicit global — use local or declare -g' allFindingsRef_
 
-    _keepFixable "${file_}" allFixesRef_
+    _keepFixable "${file_}" allFixesRef_ allFindingsRef_
 }
 
-# Leaves out the fixes that would change nothing, e.g. since it would not be safe. Args: file fixesRef
+# Leaves out the fixes that would change nothing, e.g. since it would not be safe, and says so in the finding if that is
+# because a function would run in another shell than before. Args: file fixesRef findingsRef
 
 _keepFixable() {
     local -n fixableActionsRef_=$2
+    local -n fixableFindingsRef_=$3
     local -A linesByType=()
-    local type line
+    local type line functions commandsFile i
     _groupFixes fixableActionsRef_ linesByType
     fixableActionsRef_=()
     for type in "${!linesByType[@]}"; do
+        functions='' commandsFile=''
+        if [[ ${type} == CMD_SUB ]]; then
+            functions="${ _lintFunctionsUsed "$1" | tr '\n' ' '; }"
+            commandsFile="${ _lintCommandsIfSourcing "$1"; }"
+        fi
         while read -r line; do
-            fixableActionsRef_+=("${line}:${type}")
-        done < <(gawk -v fix="${type}" -v targets="${linesByType[${type}]}" -v dryRun=1 "${_lintScanner}${_lintFixer}" "$1")
+            if [[ ${line} == *' by hand' ]]; then
+                for i in "${!fixableFindingsRef_[@]}"; do
+                    [[ ${fixableFindingsRef_[${i}]} == "    line ${line%% *}  "*'command substitution — use'* ]] &&
+                        fixableFindingsRef_[${i}]+=', by hand: it runs, or may run, a function, whose cd, exit or variables would then reach the caller'
+                done
+            else
+                fixableActionsRef_+=("${line}:${type}")
+            fi
+        done < <(gawk -v fix="${type}" -v targets="${linesByType[${type}]}" -v functions="${functions}" \
+            -v commandsFile="${commandsFile}" -v dryRun=1 \
+            "${_lintScanner}${_lintFixer}" "$1")
     done
 }
 

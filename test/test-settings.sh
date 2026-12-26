@@ -137,7 +137,16 @@ testValuesAreChecked() {
     setConfigValue -p tproj reminders yes
     assertEqual true "${ configValue -p tproj reminders; }" "yes must be saved as true"
     ( setConfigValue -p tproj noSuchSetting x ) 2> /dev/null && fail "a setting that is not defined must fail"
-    return 0
+
+    # Bash arithmetic would take a number with a leading 0 as octal, or fail
+
+    local output tries
+    output="${ ( setConfigValue -p tproj retries 010 ) 2>&1; }" && fail "a number with a leading 0 must be refused"
+    assertContains 'without a leading 0' "${output}"
+    _reload new
+    printf 'retries=010\n' > "${configFile}"
+    configValue -p tproj retries tries
+    assertEqual 10 "${tries}" "one in the file is read as it looks"
 }
 
 testListKeepsWords() {

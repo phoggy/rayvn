@@ -39,12 +39,10 @@ main() {
     # Find it
     bashPath=$(findBash)
     if [ -z "${bashPath}" ]; then
-        echo "\033[0;31m🔺 rayvn requires bash ${minMajor}.${minMinor}+, but none found\033[0m" >&2
-        echo "" >&2
-        echo "Install bash 5.3+ via:" >&2
-        echo "  macOS:  brew install bash" >&2
-        echo "  Ubuntu: apt install bash" >&2
-        echo "  Nix:    nix-env -iA nixpkgs.bash" >&2
+        printf '\033[0;31m🔺 rayvn requires bash %s.%s+, but none found\033[0m\n\n' "${minMajor}" "${minMinor}" >&2
+        echo "Install it with either of these (the bash that comes with macOS, and with many Linux releases, is older):" >&2
+        echo "  Homebrew: brew install bash" >&2
+        echo "  Nix:      nix profile add nixpkgs#bash" >&2
         exit 1
     fi
 

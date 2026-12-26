@@ -129,24 +129,31 @@ _init_rayvn_central() {
     declare -gr _rayvnCentralRegistryRepoDir="${_rayvnCentralReposDir}/registry"
     declare -gr _rayvnCentralRegistryDir="${_rayvnCentralRegistryRepoDir}/registry"
 
-    # Do we already have the repo?
+    # Do we already have the repo? The directory alone does not mean so: a clone that failed can leave it.
 
-    if [[ ! -d "${_rayvnCentralReposDir}" ]]; then
+    if [[ ! -d "${_rayvnCentralRegistryRepoDir}/.git" ]]; then
 
-        # Nope, so clone it
+        # Nope, so clone it. If that is stopped partway, git removes what it made, or, if it was killed, leaves the
+        # partial one, so make it under another name.
         (
-            cd "${configDir}" || fail
-            mkdir rayvn-central || fail
+            local partialDir="${_rayvnCentralReposDir}/registry.partial"
+            ensureDir "${_rayvnCentralReposDir}"
+            rm -rf "${partialDir}" || fail "could not remove" path "${partialDir}"
+            rmdir "${_rayvnCentralRegistryRepoDir}" 2> /dev/null
             echo "Cloning rayvn-central registry repo"
-            git clone --quiet "https://github.com/rayvn-central/registry" "${_rayvnCentralRegistryRepoDir}" || fail
-        )
+            git clone --quiet "https://github.com/rayvn-central/registry" "${partialDir}" ||
+                fail "could not clone the registry: check your network connection, then try again"
+            mv "${partialDir}" "${_rayvnCentralRegistryRepoDir}" ||
+                fail "could not make" path "${_rayvnCentralRegistryRepoDir}"
+        ) || exit 1
     else
 
         # Yes, ensure it is current
         (
             cd "${_rayvnCentralRegistryRepoDir}" || fail
-            git pull --quiet > /dev/null || fail
-        )
+            git pull --quiet > /dev/null ||
+                fail "could not update the registry: check your network connection, then try again"
+        ) || exit 1
     fi
 }
 

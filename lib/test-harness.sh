@@ -256,7 +256,7 @@ _collectProjectTestTasks() {
     local files=("${testDir}"/test-*.sh)
 
     for file in "${files[@]}"; do
-        fileName="${ basename ${file}; }"
+        fileName="${file##*/}"
         testName="${fileName#test-}"
         testName="${testName%.sh}"
 

@@ -499,15 +499,13 @@ if (( ! rayvnIsUp )); then
 
     if (( _rayvnUpBareSource )); then configure; else configure "$@"; fi
 
-    # Ensure bash and zsh completions are wired into the shell
+    # Once, offer to turn on tab completion in the user's shells. It is a program of its own, so that the prompt library
+    # it needs is not loaded into this one, where a function could have the name of one of the library's.
 
-    if ! (( rayvnTest_DeferCore )) && [[ -v isInteractive ]] && (( isInteractive )); then
-        if ! grep -qF 'bash_completion' "${HOME}/.bashrc" 2> /dev/null && [[ ! -f "${_rayvnConfigDir}/.bash-completion-notice-shown" ]]; then
-            [[ -f "${rayvnHome}/etc/install-bash-completions.sh" ]] && source "${rayvnHome}/etc/install-bash-completions.sh"
-        fi
-        if [[ -f "${HOME}/.zshrc" ]] && ! grep -qF 'rayvn/zsh-completions' "${HOME}/.zshrc" 2> /dev/null; then
-            [[ -f "${rayvnHome}/etc/install-zsh-completions.sh" ]] && source "${rayvnHome}/etc/install-zsh-completions.sh"
-        fi
+    if ! (( rayvnTest_DeferCore )) && (( ${isInteractive:-0} )) && [[ -t 0 && ! -e ${_rayvnConfigDir}/.completions-offered &&
+         -w ${_rayvnConfigDir} && -f ${rayvnHome}/etc/offer-completions.sh ]] &&
+       { (( ! inNix )) || _isInstalled "${scriptName}"; }; then # not for one only being tried, with 'nix run'
+        "${BASH}" "${rayvnHome}/etc/offer-completions.sh" "${BASH_SOURCE[0]}" "${scriptName}"
     fi
 
     # Remove all temp functions and vars

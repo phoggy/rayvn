@@ -860,7 +860,10 @@ printVersion() {
 }
 
 newProject() {
-    [[ "${name}" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || fail "sorry, '${name}' is not a valid bash identifier"
+    [[ ${name} =~ ^[a-zA-Z][a-zA-Z0-9_]*$ ]] ||
+        fail "a project's NAME must be letters, digits and '_', starting with a letter:" bold literal "${name}"
+    local existing; existing="${ _rayvnProjectOnPath "${name}"; }" &&
+        fail "there is a rayvn project named" bold literal "${name}" error "already, at" path "${existing}"
     [[ -n ${gitRoot} ]] && fail "${PWD} is within an existing project/git repo"
     local projectName="${name}"
     local projectRoot="${PWD}/${projectName}"
@@ -971,6 +974,41 @@ newProject() {
     remindIfNotInPath "${binDir}"
 }
 
+# Prints the root of the rayvn project of this name on PATH, or returns 1. Args: name
+
+_rayvnProjectOnPath() {
+    local -A projects=()
+    listRayvnProjects projects
+    [[ -v projects[$1] ]] && { echo "${projects[$1]}"; return 0; }
+
+    # That leaves out names with capitals or '_', which a new project can have, so look for its executable too
+
+    local executable root
+    executable="${ type -P -- "$1"; }" && executable="${ realpath "${executable}"; }" || return 1
+    root="${executable%/*}"; root="${root%/*}"
+    [[ -f ${root}/rayvn.pkg || -f ${root}/share/$1/rayvn.pkg ]] && echo "${root}"
+}
+
+# Fails unless name, which becomes part of a file's name, is only letters, digits, '-' and '_', and with a first argument
+# those in it too (e.g. '.'), starting with a letter or digit. Args: [moreCharacters]
+
+assertNewName() {
+    [[ ${name} =~ ^[A-Za-z0-9][A-Za-z0-9_${1:-}-]*$ ]] && return 0
+    local allowed="letters, digits, '-' and '_'"
+    [[ -n ${1:-} ]] && allowed="letters, digits, '-', '_' and '$1'"
+    fail "NAME must be ${allowed}, starting with a letter or digit:" bold literal "${name}"
+}
+
+# Prints a name as part of a camelCase one, e.g. MyLib for my-lib or my_lib. Args: name
+
+capitalizedName() {
+    local part result=''
+    local -a parts=()
+    IFS='-_' read -r -a parts <<< "$1"
+    for part in "${parts[@]}"; do result+="${part^}"; done
+    echo "${result}"
+}
+
 # Outputs the GitHub account that owns a new project: that of its repo's URL if given, else the account gh is logged in
 # to, else githubOwnerPlaceholder.
 
@@ -995,6 +1033,7 @@ remindIfNotInPath() {
 newScript() {
     local projectRoot projectName
     local templateFile="${templateDir}/script-template.sh"
+    assertNewName .
     getProjectRoot projectRoot projectName
 
     local binDir="${projectRoot}/bin"
@@ -1017,6 +1056,7 @@ newScript() {
 newLibrary() {
     local projectRoot projectName
     local templateFile="${templateDir}/library-template.sh"
+    assertNewName
     getProjectRoot projectRoot projectName
 
     local libDir="${projectRoot}/lib"
@@ -1027,7 +1067,7 @@ newLibrary() {
     local quotedName="'${projectName}'"
     local qualifiedName="'${projectName}/${name}'"
     local libraryName="${name}"
-    local libraryNameInitialCap="${name^}"
+    local libraryNameInitialCap; libraryNameInitialCap="${ capitalizedName "${name}"; }"
 
     copyFileAndSubstituteVars "${templateFile}" "${libraryFile}" projectName quotedName qualifiedName libraryName libraryNameInitialCap || fail
 
@@ -1039,6 +1079,7 @@ newLibrary() {
 newTest() {
     local projectRoot projectName
     local templateFile="${templateDir}/test-template.sh"
+    assertNewName .
     getProjectRoot projectRoot projectName
 
     local testDir="${projectRoot}/test"
@@ -1047,7 +1088,7 @@ newTest() {
     ensureDir "${testDir}"
     assertFileDoesNotExist "${testFile}"
 
-    cp "${templateFile}" "${testFile}"|| fail
+    cat "${templateFile}" > "${testFile}" || fail # not cp, which would keep the template's mode: read-only with Nix
     chmod +x "${testFile}" || fail
     git add "${testFile}" || fail
 
@@ -1063,7 +1104,7 @@ newFromDependency() {
             "that it or a project it depends on offers"
     local projectRoot projectName
     getProjectRoot projectRoot projectName
-    [[ ${name} =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || fail "NAME must be letters, digits, '-' and '_': ${name}"
+    assertNewName
 
     local -A kindTemplates=() kindProjects=()
     local -a notFound=()
@@ -1170,10 +1211,10 @@ templatePath() {
 newFromTemplate() {
     local templateFile="$1" projectRoot="$2" path="$3" projectName="$4" libraryName="$5"
     local file="${projectRoot}/${path}"
-    local libraryNameInitialCap="${libraryName^}"
+    local libraryNameInitialCap; libraryNameInitialCap="${ capitalizedName "${libraryName}"; }"
     local quotedName="'${projectName}'"
     local qualifiedName="'${projectName}/${libraryName}'"
-    local newName="${name}" newNameInitialCap="${name^}"
+    local newName="${name}" newNameInitialCap; newNameInitialCap="${ capitalizedName "${name}"; }"
 
     ensureDir "${ dirName "${file}"; }"
     copyFileAndSubstituteVars "${templateFile}" "${file}" projectName quotedName qualifiedName libraryName \

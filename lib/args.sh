@@ -95,7 +95,7 @@
 # with a `compdef` call, so it works either sourced directly or, like the bash file, via a dynamic-load symlink
 # `updateParser` maintains — for zsh this is `_<project>` in rayvn's own shared `zsh-completions` directory
 # (there's no bash-completion-v2-equivalent standardized zsh fpath convention to target, so rayvn defines its
-# own and `rayvn.up` wires it onto `$fpath` once, via `etc/install-zsh-completions.sh`).
+# own and `rayvn.up` offers, once, to put it on `$fpath`, via `etc/offer-completions.sh`).
 #
 # For CLI specs, a comment block directly above a `cliSpec` entry generates a `${handler}CmdUsage()` function.
 # Plain comment lines form the command summary; indented `key  description` lines document options (keyed by any
@@ -420,9 +420,9 @@ updateParser() {
     # Write the zsh completions file, if one was generated above, and symlink it into rayvn's
     # own shared zsh-completions directory (XDG_DATA_HOME-aware) under its '_<project>' autoload
     # name — zsh's compinit convention, unlike bash-completion's, cares about the link's
-    # filename, not just its containing directory. rayvn.up wires this directory onto the
-    # user's $fpath (once, via etc/install-zsh-completions.sh) the same way it wires
-    # bash-completion into ~/.bashrc.
+    # filename, not just its containing directory. The first link makes this directory worth
+    # having on the user's $fpath, so have rayvn.up offer that (see etc/offer-completions.sh),
+    # unless they have said no.
 
     if [[ -n "${zshCompletionsFile}" ]]; then
         ensureDir "${zshCompletionsFile%/*}"
@@ -435,6 +435,8 @@ updateParser() {
         local zshDynamicDir="${XDG_DATA_HOME:-${HOME}/.local/share}/rayvn/zsh-completions"
         ensureDir "${zshDynamicDir}"
         local zshDynamicLink="${zshDynamicDir}/_${project}"
+        local offered; offered="${ configDirPath -p rayvn .completions-offered; }"
+        [[ -z ${ compgen -G "${zshDynamicDir}/_*"; } && -f ${offered} && ${ cat "${offered}"; } != no ]] && rm -f "${offered}"
         if [[ ! -L "${zshDynamicLink}" || "${ readlink "${zshDynamicLink}"; }" != "${zshCompletionsFile}" ]]; then
             ln -sf "${zshCompletionsFile}" "${zshDynamicLink}" || fail "failed to link ${zshDynamicLink}"
         fi
