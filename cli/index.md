@@ -493,14 +493,23 @@ Each project must have a `flake.nix`. Failure here typically means a missing dep
 Create a versioned GitHub release for the current directory's project, from its default branch.
 
 ```
-rayvn release VERSION [--yes]
+rayvn release VERSION [--notes FILE] [--yes]
 ```
 
 VERSION is e.g. `1.2.3`, or `2.0.0-rc.1` for a pre-release, which is not published to Homebrew. It must be greater than
 the current version. If a release of it was interrupted, running it again continues it.
 
+Each release but a pre-release also moves the repo's `release` branch, creating it the first time, so that
+`nix profile add github:OWNER/PROJECT/release` installs the latest release.
+
+> For now, this works only for rayvn's own projects: it needs a checkout of rayvn, and write access to the rayvn-central
+> Homebrew tap.
+
 The GitHub repository is derived from the git `origin` remote, and confirmed before releasing. Requires `gh` (GitHub
-CLI) to be authenticated.
+CLI) to be authenticated. If git has a signing key (`user.signingKey`), the release's tag is signed.
+
+`--notes`, `-n`
+: a file with the release's notes, as Markdown (default: a line saying only that it has improvements and fixes).
 
 `--yes`
 : answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version
