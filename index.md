@@ -206,7 +206,8 @@ SHA256:ErAkumj15oZ7Fca6uchd7OIM7HN1SWI7o+wO7eCyxQA
 ```
 
 See [SECURITY.md](https://github.com/phoggy/rayvn/blob/main/SECURITY.md#checking-who-made-a-release) for how to check a
-release with it.
+release with it. [What the reviews found](/valt/safety/reviews/) lists the problems found so far in rayvn and valt, and
+what is still open.
 
 ## Related Projects
 
