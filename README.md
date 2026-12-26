@@ -479,6 +479,7 @@ Please open an issue at [github.com/phoggy/rayvn/issues](https://github.com/phog
 - the command you ran, and all of its output.
 
 **A security problem** should not be in a public issue: see [SECURITY.md](SECURITY.md) for how to report it privately.
+[What the reviews found](https://rayvn.ink/valt/safety/reviews/) lists the problems found so far in rayvn and valt.
 
 ## Optional: RAM-backed Temp Storage
 
