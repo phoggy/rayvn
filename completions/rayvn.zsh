@@ -163,6 +163,7 @@ _rayvn() {
                     _arguments \
                     '(--dir)'--dir'[Output directory (default: project'\''s configured worktree).]:dir:' \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
+                    '(--no-open)'--no-open'[Do not open the site in your browser with --view.]' \
                     '(--port)'--port'[The port to serve on with --view (default: 4000).]:port:' \
                     '(--setup --record --publish --view)'--publish'[Generate pages, then commit and push to gh-pages.]' \
                     '(--setup --record --publish --view)'--record'[Re-record asciinema casts; optionally filter by cast ID(s), all if omitted.]:record:' \

@@ -28,6 +28,7 @@ main() {
     testRefreshProjectCliPage
     testViewHelp
     testJekyllOutput
+    testOpenSite
     testAddFunctionTables
     testLibraryAudience
     testHomeCategoryIntros
@@ -362,12 +363,69 @@ testJekyllOutput() {
     input=$'Configuration file: x\n Incremental build: disabled. Enable with --incremental\n      Generating... \n'
     input+=$'LiveReload address: http://127.0.0.1:35729\n    Server address: http://127.0.0.1:4000/demo/\n'
     input+=$'  Server running... press ctrl-c to stop.\n      Regenerating: a\\b [x]\nlast'
-    output="${ ( _showJekyllOutput 1 ) <<< "${input}"; }"
+    output="${ ( _showJekyllOutput 1 0 ) <<< "${input}"; }"
     output="${ stripAnsi "${output}"; }"
     expected=$'Configuration file: x\n      Generating... \n    Server address: http://127.0.0.1:4000/demo/\n'
     expected+=$'  Server running... press ctrl-c to stop.\n\nTo see your changes\n'
     assertEqual "${expected}" "${output:0:${#expected}}"
     assertContains $'\n      Regenerating: a\\b [x]\nlast' "${output}" "the rest must be shown as it is"
+
+    # The site is opened once the server is ready, unless told not to
+
+    local dir; dir="${ makeTempDir; }"
+    serve() { echo "${input}"; sleep "$1"; } # as Jekyll, which goes on until it is stopped
+    ( _openSite() { echo "$1" > "${dir}/opened"; }; _showJekyllOutput 1 0 < <(serve 1) ) > /dev/null
+    assertFileDoesNotExist "${dir}/opened"
+    ( _openSite() { echo "$1" > "${dir}/opened"; }; _showJekyllOutput 1 1 < <(serve 2) ) > /dev/null
+    assertEqual 'http://127.0.0.1:4000/demo/' "${ cat "${dir}/opened"; }"
+
+    # It must not be opened once the server has ended, e.g. if macOS was asking for permission until then
+
+    rm "${dir}/opened"
+    ( _openSite() { echo > "${dir}/started"; bash -c 'sleep 2'; echo > "${dir}/opened"; }
+        _showJekyllOutput 1 1 < <(serve 1) ) > /dev/null
+    assertFile "${dir}/started"
+    sleep 2
+    assertFileDoesNotExist "${dir}/opened"
+}
+
+# A tab that shows the site is used again if the browser can be asked, and otherwise a new one is opened. Uses stand-ins
+# for osascript and openUrl, so that nothing is opened.
+
+testOpenSite() {
+    local dir; dir="${ makeTempDir; }"
+    local prefs="${dir}/home/Library/Preferences/com.apple.LaunchServices"
+    mkdir -p "${prefs}" || fail
+    openIt() { # Args: status of osascript
+        : > "${dir}/log"
+        (
+            local HOME="${dir}/home" status=$1
+            canOpenUrls() { return 0; }
+            openUrl() { echo "new $1" >> "${dir}/log"; }
+            osascript() { cat > "${dir}/script"; echo "ask $2" >> "${dir}/log"; return "${status}"; }
+            _openSite http://127.0.0.1:4000/demo/
+        ) || fail
+        tr '\n' ' ' < "${dir}/log"
+    }
+    local url='http://127.0.0.1:4000/demo/'
+    if (( ! onMacOS )); then
+        assertEqual "new ${url} " "${ openIt 0; }"
+        return 0
+    fi
+    setBrowser() {
+        printf '{"LSHandlers":[{"LSHandlerURLScheme":"http","LSHandlerRoleAll":"%s"}]}' "$1" > "${dir}/prefs.json"
+        plutil -convert binary1 -o "${prefs}/com.apple.launchservices.secure.plist" "${dir}/prefs.json" || fail
+    }
+    assertEqual "ask ${url} " "${ openIt 0; }"
+    assertContains 'com.apple.safari' "${ cat "${dir}/script"; }" "it is Safari if none was chosen"
+    setBrowser com.google.Chrome
+    assertEqual "ask ${url} " "${ openIt 0; }" "a tab that has it must be used"
+    assertContains 'com.google.chrome' "${ cat "${dir}/script"; }"
+    assertEqual 'reload set' "${ gawk '/reload t|set index of w/ { print $1 }' "${dir}/script" | tr '\n' ' ' | gsed 's/ $//'; }" \
+        "it must reload the tab before the windows change places, or another is reloaded"
+    assertEqual "ask ${url} new ${url} " "${ openIt 1; }" "a new tab must be opened if there is none"
+    setBrowser org.mozilla.firefox
+    assertEqual "new ${url} " "${ openIt 0; }" "a browser that cannot be asked must open a new tab"
 }
 
 # ============================================================================

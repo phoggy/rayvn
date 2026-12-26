@@ -57,7 +57,7 @@ runIndex() {
 #
 # · USAGE
 #
-#   runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view [--port PORT]]
+#   runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view [--port PORT] [--no-open]]
 #
 #   PROJECT (string)       The project to generate pages for (e.g. rayvn, valt).
 #   --dir DIR (string)     Output directory (default: project's configured worktree).
@@ -67,6 +67,7 @@ runIndex() {
 #   --view                 Serve pages locally with Jekyll after generating (mutually exclusive with --publish).
 #   --port PORT (int)      The port to serve on with --view (default: 4000). To serve several projects' sites
 #                          together, see viewSites.
+#   --no-open              Do not open the site in the browser with --view.
 #
 #   The project's terminal screenshots, if its rayvn.pkg declares any, are updated first and copied to the site's
 #   assets/images (see updateProjectScreenshots in rayvn/screenshot).
@@ -85,6 +86,7 @@ runPages() {
     local setup=0
     local view=0
     local port=4000
+    local open=1
     local userSpecifiedDir=0
     local -a recordIds=()
     local pushed=0
@@ -102,6 +104,7 @@ runPages() {
             --setup)   setup=1 ;;
             --view)    view=1 ;;
             --port)    shift; port="$1" ;;
+            --no-open) open=0 ;;
             *)         fail "Unknown option: $1" ;;
         esac
         shift
@@ -209,7 +212,7 @@ runPages() {
         local reloadPort=$(( port + 31729 ))
         local -a reloadArgs=()
         (( reloadPort <= 65535 )) && ! _portInUse "${reloadPort}" && reloadArgs=(--livereload --livereload-port "${reloadPort}")
-        bundle exec jekyll serve --port "${port}" "${reloadArgs[@]}" > >(_showJekyllOutput ${#reloadArgs[@]})
+        bundle exec jekyll serve --port "${port}" "${reloadArgs[@]}" > >(_showJekyllOutput ${#reloadArgs[@]} ${open})
     fi
 }
 
@@ -219,14 +222,22 @@ runPages() {
 #
 # · USAGE
 #
-#   viewSites [--port PORT] PROJECT...
+#   viewSites [--port PORT] [--no-open] PROJECT...
 #
 #   --port PORT (int)   The port to serve on (default: 4000).
+#   --no-open           Do not open the index page in the browser.
 #   PROJECT (string)    The projects whose sites to serve, each set up with 'rayvn pages PROJECT --setup'.
 
 viewSites() {
-    local port=4000
-    [[ $1 == --port ]] && { port=$2; shift 2; }
+    local port=4000 open=1
+    while [[ $1 == --* ]]; do
+        case $1 in
+            --port)    port=$2; shift ;;
+            --no-open) open=0 ;;
+            *)         fail "Unknown option: $1" ;;
+        esac
+        shift
+    done
     (( $# )) || fail "project names required"
     _portInUse "${port}" && fail "Port ${port} is in use, e.g. by another 'rayvn pages --view': stop it first."
     require 'rayvn/dependencies'
@@ -272,24 +283,117 @@ viewSites() {
     _showViewHelp 0
     _writeSitesServer "${serveDir}/serve.rb"
     cd "${dirs[0]}" || fail # for its bundle, which has webrick
+    if (( open )); then
+        local opener
+        _startOpening opener _openSiteWhenServed "${port}"
+        addExitHandler "_stopOpening ${opener}"
+    fi
     bundle exec ruby "${serveDir}/serve.rb" "${serveDir}" "${port}" 2> "${serveDir}/server.log"
 }
 
-# Shows the output of 'jekyll serve', read from stdin, as it comes: with the site's address highlighted, followed by how to
-# see changes once it is ready, and without two lines that are of no use here. One suggests --incremental, which saves
-# little, and leaves the menus of other pages out of date; the other is an address that only the browser uses.
-# Args: reloads (see _showViewHelp)
+# Shows the output of 'jekyll serve', read from stdin, as it comes: with the site's address highlighted, and once it is
+# ready, how to see changes, when the site is also opened in the browser. Leaves out two lines that are of no use here. One
+# suggests --incremental, which saves little, and leaves the menus of other pages out of date; the other is an address that
+# only the browser uses. Args: reloads (see _showViewHelp) open (1 to open it)
 _showJekyllOutput() {
     trap '' INT # ctrl-c is for Jekyll, whose last output must still be shown
-    local line
+    local line url='' opener=''
     while IFS= read -r line || [[ -n ${line} ]]; do
         case ${line} in
             *'Incremental build: disabled'* | *'LiveReload address:'*) ;;
-            *'Server address: '*) show "${line%%http*}" glue bold url "http${line#*http}" ;;
-            *'Server running...'*) echo "${line}"; echo; _showViewHelp "$1"; echo ;;
+            *'Server address: '*) url="http${line#*http}"; show "${line%%http*}" glue bold url "${url}" ;;
+            *'Server running...'*)
+                echo "${line}"; echo; _showViewHelp "$1"; echo
+                (( $2 )) && [[ -n ${url} ]] && _startOpening opener _openSite "${url}"
+                ;;
             *) echo "${line}" ;;
         esac
     done
+    _stopOpening "${opener}"
+}
+
+# Runs a command that opens a site, in the background and in a process group of its own, so that it can be stopped with
+# all it runs, e.g. while macOS asks for permission: a site must not be opened once its server has ended. Args: pidVar
+# command...
+_startOpening() {
+    local -n openerRef_=$1; shift
+    set -m
+    "$@" < /dev/null &> /dev/null &
+    openerRef_=$!
+    set +m
+}
+
+# Args: pid (from _startOpening, or empty)
+_stopOpening() {
+    [[ -n $1 ]] && kill -- "-$1" 2> /dev/null
+    return 0
+}
+
+# Opens a site once its server is listening. Args: port
+_openSiteWhenServed() {
+    local i
+    for (( i = 0; i < 100; i++ )); do
+        _portInUse "$1" && { _openSite "http://127.0.0.1:$1/"; return; }
+        sleep 0.2
+    done
+}
+
+# Opens a site in the browser if there is a display, in the tab that already shows a page of it, if any, which it
+# reloads. That needs a browser that AppleScript can ask, and the user's permission, which macOS asks for the first time;
+# otherwise it opens a new tab, since one opened from outside the browser cannot be named, to be used again. Args: url
+_openSite() {
+    canOpenUrls || return 0
+    (( onMacOS )) && _reuseBrowserTab "$1" || openUrl "$1"
+}
+
+# Shows and reloads the default browser's first tab whose URL starts with the one given. Returns 1 if there is none, or it
+# cannot be done. Args: url
+_reuseBrowserTab() {
+    local browser select reload
+    browser="${ _defaultBrowserId; }"
+    case ${browser} in
+        com.google.chrome | com.microsoft.edgemac | com.brave.browser)
+            select='set active tab index of w to i'
+            reload='reload t'
+            ;;
+        com.apple.safari)
+            select='set current tab of w to t'
+            reload='set URL of t to (URL of t)'
+            ;;
+        *) return 1 ;;
+    esac
+
+    # lint-skip-start (AppleScript)
+    osascript - "$1" << EOF &> /dev/null
+on run argv
+    if application id "${browser}" is not running then error "not running"
+    tell application id "${browser}"
+        repeat with w in windows
+            set i to 0
+            repeat with t in tabs of w
+                set i to i + 1
+                if (URL of t as text) starts with (item 1 of argv) then
+                    ${select}
+                    ${reload}
+                    set index of w to 1 -- last, as w and t are then others: they go by the windows' order
+                    activate
+                    return
+                end if
+            end repeat
+        end repeat
+    end tell
+    error "no such tab"
+end run
+EOF
+    # lint-skip-end
+}
+
+# Outputs the bundle id of the default browser on macOS, in lowercase. It is Safari until another is chosen.
+_defaultBrowserId() {
+    local id handlers="${HOME}/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist"
+    id="${ plutil -convert json -o - "${handlers}" 2> /dev/null |
+        jq -r '[.LSHandlers[]? | select(.LSHandlerURLScheme == "http") | .LSHandlerRoleAll // empty][0] // empty' 2> /dev/null; }"
+    echo "${id:-com.apple.safari}" | tr '[:upper:]' '[:lower:]'
 }
 
 # Says what to do to see a change while a site is served. Args: reloads (not 0 if the browser reloads by itself)

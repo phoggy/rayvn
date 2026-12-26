@@ -148,6 +148,7 @@ declare -gA cliSpec=(
     #   --publish Generate pages, then commit and push to gh-pages.
     #   --view    Generate pages, then serve them locally with Jekyll, showing changes to the site's files as you save them.
     #   --port    The port to serve on with --view (default: 4000).
+    #   --no-open Do not open the site in your browser with --view.
     #
     # Record markup (in any .md file in the pages dir):
     #
@@ -175,7 +176,7 @@ declare -gA cliSpec=(
     # generated and before they are published or served. If it fails, so does 'rayvn pages'.
     #
     # The project's terminal screenshots (see 'rayvn screenshots') are updated first, and copied to assets/images.
-    ['pages']='pages(--dir:str --record:str* [--setup|--record|--publish|--view] --port:+int --help|-h *)'
+    ['pages']='pages(--dir:str --record:str* [--setup|--record|--publish|--view] --port:+int --no-open --help|-h *)'
 
     # Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands' output, with the
     # colors and styles a terminal shows, e.g. for a README (see Declaring screenshots in rayvn/screenshot). Each is
@@ -535,15 +536,18 @@ pagesCmd() {
     assertProjectsSpecified projects extraArgs
     (( ${#extraArgs[@]} == 0 )) || unknownArg "${extraArgs[0]}"
     [[ -v _opts['port'] ]] && ! (( _opts['view'] )) && fail "--port is for use with --view"
+    (( _opts['no-open'] && ! _opts['view'] )) && fail "--no-open is for use with --view"
+    local -a openArgs=()
+    (( _opts['no-open'] )) && openArgs=(--no-open)
     require 'rayvn/index'
     if (( ${#projects[@]} > 1 )); then
         (( _opts['view'] )) || fail "Only one project at a time is supported, except with --view"
         [[ -v _opts['dir'] ]] && fail "--dir is for a single project"
-        viewSites --port "${_opts['port']:-4000}" "${projects[@]}"
+        viewSites --port "${_opts['port']:-4000}" "${openArgs[@]}" "${projects[@]}"
         return
     fi
 
-    local -a pagesArgs=()
+    local -a pagesArgs=("${openArgs[@]}")
     [[ -v _opts['dir'] ]] && pagesArgs+=(--dir "${_opts['dir']}")
     (( _opts['setup'] )) && pagesArgs+=(--setup)
     (( _opts['publish'] )) && pagesArgs+=(--publish)
@@ -1791,11 +1795,13 @@ parsePagesArgs() {
     local value_ mutex_
     while (( $# > 0 )); do
         case "$1" in
-            --dir) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--port|--dir|-h|--help|--setup)$ ) ]] && fail "missing value for --dir"; _opts+=(['dir']="$2"); shift 2 ;;
+            --dir) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--port|--dir|-h|--help|--no-open|--setup)$ ) ]] && fail "missing value for --dir"; _opts+=(['dir']="$2"); shift 2 ;;
             --dir=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --dir"; _opts+=(['dir']="${value_}"); shift ;;
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
-            --port) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--port|--dir|-h|--help|--setup)$ ) ]] && fail "missing value for --port"; assertPositiveInt "$2"; _opts+=(['port']="$2"); shift 2 ;;
+            --no-open) _opts+=(['no-open']="1"); shift ;;
+            --no-open=*) fail "--no-open does not accept a value" ;;
+            --port) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--record|--view|--publish|--port|--dir|-h|--help|--no-open|--setup)$ ) ]] && fail "missing value for --port"; assertPositiveInt "$2"; _opts+=(['port']="$2"); shift 2 ;;
             --port=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --port"; assertPositiveInt "${value_}"; _opts+=(['port']="${value_}"); shift ;;
             --publish) _opts+=(['publish']="1"); shift ;;
             --publish=*) fail "--publish does not accept a value" ;;
@@ -1827,7 +1833,8 @@ pagesCmdUsage() {
     echo
     show bold "Generate and preview the project's gh-pages site."
     echo
-    show "Usage:" bold blue "rayvn pages" "[PROJECT...] [--setup | --record | --publish | --view] [--dir DIR] [--port PORT]"
+    show "Usage:" bold blue "rayvn pages" "[PROJECT...] [--setup | --record | --publish | --view] [--dir DIR] [--no-open]"
+    echo "                   [--port PORT]"
     echo
     showOption "PROJECT..." "Project name (default: current directory's project); with --view, several" 26
     showOption "" "may be given, to serve their sites together at /PROJECT/ on one server, as" 26
@@ -1840,6 +1847,7 @@ pagesCmdUsage() {
     showOption "--view" "Generate pages, then serve them locally with Jekyll, showing changes to" 26
     showOption "" "the site's files as you save them." 26
     showOption "--port PORT" "The port to serve on with --view (default: 4000)." 26
+    showOption "--no-open" "Do not open the site in your browser with --view." 26
     showOption "-h, --help" "Print this help message." 26
     echo
     echo "Record markup (in any .md file in the pages dir):"

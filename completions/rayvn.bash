@@ -102,7 +102,7 @@ __rayvnComplete() {
                     (( relIdx_ == 0 )) && { COMPREPLY=($(compgen -W "project script library test" -- "${cur}")); return; }
                     ;;
                 pages)
-                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--dir --help --port --publish --record --setup --view -h" -- "${cur}")); return; }
+                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--dir --help --no-open --port --publish --record --setup --view -h" -- "${cur}")); return; }
                     local relIdx_=$(( cword - 2 ))
                     (( relIdx_ >= 0 )) && { COMPREPLY=($(compgen -W "$(__rayvnCompletionProjects)" -- "${cur}")); return; }
                     ;;
