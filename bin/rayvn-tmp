@@ -4,8 +4,8 @@
 # Manage RAM-backed temp storage for rayvn.
 #
 # On Linux, /dev/shm (tmpfs) is used automatically — nothing to configure.
-# On macOS 10.15+, an optional tmpfs mount can be set up for improved security.
-# Older macOS falls back to a mode-600 temp file (secure but disk-backed).
+# On macOS, a RAM disk is made each time one is needed. On 10.15+, an optional tmpfs mount saves that time, and cannot
+# fail when it is needed, as making a RAM disk can: a temp directory on disk is then used.
 
 usage() {
     echo
@@ -56,13 +56,16 @@ status() {
             show success "Active:" "macOS tmpfs at ${_secureTempBase}"
             ;;
         secure_temp)
-            show warning "Active:" "disk-backed temp (mode 600, secure but not RAM-backed)"
-            echo
-            if (( onMacOS )); then
+            if (( ! onMacOS )); then
+                show warning "Active:" "disk-backed temp (only you can read it, but it is not in RAM)"
+            else
+                show success "Active:" "RAM disks, each made when it is needed (about half a second)"
+                echo
                 local tmpPath="${RAYVN_TMP_PATH:-/private/var/rayvn-tmp}"
                 local tmpSize="${RAYVN_TMP_SIZE:-1g}"
                 if _isMacOSSupportedVersion; then
-                    show "macOS 10.15+ detected — RAM-backed tmpfs is available and is even more secure."
+                    show "Secrets are already kept in memory. A tmpfs mount, always ready, saves that time, and avoids using the"
+                    show "disk instead if a RAM disk cannot be made."
                     echo
                     show "Run" bold "rayvn-tmp install" "to set up automatic mounting at boot. It can be mounted now,"
                     show "but note that this will" italic bold "not survive reboot."
@@ -103,7 +106,7 @@ install() {
     local tmpPath="${RAYVN_TMP_PATH:-/private/var/rayvn-tmp}"
     local tmpSize="${RAYVN_TMP_SIZE:-1g}"
     local userDir="${tmpPath}/${realUid}"
-    local plistDest='/Library/LaunchDaemons/org.rayvn.tmp.plist'
+    local plistDest="${rayvnTest_TmpPlist:-/Library/LaunchDaemons/org.rayvn.tmp.plist}"
 
     echo
     if [[ ! -f "${plistDest}" ]]; then
@@ -123,7 +126,7 @@ install() {
     <array>
         <string>/bin/sh</string>
         <string>-c</string>
-        <string>mkdir -p ${tmpPath} &amp;&amp; /sbin/mount_tmpfs -o nobrowse -s ${tmpSize} ${tmpPath} &amp;&amp; chmod 1777 ${tmpPath}</string>
+        <string>/sbin/mount | grep -qF ' on ${tmpPath} (tmpfs' || { mkdir -p ${tmpPath} &amp;&amp; /sbin/mount_tmpfs -o nobrowse -s ${tmpSize} ${tmpPath} &amp;&amp; chmod 1777 ${tmpPath}; }</string>
     </array>
 </dict>
 </plist>
@@ -135,12 +138,21 @@ EOF
         echo
         sudo cp "${plistFile}" "${plistDest}" || fail "failed to install plist"
         sudo launchctl load "${plistDest}" || fail "failed to load LaunchDaemon"
+
+        # Loading it also mounts the tmpfs, a moment later, then lets everyone write in it: wait for that,
+        # rather than mount a second one below
+
+        local i
+        for (( i = 0; i < 50; i++ )); do
+            _isTmpfsMounted "${tmpPath}" && [[ -w ${tmpPath} ]] && break
+            sleep 0.2
+        done
         show success "Installed." "tmpfs will be mounted at" path "${tmpPath}" "on every boot" muted "(${tmpSize} capacity)"
     else
         show muted "LaunchDaemon already installed."
     fi
 
-    if ! mount | grep -q " on ${tmpPath} (tmpfs"; then
+    if ! _isTmpfsMounted "${tmpPath}"; then
         show "Mounting now..."
         sudo mkdir -p "${tmpPath}" && sudo /sbin/mount_tmpfs -s "${tmpSize}" "${tmpPath}" && sudo chmod 1777 "${tmpPath}" || fail "failed to mount tmpfs"
         show success "Mounted at" path "${tmpPath}"
@@ -155,7 +167,7 @@ uninstall() {
     (( onMacOS )) || fail "LaunchDaemon uninstall is macOS-only"
 
     local tmpPath="${RAYVN_TMP_PATH:-/private/var/rayvn-tmp}"
-    local plistDest='/Library/LaunchDaemons/org.rayvn.tmp.plist'
+    local plistDest="${rayvnTest_TmpPlist:-/Library/LaunchDaemons/org.rayvn.tmp.plist}"
 
     echo
     if [[ -f "${plistDest}" ]]; then
@@ -169,12 +181,18 @@ uninstall() {
         show muted "LaunchDaemon not installed."
     fi
 
-    if mount | grep -q " on ${tmpPath} (tmpfs"; then
-        show "Unmounting ${tmpPath}..."
-        sudo umount "${tmpPath}" || fail "failed to unmount"
+    if _isTmpfsMounted "${tmpPath}"; then
+        show "Unmounting" path "${tmpPath}" glue "..."
+        while _isTmpfsMounted "${tmpPath}"; do # install once could mount it twice
+            sudo umount "${tmpPath}" || fail "failed to unmount"
+        done
         show success "Unmounted."
     fi
     echo
+}
+
+_isTmpfsMounted() {
+    mount | grep -qF " on $1 (tmpfs"
 }
 
 _isMacOSSupportedVersion() {

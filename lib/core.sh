@@ -1483,6 +1483,23 @@ secureTempShortage() {
     echo "it needs ${neededMb} MB, but only ${freeMb} MB is free in ${_secureTempBase}"
 }
 
+# ◇ After a warning that makeSecureTempDir did not use RAM-backed storage, says on stderr, once, that 'rayvn-tmp install'
+#   would avoid that. Says nothing where it would not: on Linux, if it is installed already, if more space was needed than it
+#   provides, or with Nix, which does not put rayvn-tmp on the user's PATH.
+#
+# · ARGS
+#
+#   sizeMb (int)  Optional space needed in MB, as given to makeSecureTempDir (default: 64).
+
+showSecureTempAdvice() {
+    local neededMb="${1:-64}"
+    (( onMacOS && ! inNix && neededMb <= 1000 )) && [[ -z ${_secureTempBase} && -z ${_secureTempAdvised:-} ]] || return 0
+    command -v rayvn-tmp > /dev/null || return 0
+    declare -g _secureTempAdvised=1
+    show "To avoid this, run" bold blue "rayvn-tmp install" "once. It sets aside storage in memory each time your Mac" \
+         "starts, so" nl "it needs an administrator's password." >&2
+}
+
 # ◇ Outputs the config directory path for the current or specified project, creating it if needed,
 #   optionally joined with fileName.
 #

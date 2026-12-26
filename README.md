@@ -488,8 +488,8 @@ files stay out of persistent storage entirely:
 
 - **Linux:** `/dev/shm` is used automatically: nothing to configure, except in Docker, which gives a container only 64 MB
   of it: start the container with more, e.g. `docker run --shm-size 1g ...`.
-- **macOS 10.15+:** a RAM disk is created each time one is needed, which takes about half a second. To skip that, set up a
-  tmpfs mount once, with `rayvn-tmp`:
+- **macOS 10.15+:** a RAM disk is created each time one is needed, which takes about half a second. If one cannot be
+  made, the disk is used. To avoid both, set up a tmpfs mount once, with `rayvn-tmp`:
 
 ```bash
 rayvn-tmp status     # show current strategy and instructions

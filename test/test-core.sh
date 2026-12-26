@@ -101,6 +101,8 @@ main() {
     testParseCommonOptions
     testProjectVersion
     testSecureTempShortage
+    testSecureTempAdvice
+    testRayvnTmpMountsOnce
     testSignalTraps
     testTildePath
     testShow256Colors
@@ -793,6 +795,65 @@ testProjectVersion() {
     git -C "${dir}" init -q && git -C "${dir}" -c user.name=alex -c user.email=alex@example.com commit -q --allow-empty -m one || fail
     local commit; commit="${ git -C "${dir}" log -1 --format='%h of %cs'; }"
     assertEqual "verdemo 1.2.0+ (development, commit ${commit})" "${ versionOf "${later[@]}"; }"
+}
+
+# On a Mac without rayvn-tmp's tmpfs, the advice is to install it, once and only where that would help, and its status must
+# not say that secrets are on disk
+
+testSecureTempAdvice() {
+    local script='source rayvn.up; showSecureTempAdvice 5000; echo large >&2; showSecureTempAdvice; showSecureTempAdvice'
+    local -a missing=(env RAYVN_TMP_PATH=/nonexistent-rayvn-tmp)
+    local output; output="${ "${missing[@]}" bash -c "${script}" 2>&1 > /dev/null; }"
+    if (( onMacOS && ! inNix )); then
+        assertEqual 'large' "${output%%$'\n'*}" "it must say nothing if more space is needed than it provides"
+        assertEqual 1 "${ grep -c 'rayvn-tmp install' <<< "${output}"; }" "it must be said once"
+        output="${ "${missing[@]}" rayvn-tmp status < /dev/null 2>&1; }"
+        assertContains 'RAM disks, each made when it is needed' "${ stripAnsi "${output}"; }"
+        [[ ${output} != *'disk-backed'* ]] || fail "it must not say that secrets are on disk: ${output}"
+    else
+        assertEqual 'large' "${output}" "there is nothing to install here"
+    fi
+}
+
+# The tmpfs must be mounted once: installing must wait for the service that mounts it, and uninstalling must unmount one
+# that an earlier version mounted twice. Uses stand-ins for sudo and mount, which only note what is mounted.
+
+testRayvnTmpMountsOnce() {
+    (( onMacOS )) || return 0
+    local dir; dir="${ makeTempDir; }"
+    local mounts="${dir}/mounts" tmp="${dir}/tmp"
+    mkdir "${dir}/bin" "${tmp}" || fail
+    : > "${mounts}"
+    # lint-skip-start (scripts for other programs to run)
+    printf '#!/bin/bash\ncat "%s"\n' "${mounts}" > "${dir}/bin/mount"
+    cat > "${dir}/bin/sudo" << EOF
+#!/bin/bash
+echo "\$*" >> "${dir}/log"
+add() { echo "tmpfs on ${tmp} (tmpfs, local)" >> "${mounts}"; }
+case "\$*" in
+    "launchctl load "*) ( sleep 1; add ) > /dev/null 2>&1 & ;; # the service mounts it a moment later
+    */mount_tmpfs*) add ;;
+    "umount "*) /usr/bin/sed -i '' '\$d' "${mounts}" ;;
+    "cp "*) cp "\$2" "\$3" ;;
+    "rm "*) rm "\$2" ;;
+esac
+EOF
+    # lint-skip-end
+    chmod +x "${dir}/bin/mount" "${dir}/bin/sudo" || fail
+    assertEqual "${dir}/bin/sudo ${dir}/bin/mount" \
+        "${ env PATH="${dir}/bin:${PATH}" bash -c 'type -P sudo mount' | tr '\n' ' ' | gsed 's/ $//'; }" \
+        "the real ones must never be run"
+    local -a run=(env PATH="${dir}/bin:${PATH}" RAYVN_TMP_PATH="${tmp}" rayvnTest_TmpPlist="${dir}/service.plist" rayvn-tmp)
+    local output; output="${ "${run[@]}" install 2>&1; }" || fail "install must work: ${output}"
+    sleep 1.5
+    assertEqual 1 "${ grep -c tmpfs "${mounts}"; }" "install must mount it once"
+    assertContains '/sbin/mount |' "${ cat "${dir}/service.plist"; }" "the service must not mount it if it is"
+    /usr/bin/plutil -lint -s "${dir}/service.plist" || fail "the service's file must be valid"
+
+    echo "tmpfs on ${tmp} (tmpfs, local)" >> "${mounts}"
+    output="${ "${run[@]}" uninstall 2>&1; }" || fail "uninstall must work: ${output}"
+    assertEqual '' "${ cat "${mounts}"; }" "uninstall must unmount both"
+    assertFileDoesNotExist "${dir}/service.plist"
 }
 
 # When there is too little RAM-backed storage, the reason says how much is needed and free, and otherwise there is none
