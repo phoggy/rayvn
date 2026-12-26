@@ -197,6 +197,17 @@ working on rayvn itself: their functions are not meant to be called from your sc
 | [rayvn/namespace](/rayvn/api/rayvn-namespace) | Detect namespace collisions across registered rayvn project libraries. |
 | [rayvn/claude](/rayvn/api/rayvn-claude) | The guide for Claude Code on working with rayvn projects. |
 
+## Checking a Release
+
+The tag of every release after 0.12.0 is signed. The fingerprint of the key is:
+
+```
+SHA256:ErAkumj15oZ7Fca6uchd7OIM7HN1SWI7o+wO7eCyxQA
+```
+
+See [SECURITY.md](https://github.com/phoggy/rayvn/blob/main/SECURITY.md#checking-who-made-a-release) for how to check a
+release with it.
+
 ## Related Projects
 
 - [valt](/valt) — public key encryption for files, archives and backups, e.g. of a Bitwarden vault, using age and
