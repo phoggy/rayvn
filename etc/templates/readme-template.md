@@ -55,12 +55,14 @@ To remove Homebrew later, see [How do I uninstall Homebrew?](https://docs.brew.s
 If you don't have Nix yet, install it first (see [Installing Nix](#installing-nix)), then:
 
 ```bash
-nix profile add github:${githubOwner}/${projectName}
+nix profile add github:${githubOwner}/${projectName}/release
 ```
 
-To install a specific version:
+This installs the latest release: `release` is a branch that each release moves. (Without `/release`, Nix installs
+whatever is on the main branch, released or not.) To install a specific version instead, remove any other first:
 
 ```bash
+nix profile remove ${projectName}
 nix profile add github:${githubOwner}/${projectName}/v0.1.0
 ```
 
@@ -73,7 +75,7 @@ nix profile upgrade ${projectName}
 To run without installing:
 
 ```bash
-nix run github:${githubOwner}/${projectName}
+nix run github:${githubOwner}/${projectName}/release
 ```
 
 To build locally:

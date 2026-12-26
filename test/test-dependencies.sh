@@ -18,6 +18,7 @@ main() {
     testFindDependenciesFix
     testExtractCommandsSkipsCaseLabels
     testExtractCommandsAfterEscapedQuotes
+    testDepsFlakeRef
 }
 
 init() {
@@ -260,6 +261,14 @@ testExtractCommandsAfterEscapedQuotes() {
     assertContains ' jq ' "${words}"
     assertContains ' curl ' "${words}"
     [[ ${words} != *' check '* ]] || fail "part of a string must not be a command: ${words}"
+}
+
+# The flake reference in install hints is that of the latest release, and keeps a project's name that starts with a v
+
+testDepsFlakeRef() {
+    assertEqual 'github:alex/vtool/release' "${ projectFlake='github:alex/vtool/release'; _depsFlakeRef vtool /none; }"
+    assertEqual 'github:alex/vtool' "${ projectFlake='github:alex/vtool/v0.10.0'; _depsFlakeRef vtool /none; }"
+    unset projectFlake
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/dependencies' 'rayvn/index' 'rayvn/test'

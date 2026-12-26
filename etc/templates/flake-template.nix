@@ -13,6 +13,10 @@
         pkgs = nixpkgs.legacyPackages.${system};
         rayvnPkg = rayvn.packages.${system}.default;
 
+        # The date of the commit being built, for --version
+        commitDate = let date = self.lastModifiedDate or "19700101"; in
+          "${builtins.substring 0 4 date}-${builtins.substring 4 2 date}-${builtins.substring 6 2 date}";
+
         # Runtime dependencies
         runtimeDeps = [
           pkgs.bash
@@ -38,16 +42,15 @@
             mkdir -p "$out/share/${projectName}/lib"
             cp lib/*.sh "$out/share/${projectName}/lib/"
 
-            # Install rayvn.pkg with version metadata
-            sed '/^projectVersion=/d; /^projectReleaseDate=/d; /^projectFlake=/d; /^projectBuildRev=/d; /^projectNixpkgsRev=/d' \
+            # Install rayvn.pkg, which has the version and release date, adding what was built
+            sed '/^projectFlake=/d; /^projectBuildRev=/d; /^projectBuildDate=/d; /^projectNixpkgsRev=/d' \
                 rayvn.pkg > "$out/share/${projectName}/rayvn.pkg"
             cat >> "$out/share/${projectName}/rayvn.pkg" <<EOF
 
-# Version metadata (added by Nix build)
-projectVersion='$version'
-projectReleaseDate='$(date "+%Y-%m-%d %H:%M:%S %Z")'
-projectFlake='github:${githubOwner}/${projectName}/v$version'
-projectBuildRev='${self.shortRev or "dev"}'
+# What was built (added by Nix build)
+projectFlake='github:${githubOwner}/${projectName}/release'
+projectBuildRev='${self.shortRev or self.dirtyShortRev or ""}'
+projectBuildDate='${commitDate}'
 projectNixpkgsRev='${nixpkgs.shortRev}'
 EOF
 

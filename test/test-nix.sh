@@ -45,6 +45,13 @@ testNixBuild() {
     assertDirectory "${storePath}/share/rayvn/etc"
     assertFileExists "${storePath}/share/rayvn/rayvn.pkg"
 
+    # The build has the version and release date of its source, so that one of a later commit does not say it is the release
+
+    local name
+    for name in projectVersion projectReleaseDate; do
+        assertEqual "${ grep "^${name}=" "${rayvnHome}/rayvn.pkg"; }" "${ grep "^${name}=" "${storePath}/share/rayvn/rayvn.pkg"; }"
+    done
+
     # git, which 'rayvn new', 'release' and others run, comes with it, as does rayvn-tmp, for macOS only
 
     grep -q -- '-git-[0-9]' "${storePath}/bin/rayvn" || fail "git must be on the PATH of the installed rayvn"

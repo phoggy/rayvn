@@ -110,8 +110,8 @@ testNewProject() {
         # Verify README.md content
 
         assertInFile "# testproj" "${projectDir}/README.md"
-        assertInFile "nix profile add github:alex/testproj" "${projectDir}/README.md"
-        assertInFile "nix run github:alex/testproj" "${projectDir}/README.md"
+        assertInFile "nix profile add github:alex/testproj/release" "${projectDir}/README.md"
+        assertInFile "nix run github:alex/testproj/release" "${projectDir}/README.md"
         assertInFile "nix build" "${projectDir}/README.md"
         assertInFile "rayvn" "${projectDir}/README.md"
         assertInFile "dtr.mn/determinate-nix" "${projectDir}/README.md"
@@ -124,10 +124,9 @@ testNewProject() {
         assertInFile 'pname = "testproj"' "${projectDir}/flake.nix"
         assertInFile 'rayvn.url = "github:phoggy/rayvn"' "${projectDir}/flake.nix"
         assertInFile 'homepage = "https://github.com/alex/testproj"' "${projectDir}/flake.nix"
-        assertInFile "projectVersion=" "${projectDir}/flake.nix"
-        assertInFile "projectReleaseDate=" "${projectDir}/flake.nix"
         assertInFile "projectFlake=" "${projectDir}/flake.nix"
         assertInFile "projectBuildRev=" "${projectDir}/flake.nix"
+        assertInFile "projectBuildDate=" "${projectDir}/flake.nix"
         assertInFile "projectNixpkgsRev=" "${projectDir}/flake.nix"
 
         # Verify formula directory and file exist

@@ -980,7 +980,7 @@ _resendPromptSignals() {
         if [[ -z ${promptTraps_[${promptSignal_}]} && ${promptSignal_} == INT ]]; then
             _forgetTyped
             declare -g _promptInput='' # and that of a prompt that this one was shown at (see _withOwnPromptState)
-            declare -ga _cursorTypedAhead=()
+            declare -ga _cursorTypedAhead=() # namespace-ok: rayvn/terminal's, which keeps it for prompts
         fi
         _resendPromptSignal ${promptSignal_}
     done

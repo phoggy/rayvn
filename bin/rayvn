@@ -200,10 +200,12 @@ declare -gA cliSpec=(
     ['docs update']='docsUpdate(--dry-run --yes|-y --regen --missing-only --stale-only --since:str --delay:+int=5 --help|-h *)'
 
     # Create a versioned GitHub release for the current directory's project, from its default branch. The GitHub
-    # repository is derived from the git 'origin' remote and confirmed before releasing.
+    # repository is derived from the git 'origin' remote and confirmed before releasing. For now, this works only for
+    # rayvn's own projects: it needs a checkout of rayvn, and write access to the rayvn-central Homebrew tap.
     #   VERSION  The version to release, e.g. '1.2.3' or '2.0.0-rc.1'; must be greater than the current version. If a release of it was interrupted, this continues it. One with a suffix is a pre-release, which is not published to Homebrew.
+    #   --notes  A file with the release's notes, as Markdown (default: a line saying only that it has improvements and fixes).
     #   --yes    Answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version from another commit is then not deleted, but stops the release.
-    ['release']='release(version --yes|-y --help|-h)'
+    ['release']='release(version --notes|-n:file --yes|-y --help|-h)'
 
     # Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail (or exit)
     # returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt starts with rayvn. (If
@@ -632,6 +634,7 @@ releaseCmd() {
     require 'rayvn/release'
     local -a releaseArgs=()
     (( _opts['yes'] )) && releaseArgs+=(--yes)
+    [[ -n ${_opts['notes']:-} ]] && releaseArgs+=(--notes "${_opts['notes']}")
     release "${releaseArgs[@]}" "${projects[0]}" "${version}"
 }
 
@@ -1932,11 +1935,13 @@ registerCmdUsage() {
 parseReleaseArgs() {
     local prevFailHandler_="${_failHandler}"
     declare -g _failHandler=releaseCmdUsage
-    local argIndex_=0
+    local argIndex_=0 value_
     while (( $# > 0 )); do
         case "$1" in
             --help | -h) _opts+=(['help']="1"); shift ;;
             --help=*) fail "--help does not accept a value" ;;
+            --notes | -n) [[ -z "$2" || ( "$2" == -* && "$2" =~ ^(--yes|--notes|-y|-n|-h|--help)$ ) ]] && fail "missing value for --notes"; assertFile "$2"; _opts+=(['notes']="$2"); shift 2 ;;
+            --notes=*) value_="${1#*=}"; [[ -n "${value_}" ]] || fail "missing value for --notes"; assertFile "${value_}"; _opts+=(['notes']="${value_}"); shift ;;
             --yes | -y) _opts+=(['yes']="1"); shift ;;
             --yes=*) fail "--yes does not accept a value" ;;
             --) shift
@@ -1955,17 +1960,21 @@ parseReleaseArgs() {
 releaseCmdUsage() {
     echo
     show bold "Create a versioned GitHub release for the current directory's project, from its default branch. The"
-    show bold "GitHub repository is derived from the git 'origin' remote and confirmed before releasing."
+    show bold "GitHub repository is derived from the git 'origin' remote and confirmed before releasing. For now,"
+    show bold "this works only for rayvn's own projects: it needs a checkout of rayvn, and write access to the"
+    show bold "rayvn-central Homebrew tap."
     echo
-    show "Usage:" bold blue "rayvn release" "VERSION [-y]"
+    show "Usage:" bold blue "rayvn release" "VERSION [-n NOTES] [-y]"
     echo
-    showOption "VERSION" "The version to release, e.g. '1.2.3' or '2.0.0-rc.1'; must be greater than the" 16
-    showOption "" "current version. If a release of it was interrupted, this continues it. One with a" 16
-    showOption "" "suffix is a pre-release, which is not published to Homebrew." 16
-    showOption "-y, --yes" "Answer yes to the questions (release, push), e.g. to run without a terminal. An" 16
-    showOption "" "existing GitHub release of the version from another commit is then not deleted, but" 16
-    showOption "" "stops the release." 16
-    showOption "-h, --help" "Print this help message." 16
+    showOption "VERSION" "The version to release, e.g. '1.2.3' or '2.0.0-rc.1'; must be greater than" 23
+    showOption "" "the current version. If a release of it was interrupted, this continues it." 23
+    showOption "" "One with a suffix is a pre-release, which is not published to Homebrew." 23
+    showOption "-n, --notes NOTES" "A file with the release's notes, as Markdown (default: a line saying only" 23
+    showOption "" "that it has improvements and fixes)." 23
+    showOption "-y, --yes" "Answer yes to the questions (release, push), e.g. to run without a terminal." 23
+    showOption "" "An existing GitHub release of the version from another commit is then not" 23
+    showOption "" "deleted, but stops the release." 23
+    showOption "-h, --help" "Print this help message." 23
     declare -F releaseCmdUsageExtra > /dev/null && releaseCmdUsageExtra
     bye "$@"
 }

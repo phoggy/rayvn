@@ -116,7 +116,10 @@ __rayvnComplete() {
                     local relIdx_=$(( cword - 2 ))
                     ;;
                 release)
-                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --yes -h -y" -- "${cur}")); return; }
+                    [[ "${cur}" == -* ]] && { COMPREPLY=($(compgen -W "--help --notes --yes -h -n -y" -- "${cur}")); return; }
+                    case "${prev}" in
+                        --notes|-n) COMPREPLY=($(compgen -f -- "${cur}")); return ;;
+                    esac
                     local relIdx_=$(( cword - 2 ))
                     ;;
                 screenshots)

@@ -16,18 +16,29 @@
 #   install with Homebrew on GitHub, and fails if that fails, though the release is out by then. A pre-release is marked
 #   as one on GitHub, so is not its latest release, and is not published to Homebrew.
 #
+#   The repo's 'release' branch is moved to the release, unless it is a pre-release, so that Nix installs the latest one
+#   from github:OWNER/PROJECT/release. The branch is created by the first release, and is never moved to a commit that
+#   does not follow the one it is at.
+#
 # · USAGE
 #
-#   release [--yes] project version
+#   release [--yes] [--notes FILE] project version
 #
 #   --yes             Answer yes to the questions (release, push), e.g. to run without a terminal; an existing
 #                     GitHub release of the version from another commit is then not deleted, but stops the release.
+#   --notes FILE      The release's notes, as Markdown (default: a line saying only that it has improvements and fixes).
 #   project (string)  The project name; must match the current repo's name.
 #   version (string)  Version to release: MAJOR.MINOR.PATCH, with -SUFFIX for a pre-release (e.g. '1.2.3', '2.0.0-rc.1').
 
 release() {
-    local yes=0
-    [[ $1 == --yes ]] && { yes=1; shift; }
+    local yes=0 notesFile=''
+    while [[ $1 == --* ]]; do
+        case "$1" in
+            --yes) yes=1; shift ;;
+            --notes) notesFile="$2"; shift 2 ;;
+            *) fail "unknown option:" literal "$1" ;;
+        esac
+    done
     local project="$1"
     local version="$2"
 
@@ -35,6 +46,15 @@ release() {
     [[ -n ${version} ]] || fail "version required"
     _isReleaseVersion "${version}" || fail "not a version:" literal "${version}" error "(use e.g. 1.2.3, or 1.2.3-rc.1)"
     command -v nix > /dev/null 2>&1 || fail "'rayvn release' requires Nix. See https://github.com/phoggy/rayvn#installing-nix"
+
+    # Read now, as the file could be changed or moved while the checks run
+
+    declare -g _releaseNotes="Improvements and bug fixes for v${version}"
+    if [[ -n ${notesFile} ]]; then
+        assertFile "${notesFile}"
+        readFile "${notesFile}" _releaseNotes
+        [[ ${_releaseNotes} == *[^[:space:]]* ]] || fail "no release notes in" path "${notesFile}"
+    fi
 
     local ghRepo; ghRepo=${ _deriveGhRepo "${project}"; }
 
@@ -56,11 +76,17 @@ release() {
     local isPublished=0
     _checkExistingRelease "${ghRepo}" "${version}" isPublished || fail
     _validatePkgFile || fail
-    (( isPublished )) || _checkAndPublish "${project}" "${ghRepo}" "${version}" || fail
+    if (( ! isPublished )); then
+        _checkAndPublish "${project}" "${ghRepo}" "${version}" || fail
+    elif [[ -n ${notesFile} ]]; then
+        gh --repo "${ghRepo}" release edit "v${version}" --notes "${_releaseNotes}" > /dev/null || fail "could not set the release's notes"
+        echo "Set the notes of release v${version}."
+    fi
     local brewRunId=''
     if [[ ${version} == *-* ]]; then
-        echo; echo "A pre-release, so the Homebrew formula is left as it is."
+        echo; echo "A pre-release, so the release branch and the Homebrew formula are left as they are."
     else
+        _moveReleaseBranch "${ghRepo}" "${version}" || fail
         (( isPublished )) && { _prepareBrewFormula "${ghRepo}" "${version}" || fail; }
         _updateBrewFormula "${ghRepo}" "${version}" || fail
         _startBrewInstallTest "${ghRepo}" brewRunId
@@ -71,7 +97,7 @@ release() {
     show bold blue "${project} ${version} release completed"
     echo
     show bold "To use the new release via Nix:"
-    [[ ${version} == *-* ]] && echo "nix run github:${ghRepo}/v${version}" || echo "nix run github:${ghRepo}"
+    [[ ${version} == *-* ]] && echo "nix run github:${ghRepo}/v${version}" || echo "nix run github:${ghRepo}/release"
     echo
 
     [[ -z ${brewRunId} ]] || _checkBrewInstallTest "${ghRepo}" "${version}" "${brewRunId}"
@@ -416,7 +442,21 @@ _doRelease() {
     local -a preRelease=()
     [[ ${version} == *-* ]] && preRelease=(--prerelease)
     gh --repo "${ghRepo}" release create "${versionTag}" --verify-tag "${preRelease[@]}" --title "Release ${versionTag}" \
-        --notes "Improvements and bug fixes for ${versionTag}" || fail "release ${versionTag} failed!"
+        --notes "${_releaseNotes}" || fail "release ${versionTag} failed!"
+}
+
+# Moves the 'release' branch on GitHub, from which Nix installs, to the release's tag, creating it if need be. It is not
+# forced, so a branch of that name that is used for something else is left alone. Args: ghRepo version
+
+_moveReleaseBranch() {
+    local ghRepo="$1" versionTag="v$2"
+    showHeader "Moving branch release to ${versionTag}"
+    local commit; _remoteTagCommit "${versionTag}" commit
+    [[ -n ${commit} ]] || fail "no tag ${versionTag} on GitHub"
+    git push origin "${commit}:refs/heads/release" ||
+        fail "${versionTag} is released, but branch release of ${ghRepo} could not be moved to it (see above)." \
+             "Once that is fixed, run the release again to do the rest"
+    echo "Nix now installs ${versionTag} from github:${ghRepo}/release."
 }
 
 _markPostRelease() {
@@ -520,7 +560,8 @@ _deleteRelease() {
 }
 
 # Tags the current commit, which has been pushed, and pushes the tag. One left by a release that was interrupted before
-# it was published is moved, but never one that has a release, unless the user agreed to delete that.
+# it was published is moved, but never one that has a release, unless the user agreed to delete that. The tag is signed
+# if git has a signing key (user.signingKey), so that others can check who made the release.
 # Args: ghRepo version
 
 _pushReleaseTag() {
@@ -535,7 +576,9 @@ _pushReleaseTag() {
             (( _releaseReplaces )) || fail "release ${versionTag} exists, so its tag must not be moved"
             _deleteRelease "${ghRepo}" "$2"
         fi
-        git tag -f "${versionTag}" > /dev/null || fail "tagging failed"
+        local -a sign=()
+        [[ -n ${ git config --get user.signingKey; } ]] && sign=(--sign --message "Release ${versionTag}")
+        git tag -f "${sign[@]}" "${versionTag}" > /dev/null || fail "tagging failed"
         git push --force origin "refs/tags/${versionTag}" || fail "failed to push tag ${versionTag}"
     fi
     echo "Tag ${versionTag} is at ${commit:0:7}."

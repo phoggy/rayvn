@@ -183,6 +183,7 @@ _rayvn() {
                 release)
                     _arguments \
                     '(--help -h)'{--help,-h}'[Print this help message.]' \
+                    '(--notes -n)'{--notes,-n}'[A file with the release'\''s notes, as Markdown (default: a line saying only that it has improvements and fixes).]:notes:_files' \
                     '(--yes -y)'{--yes,-y}'[Answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version from another commit is then not deleted, but stops the release.]' \
                     '1:VERSION:'
                     ;;

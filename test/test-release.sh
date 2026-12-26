@@ -25,6 +25,9 @@ main() {
     testInterruptedRelease
     testChangedDuringChecks
     testPreRelease
+    testReleaseNotes
+    testSignedTag
+    testReleaseBranchInUse
     testReplacedRelease
     testLastPushFails
     testLockNeedsAnswer
@@ -210,6 +213,68 @@ testRelease() {
     git -C "${demoOrigin}" archive --format=tar.gz --prefix=demo/ -o "${demoDir}/expected.tgz" v1.3.0
     assertContains "sha256 \"${ shasum -a 256 "${demoDir}/expected.tgz" | gawk '{ print $1 }'; }\"" "${ cat "${demoDir}/formula"; }"
     assertInFile '--verify-tag' "${demoDir}/calls"
+    assertInFile '--notes Improvements and bug fixes for v1.3.0' "${demoDir}/calls"
+
+    # Nix installs from the release branch, which the next release moves
+
+    assertEqual "${head}" "${ git -C "${demoOrigin}" rev-parse release; }" "the release branch must be at the tag"
+    commitDemo later
+    output="${ releaseDemo 1.4.0; }"
+    assertEqual 0 $? "${output}"
+    assertEqual "${ git -C "${demoOrigin}" rev-parse v1.4.0; }" "${ git -C "${demoOrigin}" rev-parse release; }"
+}
+
+# The notes are those of a file, read before anything is done, which must have some
+
+testReleaseNotes() {
+    local output notes; notes="${ makeTempFile; }"
+    newDemo; printf '# What is new\n\n- It says "hello".\n' > "${notes}"
+    demoDuringTests() { echo 'changed' > "${notes}"; }
+    output="${ releaseDemo --notes "${notes}" 1.3.0; }"
+    assertEqual 0 $? "${output}"
+    assertContains $'--notes # What is new\n\n- It says "hello".' "${ cat "${demoDir}/calls"; }"
+
+    newDemo; printf ' \n\n' > "${notes}"
+    output="${ releaseDemo --notes "${notes}" 1.3.0; }"
+    assertNotEqual 0 $? "${output}"
+    assertContains 'no release notes in' "${output}"
+    assertEqual '' "${ demoSteps; }"
+}
+
+# With a signing key, the tag is signed, and the release still finds the tag's commit
+
+testSignedTag() {
+    local output head
+    newDemo
+    ssh-keygen -q -t ed25519 -N '' -f "${demoDir}/signing" || fail
+    git config gpg.format ssh; git config user.signingKey "${demoDir}/signing.pub"
+    echo "alex@example.com ${ cat "${demoDir}/signing.pub"; }" > "${demoDir}/signers"
+    output="${ releaseDemo 1.3.0; }"
+    assertEqual 0 $? "${output}"
+    head="${ git -C "${demoOrigin}" rev-parse main~1; }"
+    assertEqual "${head}" "${ git -C "${demoOrigin}" rev-parse 'v1.3.0^{commit}'; }"
+    assertEqual "${head}" "${ git -C "${demoOrigin}" rev-parse release; }"
+    output="${ git -C "${demoOrigin}" -c gpg.ssh.allowedSignersFile="${demoDir}/signers" tag -v v1.3.0 2>&1; }" ||
+        fail "the tag must be signed: ${output}"
+}
+
+# A branch named release with commits of its own is not overwritten. Once it is out of the way, the rest is done
+
+testReleaseBranchInUse() {
+    local output other
+    newDemo; git switch -q -c release; commitDemo other; git push -q origin release
+    other="${ git rev-parse release; }"
+    git switch -q main; commitDemo mine
+    output="${ releaseDemo 1.3.0; }"
+    assertNotEqual 0 $? "${output}"
+    assertContains 'branch release of alex/demo could not be moved' "${output}"
+    assertEqual "${other}" "${ git -C "${demoOrigin}" rev-parse release; }"
+
+    git push -q origin --delete release
+    output="${ releaseDemo 1.3.0; }"
+    assertEqual 0 $? "${output}"
+    assertEqual "${ git -C "${demoOrigin}" rev-parse v1.3.0; }" "${ git -C "${demoOrigin}" rev-parse release; }"
+    assertFile "${demoDir}/formula"
 }
 
 # Each of these must stop the release before the tests, and change nothing on the remote
@@ -331,8 +396,10 @@ testInterruptedRelease() {
     tag="${ git -C "${demoOrigin}" rev-parse v1.3.0; }"
 
     rm "${demoDir}/gh-formula-error"; : > "${demoDir}/calls"
-    output="${ releaseDemo 1.3.0; }"
+    local notes; notes="${ makeTempFile; }"; echo 'Forgotten the first time' > "${notes}"
+    output="${ releaseDemo --notes "${notes}" 1.3.0; }"
     assertEqual 0 $? "${output}"
+    assertInFile 'release edit v1.3.0 --notes Forgotten the first time' "${demoDir}/calls"
     assertEqual $'curl\nformula\npost-release' "${ demoSteps; }" "only what is left must be done: ${output}"
     assertEqual "${tag}" "${ git -C "${demoOrigin}" rev-parse v1.3.0; }"
     assertEqual 1.3.0+ "${ demoVersion; }"
@@ -363,6 +430,7 @@ testPreRelease() {
     assertContains '--prerelease' "${ grep 'release create' "${demoDir}/calls"; }"
     [[ ! -e ${demoDir}/formula ]] || fail "a pre-release must not be published to Homebrew: ${output}"
     assertEqual 1.3.0-rc.1+ "${ demoVersion; }"
+    assertEqual '' "${ git -C "${demoOrigin}" branch --list release; }" "Nix must not install a pre-release"
 
     # Nor is it published to Homebrew when continued after it was published
 
@@ -456,11 +524,13 @@ newDemo() {
     declare -ga ghRuns=('completed success')
 }
 
-# Runs a release of the demo project, with --yes unless --ask. Its checks, which have their own tests, do nothing.
+# Runs a release of the demo project, with --yes unless --ask, and with --notes FILE if given. Its checks, which have
+# their own tests, do nothing.
 
 releaseDemo() {
     local -a yes=(--yes)
     [[ $1 == --ask ]] && { yes=(); shift; }
+    [[ $1 == --notes ]] && { yes+=(--notes "$2"); shift 2; }
     (
         _runTests() { demoCall tests; demoDuringTests; }
         _runLint() { :; }
@@ -542,6 +612,7 @@ gh() {
             [[ -e ${demoDir}/releases/$3 ]] || { echo 'release not found' >&2; return 1; }
             ;;
         'release create') touch "${demoDir}/releases/$3" ;;
+        'release edit') : ;;
         'release delete') rm "${demoDir}/releases/$3"; git -C "${demoOrigin}" tag -d "$3" > /dev/null ;;
         'api repos/'*/contents/*)
             [[ -e ${demoDir}/gh-formula-error ]] && { cat "${demoDir}/gh-formula-error" >&2; return 1; }

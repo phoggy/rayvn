@@ -15,6 +15,7 @@ main() {
     testNamespaceOkLine
     testSameFileDuplicateNotCollision
     testSingleProjectNoCollision
+    testRayvnHasNoCollisions
 }
 
 init() {
@@ -130,6 +131,12 @@ testSingleProjectNoCollision() {
     _writeNsLib "${nsProjectB}" "libB" 'sharedFunc() { :; }'
     assertTrue "checkNamespaces with one project sees no cross-project collision" \
         checkNamespaces "${nsProjectA}" 2> /dev/null
+}
+
+# rayvn's own libraries have none: a release makes the same check, but only after all the tests
+
+testRayvnHasNoCollisions() {
+    local output; output="${ checkNamespaces rayvn 2>&1; }" || fail "${output}"
 }
 
 source rayvn.up 'rayvn/core' 'rayvn/namespace' 'rayvn/test'

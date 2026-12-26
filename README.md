@@ -114,6 +114,8 @@ rayvn provides two tools for working with projects:
 - **[API](https://rayvn.ink/rayvn/api)** — shared libraries your scripts can `require`.
 
 > **Note:** the `rayvn build`, `rayvn test --nix`, and `rayvn release` CLI commands require Nix. See [Installing Nix](#installing-nix).
+> For now, `rayvn release` works only for rayvn's own projects: it needs a checkout of rayvn, and write access to the
+> rayvn-central Homebrew tap.
 
 ### Creating a project
 
@@ -382,13 +384,15 @@ To remove Homebrew later, see [How do I uninstall Homebrew?](https://docs.brew.s
 If you don't have Nix yet, install it first (see [Installing Nix](#installing-nix)), then:
 
 ```bash
-nix profile add github:phoggy/rayvn
+nix profile add github:phoggy/rayvn/release
 ```
 
-To install a specific version:
+This installs the latest release: `release` is a branch that each release moves. (Without `/release`, Nix installs
+whatever is on the main branch, released or not.) To install a specific version instead, remove any other first:
 
 ```bash
-nix profile add github:phoggy/rayvn/v0.5.0
+nix profile remove rayvn
+nix profile add github:phoggy/rayvn/v0.12.0
 ```
 
 To upgrade to the latest version:
@@ -400,7 +404,7 @@ nix profile upgrade rayvn
 To run without installing:
 
 ```bash
-nix run github:phoggy/rayvn
+nix run github:phoggy/rayvn/release
 ```
 
 All dependencies are declared in the `flake.nix` file in the `runtimeDeps` list. New dependencies must be added there.
@@ -438,12 +442,51 @@ echo 'experimental-features = nix-command flakes' >> ~/.config/nix/nix.conf
 To remove Nix later: after the Determinate installer, run `/nix/nix-installer uninstall`; after the Mac x86 one, see
 [Uninstalling Nix](https://nix.dev/manual/nix/latest/installation/uninstall).
 
+## Upgrading from 0.10
+
+Programs written for rayvn 0.10 may need these changes to run with later versions:
+
+- **Exit handlers run in a subshell,** so that one that fails does not stop the others. One that sets a variable for a
+  later handler, closes a file descriptor or compares `BASHPID` needs `addExitHandler --main`.
+- **Config files can set fewer names.** `sourceConfigFile` and `extractSafeStaticVars` skip, with a warning, a line that
+  sets a name all in capitals (e.g. `BACKUP_DIR`, `DEBUG`), or one ending in `_` or `_proxy`, since those could change
+  how other programs run. Use camelCase names.
+- **Unknown options are refused.** A generated parser, and `parseArgsWithSpec`, no longer take a word that starts with `-`
+  as a positional argument, unless it is `-` or a negative number, comes after `--`, or the spec ends in `-*`. A
+  generated parser changes when you next run `rayvn args`.
+- **Prompts read the terminal, never standard input,** so `echo y | program` does not answer them, and without a terminal
+  they fail. In a test, replace the prompt function, or run the program in a pseudo-terminal, e.g. with `expect`.
+- **`secretRetrieve` returns 1 if there is no such secret,** where it returned 0 and an empty line, so
+  `value="${ secretRetrieve ...; }" || fail` now fails for a secret not stored yet.
+- **Integers cannot start with a 0.** Options and arguments of type `int` refuse e.g. `030`, which bash's arithmetic would
+  take as octal (24).
+
+## Going Back or Uninstalling
+
+To go back to an earlier version with Nix, see [Install with Nix](#install-with-nix); Homebrew has only the latest one.
+
+To uninstall, on a Mac first run `rayvn-tmp uninstall` if you installed that, then `brew uninstall rayvn` or
+`nix profile remove rayvn`. Your projects are not touched. What rayvn keeps for itself stays in `~/.config/rayvn` and
+`~/.cache/rayvn`; delete those if you want nothing left, along with any lines for tab completion that you let it add to
+your shell's start-up files.
+
+## Reporting a Problem
+
+Please open an issue at [github.com/phoggy/rayvn/issues](https://github.com/phoggy/rayvn/issues), saying:
+
+- what `rayvn --version` shows, and whether you installed it with Homebrew or Nix;
+- the system and its version, and the terminal you use;
+- the command you ran, and all of its output.
+
+**A security problem** should not be in a public issue: see [SECURITY.md](SECURITY.md) for how to report it privately.
+
 ## Optional: RAM-backed Temp Storage
 
 rayvn's secure temporary files (`makeSecureTempDir`) are kept in RAM-backed storage when possible, so that sensitive
 files stay out of persistent storage entirely:
 
-- **Linux:** `/dev/shm` is used automatically: nothing to configure.
+- **Linux:** `/dev/shm` is used automatically: nothing to configure, except in Docker, which gives a container only 64 MB
+  of it: start the container with more, e.g. `docker run --shm-size 1g ...`.
 - **macOS 10.15+:** a RAM disk is created each time one is needed, which takes about half a second. To skip that, set up a
   tmpfs mount once, with `rayvn-tmp`:
 

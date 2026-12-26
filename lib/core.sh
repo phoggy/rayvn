@@ -1468,6 +1468,21 @@ makeSecureTempDir() {
     fi
 }
 
+# ◇ Outputs why makeSecureTempDir did not use RAM-backed storage, if that is because too little of it is free, as a phrase
+#   to put in parentheses, e.g. 'it needs 164 MB, but only 64 MB is free in /dev/shm'. Outputs nothing otherwise.
+#
+# · ARGS
+#
+#   sizeMb (int)  Optional space needed in MB, as given to makeSecureTempDir (default: 64).
+
+secureTempShortage() {
+    local neededMb="${1:-64}" freeMb
+    [[ -n ${_secureTempBase} && -z ${rayvnTest_NoRamTemp:-} ]] || return 0
+    freeMb="${ _availableMb "${_secureTempBase}"; }"
+    [[ ${freeMb} =~ ^[0-9]+$ ]] && (( freeMb < neededMb )) || return 0
+    echo "it needs ${neededMb} MB, but only ${freeMb} MB is free in ${_secureTempBase}"
+}
+
 # ◇ Outputs the config directory path for the current or specified project, creating it if needed,
 #   optionally joined with fileName.
 #
@@ -1746,7 +1761,8 @@ debugFileDescriptors() { :; }
 # · ARGS
 #
 #   projectName (string)  Name of the project (e.g. 'rayvn', 'valt').
-#   verbose (string)      If non-empty, appends release date or "(development)" to output.
+#   verbose (string)      If non-empty, appends the release date, or "development", and the commit, if known: that a Nix
+#                         build was made from, or that is checked out.
 
 projectVersion() {
     local projectName="$1"
@@ -1759,10 +1775,17 @@ projectVersion() {
     (
         require 'rayvn/config'
         sourceConfigFile "${pkgFile}" project
-        if [[ -n ${projectReleaseDate} ]]; then
-            [[ -n ${verbose} ]] && description=" (released ${projectReleaseDate})"
-        else
-            [[ -n ${verbose} ]] && description=" (development)"
+        local description=''
+        if [[ -n ${verbose} ]]; then
+            local commit="${projectBuildRev:-}" commitDate="${projectBuildDate:-}"
+            if [[ -z ${commit} && -e ${projectHomeRef}/.git ]]; then
+                read -r commit commitDate < <(git -C "${projectHomeRef}" log -1 --format='%h %cs' 2> /dev/null)
+            fi
+            if [[ -n ${projectReleaseDate} ]]; then
+                description=" (released ${projectReleaseDate}${commit:+, commit ${commit}})"
+            else
+                description=" (development${commit:+, commit ${commit}${commitDate:+ of ${commitDate}}})"
+            fi
         fi
         show bold "${projectName}" "${projectVersion}${description}"
     )

@@ -99,6 +99,8 @@ main() {
     testShowPathAndUrl
     testShowLiteral
     testParseCommonOptions
+    testProjectVersion
+    testSecureTempShortage
     testSignalTraps
     testTildePath
     testShow256Colors
@@ -766,6 +768,45 @@ testParseCommonOptions() {
     local handled=0
     parseCommonOptions rayvn list all || handled=$?
     assertEqual 0 "${handled}" "with no common options, no args are handled"
+}
+
+# --version says what code runs: the release's date, or that it is not a release, and the commit, if known: in a Nix build's
+# rayvn.pkg, or checked out
+
+testProjectVersion() {
+    local dir; dir="${ makeTempDir; }"
+    mkdir -p "${dir}/bin" "${dir}/lib"
+    versionOf() {
+        printf '%s\n' "projectName='verdemo'" "$@" > "${dir}/rayvn.pkg"
+        ( _addRayvnProject verdemo "${dir}"; stripAnsi "${ projectVersion verdemo true; }" )
+    }
+    local release=("projectVersion='1.2.0'" "projectReleaseDate='2026-12-01 10:00:00 PST'")
+    local later=("projectVersion='1.2.0+'" "projectReleaseDate=''")
+    local build=("projectBuildRev='abc1234'" "projectBuildDate='2026-12-20'")
+
+    assertEqual 'verdemo 1.2.0 (released 2026-12-01 10:00:00 PST)' "${ versionOf "${release[@]}"; }"
+    assertEqual 'verdemo 1.2.0 (released 2026-12-01 10:00:00 PST, commit abc1234)' "${ versionOf "${release[@]}" "${build[@]}"; }"
+    assertEqual 'verdemo 1.2.0+ (development)' "${ versionOf "${later[@]}"; }"
+    assertEqual 'verdemo 1.2.0+ (development)' "${ versionOf "${later[@]}" "projectBuildRev=''" "projectBuildDate='1970-01-01'"; }"
+    assertEqual 'verdemo 1.2.0+ (development, commit abc1234 of 2026-12-20)' "${ versionOf "${later[@]}" "${build[@]}"; }"
+
+    git -C "${dir}" init -q && git -C "${dir}" -c user.name=alex -c user.email=alex@example.com commit -q --allow-empty -m one || fail
+    local commit; commit="${ git -C "${dir}" log -1 --format='%h of %cs'; }"
+    assertEqual "verdemo 1.2.0+ (development, commit ${commit})" "${ versionOf "${later[@]}"; }"
+}
+
+# When there is too little RAM-backed storage, the reason says how much is needed and free, and otherwise there is none
+
+testSecureTempShortage() {
+    local output; output="${ env rayvnTest_ModifiableFunctions=1 bash -c '
+        source rayvn.up
+        eval "${ declare -f secureTempShortage | gsed s/_secureTempBase/testBase/g; }" # which is readonly
+        testBase=/dev/shm
+        _availableMb() { echo 64; }
+        secureTempShortage 65
+        echo "[${ secureTempShortage; }] [${ rayvnTest_NoRamTemp=1 secureTempShortage 65; }] [${ testBase= secureTempShortage 65; }]"
+    ' 2>&1; }"
+    assertEqual $'it needs 65 MB, but only 64 MB is free in /dev/shm\n[] [] []' "${output}"
 }
 
 testShowLiteral() {

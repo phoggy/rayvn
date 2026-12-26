@@ -11,6 +11,10 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
 
+        # The date of the commit being built, for --version
+        commitDate = let date = self.lastModifiedDate or "19700101"; in
+          "${builtins.substring 0 4 date}-${builtins.substring 4 2 date}-${builtins.substring 6 2 date}";
+
         # Runtime dependencies
         runtimeDeps = [
           pkgs.bash
@@ -57,17 +61,16 @@
             # Install bash completion
             install -Dm644 completions/rayvn.bash "$out/share/bash-completion/completions/rayvn"
 
-            # Install rayvn.pkg with version metadata
-            # Remove existing version properties, then append current values from flake
-            sed '/^projectVersion=/d; /^projectReleaseDate=/d; /^projectFlake=/d; /^projectBuildRev=/d; /^projectNixpkgsRev=/d' \
+            # Install rayvn.pkg, which has the version and release date (or, after a release, VERSION+ and no date),
+            # adding what was built
+            sed '/^projectFlake=/d; /^projectBuildRev=/d; /^projectBuildDate=/d; /^projectNixpkgsRev=/d' \
                 rayvn.pkg > "$out/share/rayvn/rayvn.pkg"
             cat >> "$out/share/rayvn/rayvn.pkg" <<EOF
 
-# Version metadata (added by Nix build)
-projectVersion='$version'
-projectReleaseDate='$(date "+%Y-%m-%d %H:%M:%S %Z")'
-projectFlake='github:phoggy/rayvn/v$version'
-projectBuildRev='${self.shortRev or "dev"}'
+# What was built (added by Nix build)
+projectFlake='github:phoggy/rayvn/release'
+projectBuildRev='${self.shortRev or self.dirtyShortRev or ""}'
+projectBuildDate='${commitDate}'
 projectNixpkgsRev='${nixpkgs.shortRev}'
 EOF
 
