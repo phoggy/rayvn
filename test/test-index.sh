@@ -26,6 +26,7 @@ main() {
     testFlushDocSectionNotes
     testSyncSharedPagesFiles
     testRefreshProjectCliPage
+    testViewHelp
     testAddFunctionTables
     testLibraryAudience
     testHomeCategoryIntros
@@ -342,6 +343,17 @@ testSyncSharedPagesFiles() {
     assertEqual "Updated _includes/head_custom.html" "${output}"
     assertEqual '' "${ diff "${sharedDir}/_includes/head_custom.html" "${site}/_includes/head_custom.html"; }" "a changed copy must be restored"
     assertEqual 'site specific' "${ cat "${site}/_includes/site_only.html"; }" "site-specific files must be left alone"
+}
+
+# ============================================================================
+# _showViewHelp
+# ============================================================================
+
+testViewHelp() {
+    assertContains 'browser reloads by itself' "${ _showViewHelp 3; }"
+    local output; output="${ _showViewHelp 0; }"
+    assertContains 'reload the page in your browser' "${output}"
+    assertContains 'then run it again' "${output}"
 }
 
 # ============================================================================

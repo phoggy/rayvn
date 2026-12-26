@@ -203,7 +203,16 @@ runPages() {
         require 'rayvn/dependencies'
         checkGemDependencies 'rayvn'
         bundle check 2> /dev/null || bundle install || fail "bundle install failed"
-        bundle exec jekyll serve --port "${port}"
+
+        # Jekyll tells the browser to reload through a port of its own, by default 35729, for a site at 4000
+
+        local reloadPort=$(( port + 31729 ))
+        local -a reloadArgs=()
+        (( reloadPort <= 65535 )) && ! _portInUse "${reloadPort}" && reloadArgs=(--livereload --livereload-port "${reloadPort}")
+        echo
+        _showViewHelp ${#reloadArgs[@]}
+        echo
+        bundle exec jekyll serve --port "${port}" "${reloadArgs[@]}"
     fi
 }
 
@@ -262,10 +271,20 @@ viewSites() {
     done
 
     echo
-    show "Serving" bold "$*" "at" url "http://127.0.0.1:${port}/" "(ctrl-c to stop; refresh to see changes)"
+    show "Serving" bold "$*" "at" url "http://127.0.0.1:${port}/" "(ctrl-c to stop)"
+    _showViewHelp 0
     _writeSitesServer "${serveDir}/serve.rb"
     cd "${dirs[0]}" || fail # for its bundle, which has webrick
     bundle exec ruby "${serveDir}/serve.rb" "${serveDir}" "${port}" 2> "${serveDir}/server.log"
+}
+
+# Says what to do to see a change while a site is served. Args: reloads (not 0 if the browser reloads by itself)
+_showViewHelp() {
+    local seen="Then reload the page in your browser, after a second or two."
+    (( $1 )) && seen="Your browser reloads by itself after a second or two."
+    show bold "To see your changes"
+    show "  Pages and other files of the site: save them." "${seen}"
+    show "  Doc comments, command help, shared styles, or" bold "_config.yml" glue ":" "stop this with ctrl-c, then run it again."
 }
 
 # Succeeds if something is listening on the local port. Args: port

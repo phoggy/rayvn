@@ -167,7 +167,7 @@ _rayvn() {
                     '(--setup --record --publish --view)'--publish'[Generate pages, then commit and push to gh-pages.]' \
                     '(--setup --record --publish --view)'--record'[Re-record asciinema casts; optionally filter by cast ID(s), all if omitted.]:record:' \
                     '(--setup --record --publish --view)'--setup'[First-time setup: create gh-pages branch, worktree, and workflow.]' \
-                    '(--setup --record --publish --view)'--view'[Generate pages, then serve locally with Jekyll.]' \
+                    '(--setup --record --publish --view)'--view'[Generate pages, then serve them locally with Jekyll, showing changes to the site'\''s files as you save them.]' \
                     '*:PROJECT...:_rayvn_projects'
                     ;;
                 projects)

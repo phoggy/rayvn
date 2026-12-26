@@ -146,7 +146,7 @@ declare -gA cliSpec=(
     #   --record  Re-record asciinema casts; optionally filter by cast ID(s), all if omitted.
     #   --setup   First-time setup: create gh-pages branch, worktree, and workflow.
     #   --publish Generate pages, then commit and push to gh-pages.
-    #   --view    Generate pages, then serve locally with Jekyll.
+    #   --view    Generate pages, then serve them locally with Jekyll, showing changes to the site's files as you save them.
     #   --port    The port to serve on with --view (default: 4000).
     #
     # Record markup (in any .md file in the pages dir):
@@ -1837,7 +1837,8 @@ pagesCmdUsage() {
     showOption "" "omitted." 26
     showOption "--setup" "First-time setup: create gh-pages branch, worktree, and workflow." 26
     showOption "--publish" "Generate pages, then commit and push to gh-pages." 26
-    showOption "--view" "Generate pages, then serve locally with Jekyll." 26
+    showOption "--view" "Generate pages, then serve them locally with Jekyll, showing changes to" 26
+    showOption "" "the site's files as you save them." 26
     showOption "--port PORT" "The port to serve on with --view (default: 4000)." 26
     showOption "-h, --help" "Print this help message." 26
     echo
