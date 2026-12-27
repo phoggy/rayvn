@@ -2090,6 +2090,7 @@ _init_rayvn_core() {
     declare -gar _headerColors=('bold' 'primary' 'accent' 'secondary' 'success' 'warning' 'error' 'bold info' 'muted')
     declare -gr inContainer=${ [[ -f /.dockerenv || -f /run/.containerenv ]] && echo 1 || echo 0; }
     declare -gr inNix=${ [[ ${rayvnHome} == /nix/store/* ]] && echo 1 || echo 0; }
+    declare -ga _rayvnStartMessage=()
     declare -g _rayvnExitMessage=''
     declare -gAr _rayvnEnvVars=(
         ['RAYVN_PROMPT_TIMEOUT']="Seconds a prompt waits for a key press before it gives up. Overrides 'rayvn config promptTimeout'."
@@ -2153,6 +2154,10 @@ _init_rayvn_core() {
         _init_noColors
     fi
 
+    # Show startup message if needed
+
+    (( ${#_rayvnStartMessage} )) && show "${_rayvnStartMessage[@]}"
+
     # Create success check mark and error cross mark
 
     declare -gr successCheckMark="${ show success ${_checkMark}; }"
@@ -2205,9 +2210,10 @@ _init_theme() {
         _setTheme ${index}
         require 'rayvn/config'
         sourceConfigFile "${_themeConfigFile}" theme # _setTheme only saves it: load it, so this run has its colors too
-        local hint=''
-        _isInstalled rayvn && hint=" Run 'rayvn theme' to change."
-        echo -e "\nUsing default theme '${_themeNames[${index}]}'.${hint}\n"
+        local hint=()
+        _isInstalled rayvn && hint=("Run" path "rayvn theme" "to change.")
+        _rayvnStartMessage=( nl "(The default theme '" glue bold "${_themeNames[${index}]}" glue "' is in use." "${hint[@]}" \
+          glue ')' )
     else
         index="${theme[1]}"
         [[ ${index} =~ ^(0|[1-9][0-9]{0,3})$ ]] || index=0 # it is used in arithmetic, which can run commands
