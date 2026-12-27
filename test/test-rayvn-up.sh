@@ -11,6 +11,7 @@ main() {
     testBareSourceWithRedirect
     testBareSourceQuoted
     testNestedProgramInheritsRegisteredMaps
+    testNestedProgramRefusesCommandsInMaps
 }
 
 init() {
@@ -372,6 +373,49 @@ testNestedProgramInheritsRegisteredMaps() {
     out="${ _runSourceScript "source rayvn.up 'rayvn/core'
         declare -A colors=([sky]=\$'light\nblue'); exportGlobalMaps colors; bash '${dir}/child'"; }"
     assertEqual $'colors: light\nblue none\n1\ncolors: grey pink\n1\nloaded: foo bar' "${out}"
+}
+
+# The maps come from an environment variable and are evaluated, so anything but maps as exportGlobalMaps writes them is
+# refused, while values that only look like commands are text
+
+testNestedProgramRefusesCommandsInMaps() {
+    local dir out bad; dir="${ makeTempDir; }"
+    cat > "${dir}/child" <<- 'EOF'
+		source rayvn.up 'rayvn/core'
+		echo "k: ${m[k]}"
+	EOF
+    local run="touch ${dir}/ran"
+    local -a hostile=(
+        "declare -gA m=(); ${run}"
+        "declare -gA m=([k]=\"1\" ) && ${run}"
+        "declare -gA m=([k]=\"\$(${run})\" )"
+        "declare -gA m=([k]=\"\`${run}\`\" )"
+        "declare -gA m=([\$(${run})]=\"1\" )"
+        "declare -gA m=([k]=\"1\"\$(${run}) )"
+        "declare -gA m=([k]=\"\\\\\$(${run})\" )"
+        "declare -gA m=([k]=\$'x\\\\'\$(${run}) )"
+        "declare -gA DIRSTACK=([\"x[\\\$(${run})]\"]=\"1\" )"
+        "declare -gA SECONDS=([k]=\"x[\\\$(${run})]\" )"
+        "declare -gA RANDOM=([k]=\$'x[\\044(${run})]' )"
+        "declare -gA PIPESTATUS=([\"x[\\\$(${run})]\"]=\"1\" )"
+        "declare -gA BASH_CMDS=([ls]=\"${dir}/child\" )"
+        "declare -gA rayvnTest_DeferCore=([0]=\"x[\\\$(${run})]\" )"
+        "${run}"
+    )
+    for bad in "${hostile[@]}"; do
+        out="${ env rayvnIsUp=1 _rayvnGlobalMaps="${bad}" bash "${dir}/child" 2>&1; }"
+        assertContains "possible injection" "${out}" "must be refused: ${bad}"
+        assertFileDoesNotExist "${dir}/ran"
+    done
+
+    out="${ _runSourceScript "source rayvn.up 'rayvn/core'
+        declare -A m=([k]='\$(id) \`id\` \"q\" declare -gA \\ <(id)' [\"a ]b'\"]=1); exportGlobalMaps m; bash '${dir}/child'"; }"
+    assertContains "k: \$(id) \`id\` \"q\" declare -gA \\ <(id)" "${out}"
+
+    # One that the program has already declared is replaced
+
+    { echo "declare -A m=([k]=before)"; cat "${dir}/child"; } > "${dir}/declares"
+    assertEqual "k: after" "${ env rayvnIsUp=1 _rayvnGlobalMaps='declare -gA m=([k]="after" )' bash "${dir}/declares" 2>&1; }"
 }
 
 main "$@"

@@ -173,7 +173,7 @@ _init_rayvn_spinner() {
 
 _spinnerShutdown() {
     # Only shutdown if we are the owning process
-    (( BASHPID == _spinnerOwnerPid )) && _shutdownSpinnerServer
+    [[ ${BASHPID} == "${_spinnerOwnerPid}" ]] && _shutdownSpinnerServer
 }
 
 _initSpinnerClient() {

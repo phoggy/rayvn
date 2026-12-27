@@ -227,32 +227,38 @@ _addRayvnProjectFromExecutable() {
 _restoreGlobalMaps() {
     [[ -v _rayvnGlobalMaps ]] || return 0
 
-    # Guard against environment variable injection. Each newline-delimited token must:
-    #   1. match the exact format produced by exportGlobalMaps for an associative array, and
-    #   2. contain no execution constructs: $(...), `...`, or <(...).
-    # Newlines are safe as delimiters because declare -p always escapes literal newlines in values.
+    # Guard against environment variable injection, since these are evaluated: each line must be, from start to end, an
+    # associative array exactly as exportGlobalMaps writes it, whose keys and values are bash's own quoted strings,
+    # with nothing in them that bash would expand. Newlines are safe as delimiters because declare -p always escapes
+    # them in values. (Locals end in _ since a map can have any other name.)
 
-    local token
-    while IFS= read -r token; do
-        [[ -z "${token}" ]] && continue
-        [[ "${token}" =~ ^declare[[:space:]]+-gA[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*=\( ]] \
-          || fail "restoreGlobalMaps: unexpected format — possible injection"
-        if [[ "${token}" == *'$('* || "${token}" == *'`'* || "${token}" == *'<('* || "${token}" == *'>('* ]]; then # lint-ok
-            fail "restoreGlobalMaps: execution construct — possible injection"
-        fi
+    local quoted_='"([^"\$`]|\\["\$`])*"' ansiQuoted_="\\$'([^'\\]|\\\\.)*'" bareKey_="[^][:space:]\"'\$\`\\();&|<>[]+"
+    local entry_="\[(${bareKey_}|${quoted_}|${ansiQuoted_})\]=(${quoted_}|${ansiQuoted_})"
+    local format_="^declare -gA ([a-zA-Z_][a-zA-Z0-9_]*)=(\((${entry_} )*\))$"
+    local line_ name_
+    while IFS= read -r line_; do
+        [[ -z ${line_} || ${line_} =~ ${format_} ]] || fail "restoreGlobalMaps: unexpected format — possible injection"
     done <<< "${_rayvnGlobalMaps}"
 
-    # bash bug: 'declare -gA var=(...)' inside a function declares the global but loses the
-    # value (assignment runs in local frame, then the global is created empty). Workaround:
-    # pass 1 — declare each global (no value), pass 2 — eval bare assignments which land in
-    # the already-existing globals since no local shadows them.
+    # The name must not be one of bash's own arrays or integers, e.g. DIRSTACK or SECONDS: assigning to those evaluates
+    # keys or values as arithmetic, which can run commands. So it must be new, or an ordinary variable or map, and become
+    # a map; and not one of bash's own maps, which name commands, nor one of rayvn's settings. This makes sure that
+    # restoring maps runs nothing: a program must still not trust what is in them, as with any environment variable.
+    #
+    # bash bug: 'declare -gA var=(...)' inside a function declares the global but loses the value (assignment runs in
+    # local frame, then the global is created empty). So declare each global without a value, then evaluate a bare
+    # assignment, which lands in the already-existing global since no local shadows it.
 
-    while IFS= read -r token; do
-        [[ "${token}" =~ ^[[:space:]]*declare[[:space:]]+-gA[[:space:]]+([a-zA-Z_][a-zA-Z0-9_]*) ]] || continue
-        declare -gA "${BASH_REMATCH[1]}"
+    while IFS= read -r line_; do
+        [[ -n ${line_} ]] || continue
+        line_="${line_#declare -gA }"
+        name_="${line_%%=*}"
+        [[ ${name_} != @(BASH_*|rayvn*|_rayvn*|loadingRayvn*) ]] &&
+            [[ ${ declare -p "${name_}" 2> /dev/null; } =~ ^(declare -(-|x|Ax?) .*)?$ ]] && declare -gA "${name_}" &&
+            [[ ${ declare -p "${name_}" 2> /dev/null; } =~ ^declare\ -Ax?\  ]] ||
+            fail "restoreGlobalMaps: '${name_}' cannot be a map — possible injection"
+        eval "${line_}" || fail
     done <<< "${_rayvnGlobalMaps}"
-
-    eval "${_rayvnGlobalMaps//declare -gA /}" || fail
 }
 
 _rayvnChildInit() {
