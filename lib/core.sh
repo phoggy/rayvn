@@ -2211,8 +2211,8 @@ _init_theme() {
         require 'rayvn/config'
         sourceConfigFile "${_themeConfigFile}" theme # _setTheme only saves it: load it, so this run has its colors too
         if _isInstalled rayvn; then
-            _rayvnStartMessage=( nl italic secondary "note:" "The default theme '" glue primary "${_themeNames[${index}]}" \
-                                 glue "' is in use. Use" path "rayvn theme" "to change." nl )
+            _rayvnStartMessage=( nl italic secondary "tip:" "The current" primary "${_themeNames[${index}]}" \
+                                 "theme can be changed using" path "rayvn theme" glue "." nl )
         fi
     else
         index="${theme[1]}"
