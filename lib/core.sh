@@ -2210,10 +2210,10 @@ _init_theme() {
         _setTheme ${index}
         require 'rayvn/config'
         sourceConfigFile "${_themeConfigFile}" theme # _setTheme only saves it: load it, so this run has its colors too
-        local hint=()
-        _isInstalled rayvn && hint=("Run" path "rayvn theme" "to change.")
-        _rayvnStartMessage=( nl "(The default theme '" glue bold "${_themeNames[${index}]}" glue "' is in use." "${hint[@]}" \
-          glue ')' )
+        if _isInstalled rayvn; then
+            _rayvnStartMessage=( nl italic secondary "note:" "The default theme '" glue primary "${_themeNames[${index}]}" \
+                                 glue "' is in use. Use" path "rayvn theme" "to change." nl )
+        fi
     else
         index="${theme[1]}"
         [[ ${index} =~ ^(0|[1-9][0-9]{0,3})$ ]] || index=0 # it is used in arithmetic, which can run commands
