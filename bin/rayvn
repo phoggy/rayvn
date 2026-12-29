@@ -58,14 +58,15 @@ SECTION="--+-+-----+-++(-++(---++++(---+( ARGUMENT PARSING )+---)++++---)++-)++-
 
 # rayvn:cli cliSpec
 declare -gA cliSpec=(
-    # Create a new project, library, script or test, or a kind of file the project or one it depends on offers, from a template.
+    # Create a new project, library, script or test from a template. The project, or one it depends on, may offer other
+    # kinds of file too.
     #   TYPE     What to create: a project, script, library or test, or a kind offered by the current project or a rayvn project in its flake.nix runtimeDeps, from its etc/templates/TYPE-template.sh.
     #   NAME     The name to create.
     #   --local  Skip GitHub repo creation; initialize a local git repo only.
     ['new | create']='new(project|script|library|test|... str --local --help|-h)'
 
-    # Regenerate the parser block in SCRIPT from its spec, or with --check report
-    # whether the committed block is stale without modifying the file.
+    # Regenerate the parser block in SCRIPT from its spec. With --check, report whether the committed
+    # block is stale, without modifying the file.
     #   SCRIPT   Path to the script to update, or a bare executable name (e.g. 'rayvn'); must contain a rayvn:args or rayvn:cli annotation.
     #   --check  Report drift without updating the file.
     #
@@ -100,7 +101,7 @@ declare -gA cliSpec=(
     #   PROJECT...  Project names (default: current project).
     ['build']='build(--help|-h *)'
 
-    # List the rayvn projects found from the PATH, checked out or installed, with their versions and roots.
+    # List the rayvn projects found from the PATH, with their versions and roots. They may be checked out or installed.
     #   PROJECT...  Project names (default: all of them).
     ['projects']='projects(--help|-h *)'
 
@@ -123,14 +124,14 @@ declare -gA cliSpec=(
     #   PROJECT...  Project names (default: current project).
     ['collisions']='collisions(--help|-h *)'
 
-    # Scan source files for external command dependencies and verify they are declared in flake.nix runtimeDeps. Reports
+    # Check that the external commands source files use are declared in flake.nix runtimeDeps. Reports
     # problems without changing any files, unless --fix is given.
     #   PROJECT...  Project names (default: current project).
     #   --fix       Add missing dependencies to flake.nix, replace 'awk' with 'gawk' and 'sed' with 'gsed' in source files for portability, and apply project plugin fixes (e.g. valt's node/package.json).
     ['deps | dependencies']='dependencies(--fix --help|-h *)'
 
-    # Generate verbose and compact function indexes used by AI agents (e.g. Claude Code), and the rayvn guide for Claude Code.
-    # Run after adding or modifying library functions to keep the indexes current.
+    # Generate the function indexes and guide that AI agents (e.g. Claude Code) use. There is a verbose index and a compact
+    # one. Run after adding or modifying library functions to keep the indexes current.
     #   PROJECT...    Project names (default: current project).
     #   --claude      Only update the rayvn guide for Claude Code (~/.config/rayvn/claude-rayvn.md), which is fast. Run it after adding a project to PATH or upgrading rayvn.
     #   --output|-o   Verbose index output file (default: ~/.config/rayvn/rayvn-functions.md).
@@ -178,7 +179,7 @@ declare -gA cliSpec=(
     # The project's terminal screenshots (see 'rayvn screenshots') are updated first, and copied to assets/images.
     ['pages']='pages(--dir:str --record:str* [--setup|--record|--publish|--view] --port:+int --no-open --help|-h *)'
 
-    # Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands' output, with the
+    # Update the terminal screenshots a project declares in its rayvn.pkg. They are SVG images of commands' output, with the
     # colors and styles a terminal shows, e.g. for a README (see Declaring screenshots in rayvn/screenshot). Each is
     # written only if it changed. 'rayvn pages' updates them too, and copies them to the site's assets/images.
     #   PROJECT...  Project names (default: current project).
@@ -208,7 +209,7 @@ declare -gA cliSpec=(
     #   --yes    Answer yes to the questions (release, push), e.g. to run without a terminal. An existing GitHub release of the version from another commit is then not deleted, but stops the release.
     ['release']='release(version --notes|-n:file --yes|-y --help|-h)'
 
-    # Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail (or exit)
+    # Start a bash shell with rayvn loaded, and any libraries named. It is a child of your shell, so that a fail (or exit)
     # returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt starts with rayvn. (If
     # you instead source rayvn.up into your own shell, ctrl-c still just cancels the command line, but a fail exits it.)
     #   LIBRARY...  Libraries to load, as PROJECT/LIBRARY (e.g. valt/keys); rayvn/core is always loaded.
@@ -1368,8 +1369,8 @@ parseArgsArgs() {
 
 argsCmdUsage() {
     echo
-    show bold "Regenerate the parser block in SCRIPT from its spec, or with --check report whether the committed"
-    show bold "block is stale without modifying the file."
+    show bold "Regenerate the parser block in SCRIPT from its spec." literal "With --check, report whether the committed"
+    echo "block is stale, without modifying the file."
     echo
     show "Usage:" bold blue "rayvn args" "SCRIPT [--check]"
     echo
@@ -1465,8 +1466,8 @@ parseConfigArgs() {
 
 configCmdUsage() {
     echo
-    show bold "Show rayvn's settings, kept in ~/.config/rayvn/rayvn.conf, or change one. An environment variable"
-    show bold "named for a setting overrides it."
+    show bold "Show rayvn's settings, kept in ~/.config/rayvn/rayvn.conf, or change one." literal "An environment variable"
+    echo "named for a setting overrides it."
     echo
     show "Usage:" bold blue "rayvn config" "[ARGS...] [--edit] [--path] [--unset]"
     echo
@@ -1500,8 +1501,8 @@ parseDependenciesArgs() {
 
 dependenciesCmdUsage() {
     echo
-    show bold "Scan source files for external command dependencies and verify they are declared in flake.nix"
-    show bold "runtimeDeps. Reports problems without changing any files, unless --fix is given."
+    show bold "Check that the external commands source files use are declared in flake.nix runtimeDeps." literal "Reports"
+    echo "problems without changing any files, unless --fix is given."
     echo
     show "Usage:" bold blue "rayvn deps" "[PROJECT...] [--fix]"
     echo
@@ -1660,8 +1661,9 @@ parseIndexArgs() {
 
 indexCmdUsage() {
     echo
-    show bold "Generate verbose and compact function indexes used by AI agents (e.g. Claude Code), and the rayvn"
-    show bold "guide for Claude Code. Run after adding or modifying library functions to keep the indexes current."
+    show bold "Generate the function indexes and guide that AI agents (e.g. Claude Code) use." literal "There is a verbose"
+    echo "index and a compact one. Run after adding or modifying library functions to keep the indexes"
+    echo "current."
     echo
     show "Usage:" bold blue "rayvn index" "[PROJECT...] [--claude] [-c COMPACT] [--hash-file HASH-FILE] [--no-compact]"
     echo "                   [--no-hash] [-o OUTPUT]"
@@ -1773,8 +1775,8 @@ parseNewArgs() {
 
 newCmdUsage() {
     echo
-    show bold "Create a new project, library, script or test, or a kind of file the project or one it depends on"
-    show bold "offers, from a template."
+    show bold "Create a new project, library, script or test from a template." literal "The project, or one it depends on,"
+    echo "may offer other kinds of file too."
     echo
     show "Usage:" bold blue "rayvn new" "TYPE NAME [--local]"
     echo
@@ -1897,8 +1899,8 @@ parseProjectsArgs() {
 
 projectsCmdUsage() {
     echo
-    show bold "List the rayvn projects found from the PATH, checked out or installed, with their versions and"
-    show bold "roots."
+    show bold "List the rayvn projects found from the PATH, with their versions and roots." literal "They may be checked out"
+    echo "or installed."
     echo
     show "Usage:" bold blue "rayvn projects" "[PROJECT...]"
     echo
@@ -1968,10 +1970,10 @@ parseReleaseArgs() {
 
 releaseCmdUsage() {
     echo
-    show bold "Create a versioned GitHub release for the current directory's project, from its default branch. The"
-    show bold "GitHub repository is derived from the git 'origin' remote and confirmed before releasing. For now,"
-    show bold "this works only for rayvn's own projects: it needs a checkout of rayvn, and write access to the"
-    show bold "rayvn-central Homebrew tap."
+    show bold "Create a versioned GitHub release for the current directory's project, from its default branch." literal "The"
+    echo "GitHub repository is derived from the git 'origin' remote and confirmed before releasing. For now,"
+    echo "this works only for rayvn's own projects: it needs a checkout of rayvn, and write access to the"
+    echo "rayvn-central Homebrew tap."
     echo
     show "Usage:" bold blue "rayvn release" "VERSION [-n NOTES] [-y]"
     echo
@@ -2005,10 +2007,10 @@ parseScreenshotsArgs() {
 
 screenshotsCmdUsage() {
     echo
-    show bold "Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands' output,"
-    show bold "with the colors and styles a terminal shows, e.g. for a README (see Declaring screenshots in"
-    show bold "rayvn/screenshot). Each is written only if it changed. 'rayvn pages' updates them too, and copies"
-    show bold "them to the site's assets/images."
+    show bold "Update the terminal screenshots a project declares in its rayvn.pkg." literal "They are SVG images of"
+    echo "commands' output, with the colors and styles a terminal shows, e.g. for a README (see Declaring"
+    echo "screenshots in rayvn/screenshot). Each is written only if it changed. 'rayvn pages' updates them"
+    echo "too, and copies them to the site's assets/images."
     echo
     show "Usage:" bold blue "rayvn screenshots" "[PROJECT...]"
     echo
@@ -2041,10 +2043,10 @@ parseShellArgs() {
 
 shellCmdUsage() {
     echo
-    show bold "Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail"
-    show bold "(or exit) returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt"
-    show bold "starts with rayvn. (If you instead source rayvn.up into your own shell, ctrl-c still just cancels"
-    show bold "the command line, but a fail exits it.)"
+    show bold "Start a bash shell with rayvn loaded, and any libraries named." literal "It is a child of your shell, so that"
+    echo "a fail (or exit) returns you to yours, saying why. In it, ctrl-c cancels the command line, and the"
+    echo "prompt starts with rayvn. (If you instead source rayvn.up into your own shell, ctrl-c still just"
+    echo "cancels the command line, but a fail exits it.)"
     echo
     show "Usage:" bold blue "rayvn shell" "[LIBRARY...] [-k] [-T] [-t]"
     echo

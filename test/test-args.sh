@@ -764,7 +764,7 @@ declare -gA usageSpec=(
     #   --ask        Prompt per file.
     ['lint']='lint([--fix|--ask] --help|-h *)'
 
-    # Create a new thing.
+    # Create a new thing (e.g. a file). Says "$HOME" when done.
     #   TYPE         One of a, b or c.
     #   NAME         The name to create.
     #   --repo|-r    Target repo.
@@ -806,7 +806,10 @@ EOF
     local out
     out=${ ( newCmdUsage ) 2>&1; }
     assertContains "new TYPE NAME [-r REPO]" "${out}" "the synopsis uses an option's short form"
-    assertContains "Create a new thing." "${out}"
+    assertContains 'Create a new thing (e.g. a file). Says "$HOME" when done.' "${ stripAnsi "${out}"; }"
+    assertInFile 'show bold "Create a new thing (e.g. a file)." literal "Says ' "${script}" # only the first sentence
+    assertEqual 2 "${ _firstSentenceWords 'One (two.) Three. four'; }"
+    assertEqual 4 "${ _firstSentenceWords 'One, i.e. two three'; }" "one without an end is all of it"
     assertContains "-r, --repo REPO" "${out}" "the option list shows the short form first"
     assertContains "(default: my/repo)" "${out}"
     assertContains "-h, --help" "${out}"

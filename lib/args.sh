@@ -1501,12 +1501,23 @@ _genUsageFunction() {
     echo "${handler}CmdUsage() {"
     echo "    echo"
 
-    # Summary: joined and re-wrapped to the standard width
+    # Summary: joined and re-wrapped to the standard width, with only its first sentence in bold
 
     if (( ${#summary_[@]} )); then
         local summaryText="${summary_[*]}"
+        local -a lineWords
+        local boldWords; boldWords=${ _firstSentenceWords "${summaryText}"; }
         while IFS= read -r line; do
-            echo "    show bold \"${ _escapeUsage "${line}"; }\""
+            read -ra lineWords <<< "${line}"
+            if (( boldWords >= ${#lineWords[@]} )); then
+                echo "    show bold \"${ _escapeUsage "${line}"; }\""
+            elif (( boldWords > 0 )); then
+                echo "    show bold \"${ _escapeUsage "${lineWords[*]:0:boldWords}"; }\"" \
+                     "literal \"${ _escapeUsage "${lineWords[*]:boldWords}"; }\""
+            else
+                echo "    echo \"${ _escapeUsage "${line}"; }\""
+            fi
+            (( boldWords = boldWords > ${#lineWords[@]} ? boldWords - ${#lineWords[@]} : 0 ))
         done <<< "${ _wrapUsage ${_argsUsageWidth} "${summaryText}"; }"
         echo "    echo"
     fi
@@ -2124,6 +2135,18 @@ _parseArgumentSpec() {
 _argsOptKey() {
     local name="${1#-}"
     printf '%s' "${name#-}"
+}
+
+# Outputs the number of words in the first sentence of text: all of them if it has only one
+
+_firstSentenceWords() {
+    local -a words
+    read -ra words <<< "$1"
+    local -i i
+    for (( i = 0; i < ${#words[@]}; i++ )); do
+        [[ ${words[i]} =~ [.?!][\)\"\']*$ && ! ${words[i]} =~ ^\(?(e\.g|i\.e|vs)\.$ ]] && { (( i++ )); break; }
+    done
+    echo ${i}
 }
 
 # Escape a string for safe embedding inside a generated double-quoted echo/show argument
