@@ -270,7 +270,8 @@ eraseCurrentLine() {
 # ◇ Switch to the terminal's alternate screen, as less and vim do, clear it and move the cursor to the top-left. What is
 #   shown there never goes into the scrollback, and leaveAlternateScreen puts the screen back as it was: e.g. to show
 #   something sensitive only for as long as it is needed. If the program exits first, the screen is put back then.
-#   Does nothing when not interactive.
+#   Where the terminal has no alternate screen (e.g. GNU screen, by default), what is shown is erased instead, so show no
+#   more than fits: what scrolls off the top would stay in the scrollback. Does nothing when not interactive.
 
 enterAlternateScreen() {
     (( isInteractive )) || return 0
@@ -283,8 +284,7 @@ enterAlternateScreen() {
 
 leaveAlternateScreen() {
     (( isInteractive && ${_rayvnAlternateScreen:-0} )) || return 0
-    echo -n $'\e[?1049l' >&${ttyFd}
-    _rayvnAlternateScreen=0
+    _leaveAlternateScreen
 }
 
 # ◇ Clear the entire terminal and move the cursor to the top-left.

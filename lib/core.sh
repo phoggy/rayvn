@@ -2743,12 +2743,21 @@ _restoreTerminalModes() {
 _restoreTerminal() {
     if (( isInteractive )); then
         _restoreTerminalModes
-        (( ${_rayvnAlternateScreen:-0} )) && printf '\e[?1049l' >&${ttyFd} # see enterAlternateScreen
+        (( ${_rayvnAlternateScreen:-0} )) && _leaveAlternateScreen
         printf '\e[0K\e[?25h' >&${ttyFd}
     elif _terminalModesSaved; then # output is redirected, and the program was stopped at a prompt
         _restoreTerminalModes
         printf '\e[0K\e[?25h\n' >&${_terminalFd}
     fi
+}
+
+# Erases the alternate screen (see enterAlternateScreen), then leaves it. GNU screen has none by default, nor does tmux if
+# told so: what was shown is then on the normal screen, and would stay there. It is erased from the bottom right back
+# to the start, since tmux keeps what a clear of the whole screen ('2J') erases in its scrollback.
+
+_leaveAlternateScreen() {
+    printf '\e[999;999H\e[1J\e[H\e[?1049l' >&${ttyFd}
+    _rayvnAlternateScreen=0
 }
 
 # Restores the terminal when a signal ends the program, and has _onRayvnExit put its modes back again: a signal that
