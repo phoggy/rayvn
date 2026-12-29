@@ -1842,7 +1842,7 @@ testFirstRunHasThemeColors() {
     local home; home="${ makeTempDir; }"
     local output; output="${ env HOME="${home}" rayvnTest_Force24BitColor=1 bash -c \
         'source rayvn.up; show primary "colored"' 2>&1; }"
-    assertContains "The default theme" "${output}"
+    assertContains "theme can be changed" "${ stripAnsi "${output}"; }"
     [[ ${output} == *$'\e[38;2;'*"colored"* ]] || fail "the first run must show theme colors: ${ debugEscapes "${output}" 2>&1; }"
 }
 
