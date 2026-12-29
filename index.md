@@ -197,6 +197,17 @@ working on rayvn itself: their functions are not meant to be called from your sc
 | [rayvn/namespace](/rayvn/api/rayvn-namespace) | Detect namespace collisions across registered rayvn project libraries. |
 | [rayvn/claude](/rayvn/api/rayvn-claude) | The guide for Claude Code on working with rayvn projects. |
 
+## Namespaces
+
+Bash has no namespaces: the functions and global variables of every library you load share one scope. So public functions have
+descriptive names, and private ones start with `_` and can change at any time. `rayvn.up` makes each library's functions
+readonly once loaded, so if two libraries define the same one, loading stops with an error that names both. That doesn't cover
+global variables, so when you write a library, run [`rayvn collisions`](/rayvn/cli/#collisions) to check for both kinds across
+the projects you have installed. If rayvn becomes widely used, a future (breaking) release may require a prefix on all of these
+names.
+
+[More in the README](https://github.com/phoggy/rayvn#namespaces)
+
 ## Checking a Release
 
 The tag of every release after 0.12.0 is signed. The fingerprint of the key is:
