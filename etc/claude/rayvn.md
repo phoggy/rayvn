@@ -1,4 +1,4 @@
-# Rayvn
+# rayvn
 
 ## Overview
 
@@ -7,7 +7,7 @@ projects. rayvn is also a command (`rayvn`) for creating, testing, linting, docu
 and contains `rayvn.up`, the bootstrap for shared libraries. For example, a script in the valt project contains:
 
 ```bash
-source rayvn.up 'rayvn/core' 'valt/keys'
+source rayvn.up 'valt/keys'
 ```
 
 This performs the bootstrap, then loads the `core.sh` library from `rayvn/lib/core.sh` and the `keys.sh` library from
@@ -265,7 +265,7 @@ $ my-rayvn-app --debug-tty .
   - Use rayvn shared libraries where appropriate (from rayvn or any of the projects above)
   - Call `source rayvn.up` before `main "$@"`
   - `rayvn.up` detects rayvn projects via PATH — no `--add` is needed when project bin directories are in PATH:
-    - `source rayvn.up 'rayvn/core' 'valt/keys'` — works if valt is in PATH
+    - `source rayvn.up 'valt/keys'` — works if valt is in PATH
     - `--add` is only needed for projects not in PATH: `source rayvn.up --add myproject=/path/to/root 'myproject/lib'`
   - **Function index**: Use `${rayvnConfigDir}/rayvn-functions-compact.txt` to find available library functions
     - Load the compact index into context when writing bash scripts
