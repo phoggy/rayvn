@@ -10,9 +10,9 @@ and contains `rayvn.up`, the bootstrap for shared libraries. For example, a scri
 source rayvn.up 'valt/keys'
 ```
 
-This performs the bootstrap, then loads the `core.sh` library from `rayvn/lib/core.sh` and the `keys.sh` library from
-`valt/lib/keys.sh`. `rayvn.up` detects rayvn projects via PATH, so no explicit `--add` is needed when project bin
-directories are in PATH.
+This performs the bootstrap, which always loads rayvn's `core.sh` library (`rayvn/lib/core.sh`), then loads the `keys.sh`
+library from `valt/lib/keys.sh`. `rayvn.up` detects rayvn projects via PATH, so no explicit `--add` is needed when project
+bin directories are in PATH.
 
 All rayvn scripts use the following pattern:
 

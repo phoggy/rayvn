@@ -201,5 +201,5 @@ _isMacOSSupportedVersion() {
     (( major > 10 || (major == 10 && minor >= 15) ))
 }
 
-source rayvn.up 'rayvn/core' 'rayvn/prompt' || exit
+source rayvn.up 'rayvn/prompt' || exit
 main "$@"

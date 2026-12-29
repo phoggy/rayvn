@@ -121,5 +121,5 @@ findBashCompletion() {
     return 1
 }
 
-source "${rayvnUp}" 'rayvn/core' 'rayvn/prompt'
+source "${rayvnUp}" 'rayvn/prompt'
 main "$@"
