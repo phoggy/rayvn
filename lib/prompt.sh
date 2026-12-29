@@ -384,9 +384,10 @@ _choose() {
         # Calculate based on terminal height and item count
 
         local availableRows ignoredCols
-        terminalSize availableRows ignoredCols
+        withTerminal terminalSize availableRows ignoredCols # the terminal's, even when output is redirected
         local visibleRows=$(( availableRows - 6 ))
         totalVisibleItems=$(( visibleRows / rowsPerItem ))
+        (( totalVisibleItems < 1 )) && totalVisibleItems=1
         (( totalVisibleItems > itemCount )) && totalVisibleItems=${itemCount}
     fi
 

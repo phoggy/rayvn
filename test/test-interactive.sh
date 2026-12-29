@@ -143,6 +143,8 @@ testPromptWithOutputRedirected() {
     output="${ askOnTerminal "${dir}" "bash ask.sh choose > out" '\033\[B\r'; }"
     assertEqual 'status 0, answer <1>' "${ cat "${dir}/answer"; }" "${output}"
     assertEqual 'the output' "${ cat "${dir}/out"; }" "only the program's own output goes to the file"
+    assertContains 'apple' "${output}" "each choice must be shown, not only the one chosen"
+    [[ ${output} != *'not visible'* ]] || fail "the terminal's size must be used: ${output}"
 }
 
 # Ctrl-c at a prompt with output redirected, in the program or in a subshell of it, puts back the terminal's modes
