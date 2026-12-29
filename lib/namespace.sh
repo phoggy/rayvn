@@ -118,8 +118,8 @@ _collectNamespaceGlobals() {
         # Explicit declare -g* anywhere — the rayvn convention for intentional globals.
         # Matches: declare -g, -gr, -gx, -grx, -gA, -ga, -gi, etc.
         /declare[[:space:]]+-[a-zA-Z]*g[a-zA-Z]*[[:space:]]/ {
-            if (match($0, /declare[[:space:]]+-[a-zA-Z]+[[:space:]]+([a-zA-Z_][a-zA-Z0-9_]*)/, m ))
-                print m[1]
+            if (match($0, /declare([[:space:]]+[-+][a-zA-Z]+)+[[:space:]]+([a-zA-Z_][a-zA-Z0-9_]*)/, m ))
+                print m[2]
         }
     ' "${file}")
 }

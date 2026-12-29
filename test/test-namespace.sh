@@ -11,6 +11,7 @@ main() {
     testNoCollisions
     testFunctionCollision
     testVariableCollision
+    testVariableCollisionWithPlusFlag
     testSkipBlock
     testNamespaceOkLine
     testSameFileDuplicateNotCollision
@@ -78,6 +79,14 @@ testVariableCollision() {
     _writeNsLib "${nsProjectA}" "libA" '_init_ns_test_a_libA() { declare -g sharedVar; }'
     _writeNsLib "${nsProjectB}" "libB" '_init_ns_test_b_libB() { declare -g sharedVar; }'
     assertFalse "checkNamespaces detects global variable collision across projects" \
+        checkNamespaces "${nsProjectA}" "${nsProjectB}" 2> /dev/null
+}
+
+testVariableCollisionWithPlusFlag() {
+    _clearLibs
+    _writeNsLib "${nsProjectA}" "libA" '_init_ns_test_a_libA() { declare -g +x sharedVar=; }'
+    _writeNsLib "${nsProjectB}" "libB" '_init_ns_test_b_libB() { declare -g sharedVar; }'
+    assertFalse "checkNamespaces detects a collision of a variable declared with +x" \
         checkNamespaces "${nsProjectA}" "${nsProjectB}" 2> /dev/null
 }
 

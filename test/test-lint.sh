@@ -32,6 +32,7 @@ main() {
     testLintAllowsPrivateFunction
     testLintAllowsInitFunction
     testLintAllowsPathAssignment
+    testLintKnowsPlusFlags
     testLintImplicitGlobalLintOk
     testLintAllowsMultipleDeclareGlobals
     testLintTrailingCommentApostrophe
@@ -292,6 +293,22 @@ testLintAllowsInitFunction() {
     bareVar="hello"
 }' > /dev/null
     assertTrue "runLint allows bare assignment in init() function" runLint "${lintTestProject}" 2> /dev/null
+}
+
+# A declaration may take an attribute away, e.g. local +x, so that the variable is never exported
+
+testLintKnowsPlusFlags() {
+    rm -f "${lintTestRoot}"/lib/*.sh
+    _writeLintFixture "plus-flags.sh" 'publicFunc() {
+    local +x secret other=1
+    secret="hello"
+    other=2
+    sharedVar=3
+}
+_init_plus() {
+    declare -g +x sharedVar=
+}' > /dev/null
+    assertTrue "runLint knows variables declared with +x" runLint "${lintTestProject}" 2> /dev/null
 }
 
 testLintAllowsPathAssignment() {

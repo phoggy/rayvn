@@ -508,7 +508,7 @@ _init_rayvn_lint() {
     function splitLocal(t,    s, w, m, name, head, value, rest) {
         s = lines[t]; w = wordsOf[t]
         if (!clean[t] || !whole[t] || isContinued(t)) return s
-        if (!match(w, /^([ \t]*local(([ \t]+-[a-zA-Z]+)*)[ \t]+)([a-zA-Z_][a-zA-Z0-9_]*)=/, m) || m[2] ~ /[rn]/) return s
+        if (!match(w, /^([ \t]*local(([ \t]+[-+][a-zA-Z]+)*)[ \t]+)([a-zA-Z_][a-zA-Z0-9_]*)=/, m) || m[2] ~ /[rn]/) return s
         name = m[4]; head = m[1]; s = substr(s, RLENGTH + 1); w = substr(w, RLENGTH + 1)
         match(w, /^[^ \t;&|]*/)
         value = substr(s, 1, RLENGTH); rest = substr(w, RLENGTH + 1)
@@ -778,7 +778,7 @@ _lintNameClashes() {
         # Fills names with what the local (or declare) statements of a line declare, and values with what each is set to
         function readLocals(line,    rest, c, i, n, depth, quote, name, value) {
             delete names; delete values; count = 0
-            while (match(line, /(^|[;&|{(!]|[[:space:]](then|do|else))[[:space:]]*(local|declare)([[:space:]]+-[a-zA-Z]+)*[[:space:]]+/, m)) {
+            while (match(line, /(^|[;&|{(!]|[[:space:]](then|do|else))[[:space:]]*(local|declare)([[:space:]]+[-+][a-zA-Z]+)*[[:space:]]+/, m)) {
                 isRef = m[0] ~ /-[a-zA-Z]*n/
                 line = substr(line, RSTART + RLENGTH)
                 if (m[0] ~ /-[a-zA-Z]*g/) continue # not local
@@ -1070,9 +1070,9 @@ _lintRunChecks() {
     _lintCheck code '^[ \t]*function[ \t]+(?!_init_)[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+' \
         'function name not camelCase' NONE allFindingsRef_ allFixesRef_ \
         'function[ \t]+\K(?!_init_)[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+(?=[ \t])'
-    _lintCheck code '^[ \t]*(?:local|declare)(?:[ \t]+-[a-zA-Z]+)*[ \t]+[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+' \
+    _lintCheck code '^[ \t]*(?:local|declare)(?:[ \t]+[-+][a-zA-Z]+)*[ \t]+[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+' \
         'variable name not camelCase' NONE allFindingsRef_ allFixesRef_ \
-        '(?:local|declare)(?:[ \t]+-[a-zA-Z]+)*[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+(?=[ \t=]|$)'
+        '(?:local|declare)(?:[ \t]+[-+][a-zA-Z]+)*[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*(?:_[a-z][a-zA-Z0-9]*)+(?=[ \t=]|$)'
     _lintCheck code '^[ \t]*(?:local|declare)[ \t]+-n[ \t]+[a-zA-Z_][a-zA-Z0-9]*_?(?<!Ref)(?<!Ref_)(?=[= \t]|$)' \
         'nameref name should end in Ref' NONE allFindingsRef_ allFixesRef_ \
         '(?:local|declare)[ \t]+-n[ \t]+\K[a-zA-Z_][a-zA-Z0-9]*_?(?<!Ref)(?<!Ref_)(?=[= \t]|$)'
@@ -1099,8 +1099,8 @@ _lintRunChecks() {
     # Excludes declare -g* (global/readonly) because splitting would create a readonly-empty var.
     local localCmdSubScript='
         NR == FNR { next }
-        /^[[:space:]]*local([[:space:]]+-[a-zA-Z]+)*[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*=/ && /\$\{[[:space:]]/ {
-            if (!match($0, /local([[:space:]]+-[a-zA-Z]+)*[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*=/)) next
+        /^[[:space:]]*local([[:space:]]+[-+][a-zA-Z]+)*[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*=/ && /\$\{[[:space:]]/ {
+            if (!match($0, /local([[:space:]]+[-+][a-zA-Z]+)*[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*=/)) next
             depth = 0; found = 0
             for (i = RSTART + RLENGTH; i <= length($0); i++) {
                 c = substr($0, i, 1)
@@ -1122,10 +1122,10 @@ _lintRunChecks() {
     # pass 2 flags bare assignments to variables not in either localVars or fileGlobals.
     local implicitGlobalsScript='
         NR == FNR {
-            if (match($0, /declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*-[a-zA-Z]*g[a-zA-Z]*[[:space:]]+(.*)/, m)) {
+            if (match($0, /declare[[:space:]]+([-+][a-zA-Z]+[[:space:]]+)*-[a-zA-Z]*g[a-zA-Z]*[[:space:]]+(.*)/, m)) {
                 n = split(m[2], parts, " ")
                 for (i = 1; i <= n; i++) {
-                    if (parts[i] ~ /^-/) continue
+                    if (parts[i] ~ /^[-+]/) continue
                     if (parts[i] !~ /^[a-zA-Z_]/) break
                     match(parts[i], /^[a-zA-Z_][a-zA-Z0-9_]*/)
                     fileGlobals[substr(parts[i], 1, RLENGTH)] = 1
@@ -1154,7 +1154,7 @@ _lintRunChecks() {
         depth > 0 && /^[[:space:]]*(local|declare)[[:space:]]/ &&
         !/declare[[:space:]]+-[a-zA-Z]*g[a-zA-Z]*[[:space:]]/ {
             line = $0
-            gsub(/^[[:space:]]*(local|declare)[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*/, "", line)
+            gsub(/^[[:space:]]*(local|declare)[[:space:]]+([-+][a-zA-Z]+[[:space:]]+)*/, "", line)
             n = split(line, parts, " ")
             for (i = 1; i <= n; i++) {
                 if (match(parts[i], /^([a-zA-Z_][a-zA-Z0-9_]*)/, m) && m[1] != "")
