@@ -27,6 +27,7 @@ main() {
     testPromptStateIsAllKeptApart
 
     # secureRequest tests
+    testSecretInputIsNotExported
     testSecureRequestBasicInput
     testSecureRequestEscapeCancel
     testSecureRequestNoNewline
@@ -347,6 +348,16 @@ testRequestTimeout() {
 }
 
 # --- secureRequest tests ---
+
+# What is typed must not be passed on to other programs, even if the prompt's variables are in the environment
+
+testSecretInputIsNotExported() {
+    local output; output="${ _promptResult='' _promptInput='' bash -c '
+        source rayvn.up rayvn/prompt
+        _promptResult=typed _promptInput=typed
+        env | grep -c "=typed$" || true' 2>&1; }"
+    assertEqual 0 "${output}"
+}
 
 testSecureRequestBasicInput() {
     (

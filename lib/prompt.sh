@@ -234,7 +234,7 @@ _init_rayvn_prompt() {
     declare -g _promptPlain
     declare -g _promptPlainHint
     declare -g _promptHintSpace
-    declare -g _promptResult
+    declare -g +x _promptResult # +x: it may be a secret, so never pass it to a program, even if it was in the environment
     declare -g _promptEcho
     declare -g _promptCancelOnEmpty
     declare -g _promptTimeoutSeconds
@@ -270,7 +270,7 @@ _init_rayvn_prompt() {
 
     declare -g _promptText
     declare -g _promptHint
-    declare -g _promptInput
+    declare -g +x _promptInput # as _promptResult
     declare -g _promptRow
     declare -g _promptCol
     declare -g _promptExtraRows
