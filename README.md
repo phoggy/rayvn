@@ -502,7 +502,7 @@ Otherwise, a mode-600 temp directory on disk is used, and callers are told so, t
 ## Shell Completions
 
 rayvn, and programs built with it that use its argument parser, such as valt, have tab completion for bash and zsh.
-Homebrew installs both. With Nix, rayvn itself has only the bash one.
+Homebrew and Nix install both.
 
 Your shell must have completion turned on. If a line for that is missing from your `~/.bash_profile`, `~/.bashrc` or
 `~/.zshrc`, the first program built with rayvn that you run in a terminal shows you the lines and asks whether to add

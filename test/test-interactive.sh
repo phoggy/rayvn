@@ -665,6 +665,22 @@ testCompletionOffer() {
     assertEqual yes "${ cat "${home}/${offered}"; }"
     local configWithTheme="${home}/.config/rayvn"
 
+    # Installed with Nix, whose directory of completions is not on zsh's fpath, unless the system's zshrc puts it there
+
+    if ! grep -qsE 'NIX_PROFILES|nix.*site-functions' /etc/zshrc /etc/zsh/zshrc; then
+        home="${ makeTempDir; }"
+        echo 'autoload -Uz compinit && compinit' > "${home}/.zshrc"
+        mkdir -p "${home}/.nix-profile/share/zsh/site-functions" || fail
+        : > "${home}/.nix-profile/share/zsh/site-functions/_program" || fail
+        local command="NIX_PROFILES='/nonexistent ${home}/.nix-profile' bash ${home}/program"
+        output="${ runInHome "${home}" '\033\[D\r' "${command}"; }"
+        assertEqual $'autoload -Uz compinit && compinit\n\n# Tab completion (added by rayvn)\nfpath=("$HOME/.nix-profile/share/zsh/site-functions" $fpath)\nautoload -Uz compinit && compinit' \
+            "${ cat "${home}/.zshrc"; }" "${output}"
+        rm "${home}/${offered}" || fail
+        output="${ runInHome "${home}" '' "${command}"; }"
+        [[ ${output} == *'program ran'* && ${output} != *'Tab completion'* ]] || fail "it has the Nix line: ${output}"
+    fi
+
     # Ctrl-c ends the program too, and is a no
 
     home="${ makeTempDir; }"

@@ -8,7 +8,8 @@
 # bash: ~/.bash_profile must source ~/.bashrc, since only login shells read the first and others only the second; and
 #       ~/.bashrc must source bash-completion, if it is installed, which finds the completions of rayvn and others.
 # zsh:  ~/.zshrc must call compinit, which most setups do already; and, if there are any completions there, have the
-#       directory on fpath in which 'rayvn args' puts those of the projects on this computer.
+#       directory on fpath in which 'rayvn args' puts those of the projects on this computer. So must that of the Nix
+#       profile in which the program is installed, which Nix does not do, though NixOS and nix-darwin do, in /etc.
 
 rayvnUp="$1"
 program="$2"
@@ -89,10 +90,18 @@ addForBash() {
 
 addForZsh() {
     local zshrc="${HOME}/.zshrc" completions="${XDG_DATA_HOME:-${HOME}/.local/share}/rayvn/zsh-completions"
-    local lines=()
+    local fpaths=() lines=() dir
     [[ -f ${zshrc} ]] || return 0
-    if [[ -n ${ compgen -G "${completions}/_*"; } ]] && ! grep -qF 'rayvn/zsh-completions' "${zshrc}"; then
-        lines+=('fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/rayvn/zsh-completions" $fpath)')
+    [[ -n ${ compgen -G "${completions}/_*"; } ]] && ! grep -qF 'rayvn/zsh-completions' "${zshrc}" &&
+        fpaths+=('${XDG_DATA_HOME:-$HOME/.local/share}/rayvn/zsh-completions')
+    if ! grep -qsE 'NIX_PROFILES|nix.*site-functions' "${zshrc}" /etc/zshrc /etc/zsh/zshrc; then
+        for dir in ${NIX_PROFILES:-}; do
+            dir+='/share/zsh/site-functions'
+            [[ -e ${dir}/_${program} ]] && fpaths+=("${dir/#"${HOME}/"/'$HOME/'}")
+        done
+    fi
+    if (( ${#fpaths[@]} )); then
+        for dir in "${fpaths[@]}"; do lines+=("fpath=(\"${dir}\" \$fpath)"); done
         lines+=('autoload -Uz compinit && compinit') # again, if it is called above, since it reads fpath
     elif ! grep -qE 'compinit|oh-my-zsh|prezto|zimfw|antigen|zplug' "${zshrc}"; then
         lines+=('autoload -Uz compinit && compinit')

@@ -58,8 +58,9 @@
             mkdir -p "$out/share/rayvn/etc"
             cp -r etc/* "$out/share/rayvn/etc/"
 
-            # Install bash completion
+            # Install shell completions
             install -Dm644 completions/rayvn.bash "$out/share/bash-completion/completions/rayvn"
+            install -Dm644 completions/rayvn.zsh "$out/share/zsh/site-functions/_rayvn"
 
             # Install rayvn.pkg, which has the version and release date (or, after a release, VERSION+ and no date),
             # adding what was built
