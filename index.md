@@ -82,6 +82,12 @@ main "$@"
   [rayvn/core](/rayvn/api/rayvn-core), with `show` for styled text output, is always loaded.
 - All functions are defined before `source rayvn.up` so the file is fully parsed before `main` runs.
 
+## Tab Completion
+
+The first program built with rayvn that you run in a terminal may offer to add a line or two to your shell's start-up files,
+to turn on tab completion. It shows you the exact lines, changes nothing unless you say yes, and asks only once. See the
+[README](https://github.com/phoggy/rayvn#shell-completions) for adding them yourself.
+
 ## Trying rayvn functions
 
 The quickest way to experiment with rayvn functions is a rayvn shell: a bash shell, started from yours, with rayvn
