@@ -594,17 +594,20 @@ testPromptsLeaveVariablesAlone() {
 }
 
 # Runs a rayvn program at a terminal with a new home, in which the caller has put files, answering the offer to turn on tab
-# completion, if there is one, with keys. Outputs what it shows. Args: home keys [command]
+# completion, if there is one, with keys. Outputs what it shows. The program is on the PATH, i.e. installed: with Nix, one
+# that is not is only being tried, so there is no offer. TERM is set as there may be none (e.g. on GitHub's
+# runners), and without colors no theme is saved. Args: home keys [command]
 
 runInHome() {
     local home="$1"
     printf '%s\n' '#!/usr/bin/env bash' 'confirm() { echo "my own confirm"; }' "source rayvn.up 'rayvn/core'" \
         'echo "program ran: ${ confirm; }"' > "${home}/program"
+    chmod +x "${home}/program" || fail
     # lint-skip-start (an expect script)
     cat > "${home}/offer.exp" << 'EOF'
 set timeout 25
 lassign $argv home keys command
-spawn -noecho env -u rayvnTest_NonInteractive -u rayvnIsUp -u _rayvnGlobalMaps HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share bash -c "stty rows 40 cols 120; $command"
+spawn -noecho env -u rayvnTest_NonInteractive -u rayvnIsUp -u _rayvnGlobalMaps TERM=xterm-256color PATH=$home:$env(PATH) HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share bash -c "stty rows 40 cols 120; $command"
 expect {
     -ex "\033\[6n" {
         after 200
@@ -686,6 +689,15 @@ testCompletionOffer() {
     : > "${home}/.zshrc"
     output="${ runInHome "${home}" '' "bash ${home}/program < /dev/null"; }"
     [[ ${output} == *'program ran'* && ${output} != *'Tab completion'* ]] || fail "input not a terminal: ${output}"
+
+    # With Nix, not for a program that is only being tried, e.g. with 'nix run'
+
+    if (( inNix )); then
+        home="${ makeTempDir; }"
+        : > "${home}/.zshrc"
+        output="${ runInHome "${home}" '' "chmod -x ${home}/program; bash ${home}/program"; }"
+        [[ ${output} == *'program ran'* && ${output} != *'Tab completion'* ]] || fail "not installed: ${output}"
+    fi
 }
 
 # What is typed once a prompt is shown, but before the terminal has said where its cursor is (e.g. on a slow
