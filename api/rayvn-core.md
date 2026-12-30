@@ -1219,7 +1219,8 @@ Outputs the session temp directory path, optionally appended with a file name. D
 
 ### tildePath()
 
-Outputs a path with the home directory prefix replaced by '~'.
+Outputs a path with the home directory prefix replaced by '~'. If the home directory's path has a symlink in it, a path
+in which that is resolved, as by realpath, is recognized too.
 
 ### withDefaultUmask()
 
