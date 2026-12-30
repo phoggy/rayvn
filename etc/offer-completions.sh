@@ -123,3 +123,4 @@ findBashCompletion() {
 
 source "${rayvnUp}" 'rayvn/prompt'
 main "$@"
+rayvnTest_NoEchoOnExit=1 # the program goes on from here, so without the blank line added when one ends (see _onRayvnExit)

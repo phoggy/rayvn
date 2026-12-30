@@ -679,6 +679,9 @@ testCompletionOffer() {
     output="${ runInHome "${home}" ''; }"
     [[ ${output} == *'program ran'* && ${output} != *'Tab completion'* ]] || fail "no start-up files: ${output}"
     [[ ! -e ${home}/.zshrc && ! -e ${home}/.bashrc ]] || fail "made a start-up file"
+    output="${output//$'\r'/}"
+    output="${output//$'\e[0K\e[?25h'/}" # on exit, to restore the terminal
+    [[ ${output} == *$'rayvn theme.\n\nprogram ran'* ]] || fail "one blank line must follow the tip: ${output@Q}"
     home="${ makeTempDir; }"
     echo 'source $ZSH/oh-my-zsh.sh' > "${home}/.zshrc"
     output="${ runInHome "${home}" ''; }"
