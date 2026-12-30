@@ -436,19 +436,24 @@ expect {
             send "\033\[10;1R"
             # Wait until it is at its prompt: it hides the cursor (if the prompt does), then turns echo off. Wait by
             # reading, not with sleep: on macOS stty waits for its terminal's output to be read, so the program would
-            # still be in it when the keys arrive
+            # still be in it when the keys arrive. If the program ends meanwhile, there is nothing to type, and on macOS
+            # its terminal is gone, so stty fails
             set timeout 2
             expect {
                 -ex "\033\[?25l" {}
                 timeout {}
+                eof { exit }
             }
             set timeout 1
             for {set tries 0} {$tries < 20} {incr tries} {
                 expect {
                     NEVER {}
                     timeout {}
+                    eof { exit }
                 }
-                if {[string match "* -echo *" [exec stty -a < $spawn_out(slave,name)]]} { break }
+                set modes ""
+                catch { exec stty -a < $spawn_out(slave,name) } modes
+                if {[string match "* -echo *" $modes]} { break }
             }
             set timeout 30
             send [subst -nocommands -novariables $keys]
@@ -754,12 +759,12 @@ testCtrlCAtNestedPrompt() {
 
     dir="${ makeTempDir; }"
     output="${ askOnTerminal "${dir}" "bash ask.sh nested-return" '\003'; }"
-    assertEqual 'status 130, answer <>' "${ cat "${dir}/answer"; }" "${output}"
+    assertEqual 'status 130, answer <>' "${ cat "${dir}/answer"; }" "nested-return: got ${ cat "${dir}/answer"; }: ${output}"
     assertContains 'modes: echo icanon' "${output}"
 
     dir="${ makeTempDir; }"
     output="${ askOnTerminal "${dir}" "bash ask.sh nested-noting" '\003hunter2\r'; }"
-    assertEqual 'status 0x, answer <hunter2>' "${ cat "${dir}/answer"; }" "${output}"
+    assertEqual 'status 0x, answer <hunter2>' "${ cat "${dir}/answer"; }" "nested-noting: got ${ cat "${dir}/answer"; }: ${output}"
     assertContains 'modes: echo icanon' "${output}"
 }
 
