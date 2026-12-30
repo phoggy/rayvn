@@ -1566,11 +1566,14 @@ baseName() {
     echo "${path##*/}"
 }
 
-# ◇ Outputs a path with the home directory prefix replaced by '~'.
+# ◇ Outputs a path with the home directory prefix replaced by '~'. If the home directory's path has a symlink in it, a path
+#   in which that is resolved, as by realpath, is recognized too.
 
 tildePath() {
-    if [[ ${HOME} != / && ( $1 == "${HOME}" || $1 == "${HOME}"/* ) ]]; then
-        echo "~${1#"${HOME}"}"
+    local home="${HOME}"
+    [[ $1 == /* && $1 != "${home}" && $1 != "${home}"/* ]] && { _setResolvedHome; home="${_resolvedHome}"; }
+    if [[ -n ${home} && ${home} != / && ( $1 == "${home}" || $1 == "${home}"/* ) ]]; then
+        echo "~${1#"${home}"}"
     else
         echo "$1"
     fi
@@ -2640,6 +2643,15 @@ _removeSessionDir() {
 
 _leadingZeroNote() {
     [[ $1 =~ ^-?0[0-9]+$ ]] && echo ', without a leading 0'
+}
+
+# Sets _resolvedHome to HOME with any symlinks in it resolved (empty if it is not a directory), once for each HOME
+
+_setResolvedHome() {
+    [[ -v _resolvedHome && ${_resolvedHomeOf} == "${HOME}" ]] && return 0
+    declare -g _resolvedHomeOf="${HOME}" _resolvedHome=''
+    [[ -n ${HOME} ]] && _resolvedHome="${ ( cd -P -- "${HOME}" 2> /dev/null && pwd -P ); }" # a subshell, so the cd stays there
+    return 0
 }
 
 # Succeeds if the user can run a command by name. With Nix, a program's own PATH also has the tools it was built with,

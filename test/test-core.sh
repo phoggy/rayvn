@@ -899,7 +899,15 @@ testTildePath() {
     assertEqual "${HOME}2/x" "${ tildePath "${HOME}2/x"; }" "a sibling of home is not under it"
     assertEqual '/etc/hosts' "${ tildePath /etc/hosts; }"
     assertEqual 'lib/a.sh' "${ tildePath lib/a.sh; }"
-    local HOME='/Users/a*b'
+    local dir; dir="${ makeTempDir; }"
+    dir="${ realpath "${dir}"; }"
+    mkdir "${dir}/real" && ln -s real "${dir}/link" || fail
+    local HOME="${dir}/link"
+    assertEqual '~/a' "${ tildePath "${dir}/link/a"; }"
+    assertEqual '~/a' "${ tildePath "${dir}/real/a"; }" "home's path has a symlink, resolved in the path shown"
+    assertEqual '~' "${ tildePath "${dir}/real"; }"
+    assertEqual "${dir}/real2/a" "${ tildePath "${dir}/real2/a"; }"
+    HOME='/Users/a*b'
     assertEqual '/Users/axyzb/c' "${ tildePath '/Users/axyzb/c'; }" "a pattern character in home is literal"
     assertEqual '~/c' "${ tildePath '/Users/a*b/c'; }"
 }
