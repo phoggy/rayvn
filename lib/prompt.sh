@@ -312,7 +312,7 @@ _request() {
         args+=('--hide')
     else
         hint='type your answer here'
-        args+=('--clearHint')
+        args+=('--clearHint' '--hintSpace' '  ') # the cursor is where the answer goes: on a space, not on the hint
     fi
 
     # Configure and run
