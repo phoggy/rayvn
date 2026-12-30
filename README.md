@@ -501,16 +501,36 @@ Otherwise, a mode-600 temp directory on disk is used, and callers are told so, t
 
 ## Shell Completions
 
-Homebrew and Nix installations include bash completions automatically. To activate them,
-ensure [bash-completion](https://github.com/scop/bash-completion) is configured in your shell
-(typically via your package manager).
+rayvn, and programs built with it that use its argument parser, such as valt, have tab completion for bash and zsh.
+Homebrew installs both. With Nix, rayvn itself has only the bash one.
 
-If a line that turns on tab completion is missing from your `~/.bash_profile`, `~/.bashrc` or `~/.zshrc`, the first
-program built with rayvn that you run in a terminal shows you the lines and asks whether to add them. It asks only once,
-and changes nothing unless you say yes. To be asked again, delete `~/.config/rayvn/.completions-offered`.
+Your shell must have completion turned on. If a line for that is missing from your `~/.bash_profile`, `~/.bashrc` or
+`~/.zshrc`, the first program built with rayvn that you run in a terminal shows you the lines and asks whether to add
+them. It asks only once, and changes nothing unless you say yes. To be asked again, delete
+`~/.config/rayvn/.completions-offered`. To undo it, delete the lines, which are marked "added by rayvn".
 
-If you cloned the repo, add to `~/.bash_profile`:
+There is no offer if you have no `~/.zshrc` or `~/.bash_profile` yet. To turn completion on yourself:
+
+- **zsh** (the default on macOS): add to `~/.zshrc`
+
+  ```bash
+  autoload -Uz compinit && compinit
+  ```
+
+  For programs installed with Nix, put this line before it:
+
+  ```bash
+  fpath=(~/.nix-profile/share/zsh/site-functions $fpath)
+  ```
+
+- **bash** 4.2 or later (macOS's own is older): set up [bash-completion](https://github.com/scop/bash-completion), as its
+  instructions say. Homebrew installs it with rayvn; with Nix, install it with your package manager.
+
+If you cloned the repo, add one of these too, after those lines:
 
 ```bash
-source /path/to/rayvn/completions/rayvn.bash
+source /path/to/rayvn/completions/rayvn.zsh     # in ~/.zshrc
+source /path/to/rayvn/completions/rayvn.bash    # in ~/.bash_profile
 ```
+
+Then open a new terminal.
