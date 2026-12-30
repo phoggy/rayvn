@@ -54,7 +54,7 @@ Generate Jekyll pages for a single project's gh-pages site.
 
 *usage*
 
-`runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view [--port PORT]]`
+`runPages PROJECT [--dir DIR] [--setup | --record | --publish | --view [--port PORT] [--no-open]]`
 {: .usage-signature}
 
 | | |
@@ -66,6 +66,7 @@ Generate Jekyll pages for a single project's gh-pages site.
 | `--publish` | Commit and push changes to gh-pages after generating. |
 | `--view` | Serve pages locally with Jekyll after generating (mutually exclusive with `--publish`). |
 | `--port PORT` *(int)* | The port to serve on with `--view` (default: 4000). To serve several projects' sites together, see viewSites. |
+| `--no-open` | Do not open the site in the browser with `--view`. |
 | `The` | project's terminal screenshots, if its rayvn.pkg declares any, are updated first and copied to the site's |
 | `assets/images` | (see updateProjectScreenshots in rayvn/screenshot). |
 | `The` | project's pagesHook, if its rayvn.pkg sets one, is run after the docs are generated (see _runPagesHook). |
@@ -82,12 +83,13 @@ site is rebuilt when its files change (refresh the browser to see it). Runs unti
 
 *usage*
 
-`viewSites [--port PORT] PROJECT...`
+`viewSites [--port PORT] [--no-open] PROJECT...`
 {: .usage-signature}
 
 | | |
 |---|---|
 | `--port PORT` *(int)* | The port to serve on (default: 4000). |
+| `--no-open` | Do not open the index page in the browser. |
 | `PROJECT` *(string)* | The projects whose sites to serve, each set up with 'rayvn pages PROJECT `--setup`'. |
 {: .usage-table}
 

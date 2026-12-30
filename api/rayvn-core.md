@@ -21,7 +21,7 @@ Core utilities, assertions and error handling.
 | [**Array Functions**](#array-functions) | 4 functions |
 | [**Number & Random Value Functions**](#number--random-value-functions) | 6 functions |
 | [**Time Functions**](#time-functions) | 3 functions |
-| [**File System Functions**](#file-system-functions) | 18 functions |
+| [**File System Functions**](#file-system-functions) | 20 functions |
 | [**Process Functions**](#process-functions) | 5 functions |
 | [**Environment Functions**](#environment-functions) | 5 functions |
 | [**Compatibility Functions**](#compatibility-functions) | 4 functions |
@@ -531,7 +531,7 @@ Return 0 if a variable with the given name is defined, including empty or null-v
 | [**assertInt**](#assertint) | Fail if the given argument is not a positive or negative integer. |
 | [**assertIsInteractive**](#assertisinteractive) | Fail with an error if not running interactively. |
 | [**assertPathWithinDirectory**](#assertpathwithindirectory) | Fails if filePath is not located within dirPath, resolving symlinks before checking. |
-| [**assertPositiveInt**](#assertpositiveint) | Fail if the given argument is not a positive integer. |
+| [**assertPositiveInt**](#assertpositiveint) | Fail if the given argument is not a positive integer or 0. |
 | [**assertValidFileName**](#assertvalidfilename) | Fail if name is not a valid cross-platform filename component. |
 | [**assertVarDefined**](#assertvardefined) | Fail if a variable with the given name is not defined. |
 | [**assertVersion**](#assertversion) | Fail if the given argument is not a semantic version. |
@@ -623,7 +623,8 @@ Fail if the given directory (or PWD) is not within a git repository.
 
 ### assertInt()
 
-Fail if the given argument is not a positive or negative integer.
+Fail if the given argument is not a positive or negative integer. One with a leading 0 is refused, since bash
+arithmetic would take it as octal: 030 as 24.
 
 ### assertIsInteractive()
 
@@ -644,7 +645,7 @@ Fails if filePath is not located within dirPath, resolving symlinks before check
 
 ### assertPositiveInt()
 
-Fail if the given argument is not a positive integer.
+Fail if the given argument is not a positive integer or 0. A leading 0 is refused, as assertInt does.
 
 ### assertValidFileName()
 
@@ -968,8 +969,10 @@ Outputs the current timestamp as a sortable string: YYYY-MM-DD_HH.MM.SS_TZ
 | [**makeTempFifo**](#maketempfifo) | Creates a unique named pipe (FIFO) in the session temp dir, outputting its path. |
 | [**makeTempFile**](#maketempfile) | Creates a unique temp file in the session temp dir, outputting its path. |
 | [**readFile**](#readfile) | Read the entire contents of a file into a variable, without forking a subprocess. |
+| [**secureTempShortage**](#securetempshortage) | Outputs why makeSecureTempDir did not use RAM-backed storage, if that is because too little of it is free, as a phrase to put in parentheses, e.g. 'it needs 164 MB, but only 64 MB is free in /dev/shm'. |
 | [**setDirVar**](#setdirvar) | Set a nameref variable to the realpath of a directory, failing if the path is not a directory. |
 | [**setFileVar**](#setfilevar) | Set a nameref variable to the realpath of a file, failing if the path is not a regular file. |
+| [**showSecureTempAdvice**](#showsecuretempadvice) | After a warning that makeSecureTempDir did not use RAM-backed storage, says on stderr, once, that 'rayvn-tmp install' would avoid that. |
 | [**tempDirPath**](#tempdirpath) | Outputs the session temp directory path, optionally appended with a file name. |
 | [**tildePath**](#tildepath) | Outputs a path with the home directory prefix replaced by '~'. |
 | [**withDefaultUmask**](#withdefaultumask) | Execute a command with umask 0022 (files readable by all, writable only by owner). |
@@ -1143,6 +1146,19 @@ be read. For text only: reading stops at the first NUL byte.
 | `resultVar` *(stringRef)* | Name of variable to receive the file contents. |
 {: .usage-table}
 
+### secureTempShortage()
+
+Outputs why makeSecureTempDir did not use RAM-backed storage, if that is because too little of it is free, as a phrase
+to put in parentheses, e.g. 'it needs 164 MB, but only 64 MB is free in /dev/shm'. Outputs nothing otherwise.
+
+
+*args*
+
+| | |
+|---|---|
+| `sizeMb` *(int)* | Optional space needed in MB, as given to makeSecureTempDir (default: 64). |
+{: .args-table}
+
 ### setDirVar()
 
 Set a nameref variable to the realpath of a directory, failing if the path is not a directory.
@@ -1169,6 +1185,20 @@ Set a nameref variable to the realpath of a file, failing if the path is not a r
 | `resultVar` *(stringRef)* | Name of variable to receive the resolved file path. |
 | `filePath` *(string)* | Path to the file (must exist and be a regular file). |
 | `description` *(string)* | Label used in error messages. |
+{: .args-table}
+
+### showSecureTempAdvice()
+
+After a warning that makeSecureTempDir did not use RAM-backed storage, says on stderr, once, that 'rayvn-tmp install'
+would avoid that. Says nothing where it would not: on Linux, if it is installed already, if more space was needed than it
+provides, or with Nix, which does not put rayvn-tmp on the user's PATH.
+
+
+*args*
+
+| | |
+|---|---|
+| `sizeMb` *(int)* | Optional space needed in MB, as given to makeSecureTempDir (default: 64). |
 {: .args-table}
 
 ### tempDirPath()
@@ -1375,7 +1405,7 @@ Outputs the version string for a rayvn project, reading its rayvn.pkg file.
 | | |
 |---|---|
 | `projectName` *(string)* | Name of the project (e.g. 'rayvn', 'valt'). |
-| `verbose` *(string)* | If non-empty, appends release date or "(development)" to output. |
+| `verbose` *(string)* | If non-empty, appends the release date, or "development", and the commit, if known: that a Nix build was made from, or that is checked out. |
 {: .args-table}
 
 ## Compatibility Functions

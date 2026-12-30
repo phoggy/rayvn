@@ -171,7 +171,7 @@ surfaces each option's and positional's doc-comment description in the completio
 with a `compdef` call, so it works either sourced directly or, like the bash file, via a dynamic-load symlink
 `updateParser` maintains — for zsh this is `_<project>` in rayvn's own shared `zsh-completions` directory
 (there's no bash-completion-v2-equivalent standardized zsh fpath convention to target, so rayvn defines its
-own and `rayvn.up` wires it onto `$fpath` once, via `etc/install-zsh-completions.sh`).
+own and `rayvn.up` offers, once, to put it on `$fpath`, via `etc/offer-completions.sh`).
 
 For CLI specs, a comment block directly above a `cliSpec` entry generates a `${handler}CmdUsage()` function.
 Plain comment lines form the command summary; indented `key  description` lines document options (keyed by any

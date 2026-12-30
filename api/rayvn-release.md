@@ -33,15 +33,20 @@ GitHub release was already made from the current commit, only the steps after th
 install with Homebrew on GitHub, and fails if that fails, though the release is out by then. A pre-release is marked
 as one on GitHub, so is not its latest release, and is not published to Homebrew.
 
+The repo's 'release' branch is moved to the release, unless it is a pre-release, so that Nix installs the latest one
+from github:OWNER/PROJECT/release. The branch is created by the first release, and is never moved to a commit that
+does not follow the one it is at.
+
 
 *usage*
 
-`release [--yes] project version`
+`release [--yes] [--notes FILE] project version`
 {: .usage-signature}
 
 | | |
 |---|---|
 | `--yes` | Answer yes to the questions (release, push), e.g. to run without a terminal; an existing GitHub release of the version from another commit is then not deleted, but stops the release. |
+| `--notes FILE` | The release's notes, as Markdown (default: a line saying only that it has improvements and fixes). |
 | `project` *(string)* | The project name; must match the current repo's name. |
 | `version` *(string)* | Version to release: MAJOR.MINOR.PATCH, with `-SUFFIX` for a pre-release (e.g. '1.2.3', '2.0.0-rc.1'). |
 {: .usage-table}

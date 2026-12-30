@@ -187,8 +187,8 @@ A file created in `bin/` or `test/` is made executable.
 ### projects
 
 ```
-List the rayvn projects found from the PATH, checked out or installed, with their versions and
-roots.
+List the rayvn projects found from the PATH, with their versions and roots. They may be checked out
+or installed.
 
 Usage: rayvn projects [PROJECT...]
 
@@ -529,8 +529,8 @@ Must be run from the root of the project's git repo, whose `origin` must be on G
 ### args
 
 ```
-Regenerate the parser block in SCRIPT from its spec, or with --check report whether the committed
-block is stale without modifying the file.
+Regenerate the parser block in SCRIPT from its spec. With --check, report whether the committed
+block is stale, without modifying the file.
 
 Usage: rayvn args SCRIPT [--check]
 
@@ -550,10 +550,10 @@ The spec variable must be defined at global scope (not inside a function).
 ### screenshots
 
 ```
-Update the terminal screenshots a project declares in its rayvn.pkg: SVG images of commands' output,
-with the colors and styles a terminal shows, e.g. for a README (see Declaring screenshots in
-rayvn/screenshot). Each is written only if it changed. 'rayvn pages' updates them too, and copies
-them to the site's assets/images.
+Update the terminal screenshots a project declares in its rayvn.pkg. They are SVG images of
+commands' output, with the colors and styles a terminal shows, e.g. for a README (see Declaring
+screenshots in rayvn/screenshot). Each is written only if it changed. 'rayvn pages' updates them
+too, and copies them to the site's assets/images.
 
 Usage: rayvn screenshots [PROJECT...]
 
@@ -564,10 +564,10 @@ Usage: rayvn screenshots [PROJECT...]
 ### shell
 
 ```
-Start a bash shell with rayvn loaded, and any libraries named: a child of your shell, so that a fail
-(or exit) returns you to yours, saying why. In it, ctrl-c cancels the command line, and the prompt
-starts with rayvn. (If you instead source rayvn.up into your own shell, ctrl-c still just cancels
-the command line, but a fail exits it.)
+Start a bash shell with rayvn loaded, and any libraries named. It is a child of your shell, so that
+a fail (or exit) returns you to yours, saying why. In it, ctrl-c cancels the command line, and the
+prompt starts with rayvn. (If you instead source rayvn.up into your own shell, ctrl-c still just
+cancels the command line, but a fail exits it.)
 
 Usage: rayvn shell [LIBRARY...] [-k] [-T] [-t]
 
